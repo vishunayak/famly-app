@@ -118,11 +118,19 @@ export const OnboardingV1Screen: React.FC = () => {
   >([]);
 
   const handleSendChildOtp = async () => {
-    const phone = childPhone.trim();
-    const res = await authAdapter.sendOtp(phone);
+    if (childName.trim().length < 2) {
+      showToast('Enter your first name (at least 2 characters)', 'warning');
+      return;
+    }
+    const digits = childPhone.replace(/\D/g, '');
+    if (digits.length < 10) {
+      showToast('Enter a valid 10-digit mobile number', 'warning');
+      return;
+    }
+    const res = await authAdapter.sendOtp(digits);
     setOtpSent(true);
     setOtpCode(res.devHint || '1234');
-    showToast(`OTP sent${phone ? ` to ${phone}` : ''} (dev: ${res.devHint || '1234'})`, 'info');
+    showToast(`OTP sent to +91 ${digits} (dev: ${res.devHint || '1234'})`, 'info');
   };
 
   const handleVerifyChildOtp = () => {
@@ -227,7 +235,7 @@ export const OnboardingV1Screen: React.FC = () => {
                 <Text style={styles.stepKicker}>STEP 1 OF 3 • YOUR PHONE</Text>
                 <Text style={styles.cardTitle}>Sign in as the family coordinator</Text>
                 <Text style={styles.cardSub}>
-                  Mock mode — no real SMS sent, instant verification.
+                  We&apos;ll send a one-time SMS code to verify your number.
                 </Text>
 
                 <View style={styles.field}>
@@ -287,9 +295,25 @@ export const OnboardingV1Screen: React.FC = () => {
                     label="Send OTP →"
                     icon="arrow-forward"
                     fullWidth
+                    disabled={childName.trim().length < 2 || childPhone.replace(/\D/g, '').length < 10}
                     onPress={handleSendChildOtp}
                   />
                 )}
+
+                {authAdapter.mode === 'mock' ? (
+                  <Pressable
+                    onPress={() => {
+                      setChildInfo('Arjun', '98200 11223');
+                      completeOnboarding();
+                      showToast('Loaded Mock Demo — welcome home!', 'info');
+                    }}
+                    style={{ alignItems: 'center', paddingVertical: 8 }}
+                  >
+                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#64748B' }}>
+                      Try Mock Demo (Skip Setup) →
+                    </Text>
+                  </Pressable>
+                ) : null}
               </Card>
             </>
           ) : null}
@@ -321,7 +345,7 @@ export const OnboardingV1Screen: React.FC = () => {
                     onChangeText={(txt) =>
                       updateEmergencyProfile({ parentName: txt })
                     }
-                    placeholder="Full name (e.g. Amma / Papa)"
+                    placeholder="Enter full name"
                     placeholderTextColor={COLORS.textMuted}
                     style={styles.input}
                   />
@@ -371,6 +395,29 @@ export const OnboardingV1Screen: React.FC = () => {
                       placeholderTextColor={COLORS.textMuted}
                       style={styles.input}
                     />
+                    {addedMembers.length > 0 && addedMembers[addedMembers.length - 1].pinCode && !parentPinCode ? (
+                      <Pressable
+                        onPress={() => setParentPinCode(addedMembers[addedMembers.length - 1].pinCode)}
+                        style={{
+                          marginTop: 6,
+                          alignSelf: 'flex-start',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 999,
+                          backgroundColor: '#ECFDF5',
+                          borderWidth: 1,
+                          borderColor: '#6EE7B7',
+                        }}
+                      >
+                        <Ionicons name="location-outline" size={12} color="#047857" />
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
+                          Use {addedMembers[addedMembers.length - 1].pinCode}
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 </View>
 
@@ -447,10 +494,25 @@ export const OnboardingV1Screen: React.FC = () => {
                 <Button
                   label="Save Member"
                   fullWidth
+                  disabled={
+                    emergencyProfile.parentName.trim().length < 2 ||
+                    parentPhone.replace(/\D/g, '').length < 10 ||
+                    parentPinCode.replace(/\D/g, '').length !== 6
+                  }
                   onPress={() => {
                     const name = emergencyProfile.parentName.trim();
-                    if (!name) {
-                      showToast('Enter a name first to save this member', 'info');
+                    const phoneDigits = parentPhone.replace(/\D/g, '');
+                    const pinDigits = parentPinCode.replace(/\D/g, '');
+                    if (name.length < 2) {
+                      showToast('Enter a valid name (at least 2 characters)', 'warning');
+                      return;
+                    }
+                    if (phoneDigits && phoneDigits.length < 10) {
+                      showToast('WhatsApp number must be 10 digits', 'warning');
+                      return;
+                    }
+                    if (pinDigits && pinDigits.length !== 6) {
+                      showToast('Delivery Pincode must be 6 digits', 'warning');
                       return;
                     }
                     setAddedMembers((prev) => [
@@ -598,8 +660,18 @@ export const OnboardingV1Screen: React.FC = () => {
                   })}
                 </View>
 
-                <Text style={{ fontSize: 12, color: '#64748B', textAlign: 'center', marginTop: 4 }}>
-                  No apps selected? No problem — you can connect them anytime later.
+                <Text
+                  style={{
+                    fontSize: 12,
+                    color: connectedApps.length > 0 ? '#047857' : '#64748B',
+                    textAlign: 'center',
+                    marginTop: 4,
+                    fontWeight: connectedApps.length > 0 ? '700' : '500',
+                  }}
+                >
+                  {connectedApps.length > 0
+                    ? `${connectedApps.length} app${connectedApps.length > 1 ? 's' : ''} connected ✓`
+                    : 'Connect at least 1 app to continue.'}
                 </Text>
 
                 <Button
@@ -607,6 +679,7 @@ export const OnboardingV1Screen: React.FC = () => {
                   icon="checkmark-circle"
                   fullWidth
                   size="lg"
+                  disabled={connectedApps.length === 0}
                   onPress={handleFinish}
                   style={{ marginTop: 6 }}
                 />
