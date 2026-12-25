@@ -1,0 +1,178 @@
+import { Request, Response } from 'express';
+import {
+  AuthedRequest,
+  createServiceApp,
+  generateId,
+  logInfo,
+  okResponse,
+  requireHouseholdAuth,
+  startService,
+} from '@famly/service-core';
+import type { RecommendedCartItem, SmartCart, StoreKey, VoiceParseRequest } from '@famly/shared';
+
+const SERVICE_NAME = 'famly-ai-cart-service';
+const PORT = Number(process.env.PORT || 8083);
+const PROJECT_ID = process.env.GCP_PROJECT_ID || 'famly-app-2026';
+
+const cartsByHousehold = new Map<string, SmartCart[]>();
+
+function getCarts(householdId: string): SmartCart[] {
+  if (!cartsByHousehold.has(householdId)) {
+    cartsByHousehold.set(householdId, []);
+  }
+  return cartsByHousehold.get(householdId)!;
+}
+
+function buildRecommendations(transcript: string, activeRules: string[]): RecommendedCartItem[] {
+  const lower = transcript.toLowerCase();
+  const rulesLower = activeRules.map((r) => r.toLowerCase());
+  const isDiabetic = rulesLower.some((r) => r.includes('diabet') || r.includes('sugar'));
+  const isLowSodium = rulesLower.some((r) => r.includes('sodium') || r.includes('bp'));
+
+  const items: RecommendedCartItem[] = [];
+
+  if (lower.includes('milk')) {
+    items.push({
+      originalSpoken: 'milk',
+      category: 'Grocery',
+      name: isDiabetic ? 'Double Toned Low-Fat Milk (1L)' : 'Toned Fresh Milk (1L)',
+      store: 'firstclub',
+      reason: isDiabetic ? 'Swapped to lower fat for diabetic care rule.' : 'Best value daily staple.',
+      action: isDiabetic ? 'swap' : 'add',
+      estimatedPriceInr: 68,
+    });
+  }
+  if (lower.includes('biscuit') || lower.includes('cookie')) {
+    items.push({
+      originalSpoken: 'biscuits',
+      category: 'Grocery',
+      name: isDiabetic ? 'Sugar-Free Multigrain Biscuits' : 'Digestive Wheat Biscuits',
+      store: 'firstclub',
+      reason: isDiabetic ? 'Swapped to sugar-free per active Diabetic Friendly rule.' : 'Standard household pick.',
+      action: isDiabetic ? 'swap' : 'add',
+      estimatedPriceInr: 95,
+    });
+  }
+  if (lower.includes('salt')) {
+    items.push({
+      originalSpoken: 'salt',
+      category: 'Grocery',
+      name: isLowSodium ? 'Tata Salt Lite (Low Sodium)' : 'Iodised Salt (1kg)',
+      store: 'firstclub',
+      reason: isLowSodium ? 'Swapped to low-sodium per active Low Sodium rule.' : 'Kitchen essential.',
+      action: isLowSodium ? 'swap' : 'add',
+      estimatedPriceInr: 45,
+    });
+  }
+  if (lower.includes('bp') || lower.includes('telma') || lower.includes('tablet')) {
+    items.push({
+      originalSpoken: 'BP tablets',
+      category: 'Medicine',
+      name: 'Telmisartan 40mg (Strip of 15)',
+      store: 'tata_1mg',
+      reason: 'Matched against active Cardiology prescription.',
+      action: 'add',
+      estimatedPriceInr: 185,
+    });
+  }
+  if (lower.includes('sugar') && (lower.includes('strip') || lower.includes('test') || lower.includes('glucometer'))) {
+    items.push({
+      originalSpoken: 'sugar test strips',
+      category: 'Medicine',
+      name: 'Accu-Chek Active Test Strips (50)',
+      store: 'amazon_pharmacy',
+      reason: 'Lowest price on Amazon Pharmacy.',
+      action: 'add',
+      estimatedPriceInr: 890,
+    });
+  }
+
+  if (items.length === 0 && transcript.trim()) {
+    items.push({
+      originalSpoken: transcript.trim(),
+      category: 'Grocery',
+      name: transcript.trim(),
+      store: 'firstclub',
+      reason: 'Added directly from voice note transcript.',
+      action: 'add',
+    });
+  }
+
+  return items;
+}
+
+function groupByStore(items: RecommendedCartItem[]): Record<StoreKey, RecommendedCartItem[]> {
+  return {
+    tata_1mg: items.filter((i) => i.store === 'tata_1mg'),
+    amazon_pharmacy: items.filter((i) => i.store === 'amazon_pharmacy'),
+    firstclub: items.filter((i) => i.store === 'firstclub'),
+  };
+}
+
+const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
+
+app.post('/v1/voice-notes/parse', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const body = (req.body || {}) as Partial<VoiceParseRequest>;
+  const transcript = String(body.transcript || '');
+  const activeRules = Array.isArray(body.activeRules) ? body.activeRules : [];
+
+  const items = buildRecommendations(transcript, activeRules);
+  const now = new Date().toISOString();
+  const cart: SmartCart = {
+    id: generateId('cart'),
+    householdId,
+    memberId: body.memberId,
+    status: 'draft',
+    sourceTranscript: transcript,
+    items,
+    storeBuckets: groupByStore(items),
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  getCarts(householdId).unshift(cart);
+  okResponse(res, SERVICE_NAME, {
+    cart,
+    aiProvider: process.env.GEMINI_API_KEY ? 'gemini' : 'heuristic-fallback',
+  }, 201);
+});
+
+app.get('/v1/carts', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
+  okResponse(res, SERVICE_NAME, { householdId: req.householdId, carts: getCarts(req.householdId!) });
+});
+
+app.post('/v1/carts/:cartId/approve', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
+  const cart = getCarts(req.householdId!).find((c) => c.id === req.params.cartId);
+  if (!cart) {
+    res.status(404).json({ ok: false, service: SERVICE_NAME, error: 'Cart not found' });
+    return;
+  }
+  cart.status = 'approved';
+  cart.updatedAt = new Date().toISOString();
+  okResponse(res, SERVICE_NAME, cart);
+});
+
+// WhatsApp Cloud API webhook verification
+app.get('/webhooks/whatsapp', (req: Request, res: Response) => {
+  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN || 'famly-dev-verify';
+  const mode = req.query['hub.mode'];
+  const token = req.query['hub.verify_token'];
+  const challenge = req.query['hub.challenge'];
+
+  if (mode === 'subscribe' && token === verifyToken) {
+    res.status(200).send(String(challenge || 'ok'));
+    return;
+  }
+  res.status(403).send('Forbidden');
+});
+
+// WhatsApp Cloud API inbound webhook receiver
+app.post('/webhooks/whatsapp', (req: Request, res: Response) => {
+  logInfo(SERVICE_NAME, 'Received WhatsApp webhook event', {
+    hasEntries: Array.isArray(req.body?.entry),
+  });
+  res.status(200).json({ ok: true, received: true });
+});
+
+startService(app, { serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });

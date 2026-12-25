@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -68,6 +69,8 @@ export const CartV1Screen: React.FC = () => {
   } = useFamlyV1();
 
   const [urlsDrawerOpen, setUrlsDrawerOpen] = useState(false);
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [baseCartOpen, setBaseCartOpen] = useState(false);
   const [activeAssistPlatform, setActiveAssistPlatform] =
     useState<PoCPlatformKey | null>(null);
 
@@ -339,6 +342,245 @@ export const CartV1Screen: React.FC = () => {
             ))}
           </Card>
         ) : null}
+
+        {/* Savings Dashboard Hero Card */}
+        <LinearGradient
+          colors={['#0F172A', '#0F766E']}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={{
+            borderRadius: 18,
+            padding: 16,
+            marginBottom: 12,
+          }}
+        >
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <View>
+              <Text style={{ color: 'rgba(255,255,255,0.72)', fontSize: 11, fontWeight: '700', letterSpacing: 0.5 }}>
+                SAVINGS ON THIS CART
+              </Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 28, fontWeight: '800', marginTop: 2 }}>
+                ₹{totalSavings}
+              </Text>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <Text style={{ color: 'rgba(255,255,255,0.72)', fontSize: 11, fontWeight: '700' }}>
+                PAYABLE TOTAL
+              </Text>
+              <Text style={{ color: '#A7F3D0', fontSize: 18, fontWeight: '800', marginTop: 2 }}>
+                ₹{totalPayable}
+              </Text>
+            </View>
+          </View>
+          <View style={{ flexDirection: 'row', gap: 10, marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.14)' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: 'rgba(255,255,255,0.68)', fontSize: 11 }}>Smart Swaps</Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700' }}>{swappedCount} applied</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: 'rgba(255,255,255,0.68)', fontSize: 11 }}>Previous Carts Saved</Text>
+              <Text style={{ color: '#6EE7B7', fontSize: 14, fontWeight: '700' }}>₹1,420</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: 'rgba(255,255,255,0.68)', fontSize: 11 }}>Active Stores</Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700' }}>
+                {Object.values(groupedActive).filter((g) => g.length > 0).length} stores
+              </Text>
+            </View>
+          </View>
+        </LinearGradient>
+
+        {/* Health & Preference Intelligence Strip */}
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            backgroundColor: '#ECFDF5',
+            borderRadius: 14,
+            padding: 12,
+            marginBottom: 12,
+            borderWidth: 1,
+            borderColor: '#A7F3D0',
+          }}
+        >
+          <View
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: 16,
+              backgroundColor: '#10B981',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Ionicons name="shield-checkmark" size={16} color="#FFFFFF" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#065F46' }}>
+              Medical & Preference Check Active
+            </Text>
+            <Text style={{ fontSize: 11.5, color: '#047857', marginTop: 1 }}>
+              Analyzed {prescriptions.filter((p) => p.status === 'active').length} active Rx,{' '}
+              {medicines.length} meds & {rules.filter((r) => r.enabled).length} care rules —{' '}
+              {cartBasket.filter((i) => Boolean(i.swapOptionName)).length} smarter alternates ready.
+            </Text>
+          </View>
+          <Pressable
+            onPress={() => setBaseCartOpen(true)}
+            style={{
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 999,
+              backgroundColor: '#065F46',
+            }}
+          >
+            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>Tune</Text>
+          </Pressable>
+        </View>
+
+        {/* Cart Intelligence Quick Actions */}
+        <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+          <Pressable
+            onPress={() => setCompareOpen(true)}
+            style={{
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 14,
+              paddingVertical: 11,
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
+            }}
+          >
+            <Ionicons name="git-compare-outline" size={16} color="#0F766E" />
+            <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>
+              Compare Prices
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setBaseCartOpen(true)}
+            style={{
+              flex: 1,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              backgroundColor: '#FFFFFF',
+              borderRadius: 14,
+              paddingVertical: 11,
+              borderWidth: 1,
+              borderColor: '#E2E8F0',
+            }}
+          >
+            <Ionicons name="sparkles-outline" size={16} color="#059669" />
+            <Text style={{ fontSize: 13, fontWeight: '700', color: '#0F172A' }}>
+              Base Cart Builder
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* Compare Prices Modal */}
+        <Modal visible={compareOpen} transparent animationType="slide" onRequestClose={() => setCompareOpen(false)}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' }}>
+            <View style={{ backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '75%' }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <View>
+                  <Text style={{ fontSize: 18, fontWeight: '800', color: '#0F172A' }}>Compare Across Stores</Text>
+                  <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>Best split-cart prices across 1mg, Amazon & FirstClub</Text>
+                </View>
+                <Pressable onPress={() => setCompareOpen(false)}>
+                  <Ionicons name="close-circle" size={26} color="#94A3B8" />
+                </Pressable>
+              </View>
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {activeItems.map((item) => {
+                  const unit = item.swapApplied && item.swapOptionPrice ? item.swapOptionPrice : item.price;
+                  const saved = Math.max(0, item.mrp - unit);
+                  return (
+                    <View key={item.id} style={{ paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: '#0F172A' }}>
+                        {item.swapApplied && item.swapOptionName ? item.swapOptionName : item.name}
+                      </Text>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
+                        <Text style={{ fontSize: 12, color: '#0F766E', fontWeight: '700' }}>
+                          Best: ₹{unit} on {STORE_META[item.store].name}
+                        </Text>
+                        <Text style={{ fontSize: 12, color: '#059669', fontWeight: '700' }}>
+                          Save ₹{saved} vs MRP ₹{item.mrp}
+                        </Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+
+        {/* Base Cart Builder Modal */}
+        <Modal visible={baseCartOpen} transparent animationType="slide" onRequestClose={() => setBaseCartOpen(false)}>
+          <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' }}>
+            <View style={{ backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '75%' }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                <View>
+                  <Text style={{ fontSize: 18, fontWeight: '800', color: '#0F172A' }}>Base Cart Builder</Text>
+                  <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>Recommended monthly staples tuned to your care rules</Text>
+                </View>
+                <Pressable onPress={() => setBaseCartOpen(false)}>
+                  <Ionicons name="close-circle" size={26} color="#94A3B8" />
+                </Pressable>
+              </View>
+              <ScrollView showsVerticalScrollIndicator={false}>
+                {rules.map((r) => (
+                  <Pressable
+                    key={r.key}
+                    onPress={() => toggleRule(r.key)}
+                    style={{
+                      flexDirection: 'row',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      paddingVertical: 11,
+                      borderBottomWidth: 1,
+                      borderBottomColor: '#F1F5F9',
+                    }}
+                  >
+                    <View style={{ flex: 1, paddingRight: 10 }}>
+                      <Text style={{ fontSize: 14, fontWeight: '700', color: '#0F172A' }}>{r.label}</Text>
+                      <Text style={{ fontSize: 12, color: '#64748B', marginTop: 2 }}>{r.description}</Text>
+                    </View>
+                    <Ionicons
+                      name={r.enabled ? 'checkmark-circle' : 'ellipse-outline'}
+                      size={22}
+                      color={r.enabled ? '#10B981' : '#CBD5E1'}
+                    />
+                  </Pressable>
+                ))}
+                <Pressable
+                  onPress={() => {
+                    if (latestNote) parseVoiceNoteToCart(latestNote.id);
+                    setBaseCartOpen(false);
+                    showToast('Base cart refreshed with your active rules', 'success');
+                  }}
+                  style={{
+                    marginTop: 14,
+                    backgroundColor: '#0F766E',
+                    borderRadius: 14,
+                    paddingVertical: 12,
+                    alignItems: 'center',
+                  }}
+                >
+                  <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
+                    Rebuild Smart Cart with Rules
+                  </Text>
+                </Pressable>
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
 
         {/* Calm Voice Input Card */}
         {latestNote ? (

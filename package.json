@@ -2,7 +2,7 @@
   "name": "famly-app",
   "version": "0.1.0",
   "private": true,
-  "description": "Famly production monorepo — Expo mobile app, shared types, and GCP Cloud Run API.",
+  "description": "Configurable family care coordination monorepo — Expo mobile app, shared types, and GCP free-tier microservices.",
   "workspaces": [
     "apps/*",
     "services/*",
@@ -12,9 +12,18 @@
     "mobile": "npm --workspace @famly/mobile run start",
     "mobile:web": "npm --workspace @famly/mobile run web",
     "mobile:typecheck": "npm --workspace @famly/mobile run typecheck",
+    "shared:build": "npm --workspace @famly/shared run build",
+    "core:build": "npm --workspace @famly/service-core run build",
     "api:dev": "npm --workspace @famly/api run dev",
     "api:build": "npm --workspace @famly/api run build",
-    "shared:build": "npm --workspace @famly/shared run build",
-    "typecheck": "npm --workspace @famly/shared run typecheck && npm --workspace @famly/api run typecheck && npm --workspace @famly/mobile run typecheck"
+    "family:dev": "npm --workspace @famly/family-service run dev",
+    "medical:dev": "npm --workspace @famly/medical-service run dev",
+    "aicart:dev": "npm --workspace @famly/ai-cart-service run dev",
+    "catalog:dev": "npm --workspace @famly/catalog-service run dev",
+    "onboarding:dev": "npm --workspace @famly/onboarding-service run dev",
+    "recommendation:dev": "npm --workspace @famly/recommendation-service run dev",
+    "comparison:dev": "npm --workspace @famly/comparison-service run dev",
+    "services:build": "npm run shared:build && npm run core:build && npm --workspace @famly/family-service run build && npm --workspace @famly/medical-service run build && npm --workspace @famly/ai-cart-service run build && npm --workspace @famly/catalog-service run build && npm --workspace @famly/onboarding-service run build && npm --workspace @famly/recommendation-service run build && npm --workspace @famly/comparison-service run build && npm --workspace @famly/api run build",
+    "typecheck": "npm --workspace @famly/shared run typecheck && npm --workspace @famly/service-core run typecheck && npm --workspace @famly/family-service run typecheck && npm --workspace @famly/medical-service run typecheck && npm --workspace @famly/ai-cart-service run typecheck && npm --workspace @famly/catalog-service run typecheck && npm --workspace @famly/onboarding-service run typecheck && npm --workspace @famly/recommendation-service run typecheck && npm --workspace @famly/comparison-service run typecheck && npm --workspace @famly/api run typecheck && npm --workspace @famly/mobile run typecheck"
   }
 }

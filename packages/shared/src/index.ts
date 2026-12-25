@@ -7,8 +7,18 @@ export type RelationTag =
   | 'Child'
   | 'Other';
 
+export interface Household {
+  id: string;
+  coordinatorUid: string;
+  coordinatorPhone: string;
+  displayName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface FamilyMember {
   id: string;
+  householdId?: string;
   callName: string;
   fullName: string;
   relationTag: RelationTag;
@@ -19,6 +29,9 @@ export interface FamilyMember {
   conditions: string;
   allergies: string;
   whatsappLinked: boolean;
+  emergencyContact?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export type RecordCategory =
@@ -45,6 +58,7 @@ export interface RecordFile {
   pages: number;
   type: 'PDF' | 'Photo';
   storagePath?: string;
+  signedUrl?: string;
 }
 
 export interface ExtractedMedicine {
@@ -59,6 +73,7 @@ export interface ExtractedMedicine {
 
 export interface MedicalRecord {
   id: string;
+  householdId?: string;
   memberId: string;
   category: RecordCategory;
   title: string;
@@ -72,6 +87,61 @@ export interface MedicalRecord {
   supersedesId?: string;
   supersededById?: string;
   overrideNote?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface RecordParseRequest {
+  householdId: string;
+  memberId: string;
+  category: RecordCategory;
+  specialty: RecordSpecialty;
+  title: string;
+  doctor?: string;
+  fileName?: string;
+  textContent?: string;
+  storagePath?: string;
+}
+
+export interface RecordConflictCheck {
+  hasConflict: boolean;
+  conflictingRecordId?: string;
+  summary: string;
+  suggestedAction: 'supersede' | 'keep_both' | 'review';
+}
+
+export interface RecordParseResponse {
+  record: MedicalRecord;
+  conflict: RecordConflictCheck;
+  aiProvider: 'gemini' | 'heuristic-fallback';
+}
+
+export interface EmergencySummary {
+  householdId: string;
+  memberId: string;
+  memberName: string;
+  age: string;
+  bloodGroup: string;
+  allergies: string;
+  conditions: string;
+  activeMedications: ExtractedMedicine[];
+  recentVisits: Array<{
+    title: string;
+    doctor: string;
+    specialty: RecordSpecialty;
+    date: string;
+  }>;
+  generatedAt: string;
+}
+
+export interface CareRule {
+  id: string;
+  householdId: string;
+  memberId?: string;
+  label: string;
+  description: string;
+  active: boolean;
+  createdAt: string;
 }
 
 export interface VoiceParseRequest {
@@ -79,6 +149,7 @@ export interface VoiceParseRequest {
   memberId?: string;
   transcript: string;
   activeRules: string[];
+  source?: 'whatsapp' | 'mobile';
 }
 
 export interface RecommendedCartItem {
@@ -88,4 +159,42 @@ export interface RecommendedCartItem {
   store: StoreKey;
   reason: string;
   action: 'add' | 'swap' | 'skip';
+  estimatedPriceInr?: number;
 }
+
+export interface SmartCart {
+  id: string;
+  householdId: string;
+  memberId?: string;
+  status: 'draft' | 'approved' | 'checked_out';
+  sourceTranscript: string;
+  items: RecommendedCartItem[];
+  storeBuckets: Record<StoreKey, RecommendedCartItem[]>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WhatsAppInboundEvent {
+  eventId: string;
+  fromPhone: string;
+  messageType: 'audio' | 'text' | 'image';
+  mediaId?: string;
+  transcript?: string;
+  receivedAt: string;
+}
+
+export interface SignedUploadResponse {
+  storagePath: string;
+  uploadUrl: string;
+  expiresAt: string;
+  provider: 'gcs' | 'local-mock';
+}
+
+export interface ApiResponse<T> {
+  ok: boolean;
+  data: T;
+  service: string;
+  timestamp: string;
+}
+
+export * from './config';

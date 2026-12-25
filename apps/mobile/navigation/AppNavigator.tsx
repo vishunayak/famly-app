@@ -11,6 +11,7 @@ import { HomeV1Screen } from '../screens/v1/HomeV1Screen';
 import { CartV1Screen } from '../screens/v1/CartV1Screen';
 import { HealthV1Screen } from '../screens/v1/HealthV1Screen';
 import { EmergencyWalletScreen } from '../screens/v1/EmergencyWalletScreen';
+import { AccountV1Screen } from '../screens/v1/AccountV1Screen';
 import { ProfileSheetModal } from '../components/ProfileSheetModal';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -48,6 +49,8 @@ export const AppNavigator: React.FC = () => {
           iconName = focused ? 'medkit' : 'medkit-outline';
         } else if (route.name === 'EmergencyTab') {
           iconName = focused ? 'alert-circle' : 'alert-circle-outline';
+        } else if (route.name === 'AccountTab') {
+          iconName = focused ? 'person-circle' : 'person-circle-outline';
         }
 
         return (
@@ -85,6 +88,11 @@ export const AppNavigator: React.FC = () => {
       name="EmergencyTab"
       component={EmergencyWalletScreen}
       options={{ title: 'Emergency' }}
+    />
+    <Tab.Screen
+      name="AccountTab"
+      component={AccountV1Screen}
+      options={{ title: 'Account' }}
     />
   </Tab.Navigator>
   <ProfileSheetModal />

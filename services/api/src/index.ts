@@ -1,53 +1,77 @@
-import express, { Request, Response } from 'express';
-import cors from 'cors';
+import { Request, Response } from 'express';
+import {
+  createServiceApp,
+  logError,
+  okResponse,
+  startService,
+} from '@famly/service-core';
+import { getBrandConfig } from '@famly/shared';
 
-const app = express();
-app.use(cors());
-app.use(express.json({ limit: '2mb' }));
-
+const brand = getBrandConfig();
+const SERVICE_NAME = `${brand.servicePrefix}-api-gateway`;
 const PORT = Number(process.env.PORT || 8080);
+const PROJECT_ID = process.env.GCP_PROJECT_ID || `${brand.appSlug}-app-2026`;
 
-app.get('/health', (_req: Request, res: Response) => {
-  res.json({
-    ok: true,
-    service: 'famly-api',
-    project: process.env.GCP_PROJECT_ID || 'famly-app-2026',
-    timestamp: new Date().toISOString(),
+const UPSTREAMS = {
+  family: process.env.FAMILY_SERVICE_URL || 'http://localhost:8081',
+  medical: process.env.MEDICAL_SERVICE_URL || 'http://localhost:8082',
+  aiCart: process.env.AI_CART_SERVICE_URL || 'http://localhost:8083',
+  catalog: process.env.CATALOG_SERVICE_URL || 'http://localhost:8084',
+  onboarding: process.env.ONBOARDING_SERVICE_URL || 'http://localhost:8085',
+  recommendation: process.env.RECOMMENDATION_SERVICE_URL || 'http://localhost:8086',
+  comparison: process.env.COMPARISON_SERVICE_URL || 'http://localhost:8087',
+};
+
+const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
+
+app.get('/v1/config', (_req: Request, res: Response) => {
+  okResponse(res, SERVICE_NAME, {
+    brand,
+    region: process.env.GCP_REGION || 'asia-south1',
+    services: Object.keys(UPSTREAMS),
   });
 });
 
-// Placeholder: wire up Firestore household members collection
-app.get('/v1/family', (_req: Request, res: Response) => {
-  res.json({
-    members: [],
-    note: 'Connect Firestore (asia-south1) to persist family circle members.',
-  });
-});
+async function proxyRequest(targetBase: string, req: Request, res: Response) {
+  const url = `${targetBase}${req.originalUrl}`;
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+  };
 
-// Placeholder: wire up Cloud Storage signed URL upload + Gemini OCR extraction
-app.post('/v1/records/parse', (req: Request, res: Response) => {
-  res.status(501).json({
-    ok: false,
-    message: 'Medical record OCR & version conflict check — wire Gemini API via Secret Manager.',
-    received: {
-      memberId: req.body?.memberId ?? null,
-      category: req.body?.category ?? 'Prescription',
-    },
-  });
-});
+  const auth = req.header('authorization');
+  if (auth) headers['authorization'] = auth;
+  const household = req.header('x-household-id');
+  if (household) headers['x-household-id'] = household;
 
-// Placeholder: wire up WhatsApp voice-note webhook + Gemini recommendation engine
-app.post('/v1/voice-notes/parse', (req: Request, res: Response) => {
-  res.status(501).json({
-    ok: false,
-    message: 'Voice-note → smart cart recommendation engine — wire Gemini API via Secret Manager.',
-    received: {
-      transcript: req.body?.transcript ?? '',
-      activeRules: req.body?.activeRules ?? [],
-    },
-  });
-});
+  try {
+    const response = await fetch(url, {
+      method: req.method,
+      headers,
+      body: ['GET', 'HEAD'].includes(req.method) ? undefined : JSON.stringify(req.body ?? {}),
+    });
+    const text = await response.text();
+    res.status(response.status);
+    res.setHeader('content-type', response.headers.get('content-type') || 'application/json');
+    res.send(text);
+  } catch (err) {
+    logError(SERVICE_NAME, `Upstream request failed: ${url}`, err);
+    res.status(502).json({
+      ok: false,
+      service: SERVICE_NAME,
+      error: `Upstream service unavailable (${targetBase}). Ensure the target microservice is running.`,
+    });
+  }
+}
 
-app.listen(PORT, () => {
-  console.log(`famly-api listening on :${PORT}`);
-});
+app.use('/v1/family', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
+app.use('/v1/rules', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
+app.use('/v1/records', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.medical, req, res));
+app.use('/v1/voice-notes', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.aiCart, req, res));
+app.use('/v1/carts', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.aiCart, req, res));
+app.use('/v1/catalog', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.catalog, req, res));
+app.use('/v1/onboarding', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.onboarding, req, res));
+app.use('/v1/recommendations', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.recommendation, req, res));
+app.use('/v1/compare', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.comparison, req, res));
+app.use('/webhooks/whatsapp', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.aiCart, req, res));
+
+startService(app, { serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });

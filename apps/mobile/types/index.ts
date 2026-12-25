@@ -312,4 +312,5 @@ export type MainTabParamList = {
   CartTab: undefined;
   HealthTab: undefined;
   EmergencyTab: undefined;
+  AccountTab: undefined;
 };

@@ -1,0 +1,175 @@
+version: "3.9"
+
+services:
+  api-gateway:
+    build:
+      context: ..
+      dockerfile: services/api/Dockerfile
+    ports:
+      - "8080:8080"
+    environment:
+      - PORT=8080
+      - APP_NAME=${APP_NAME:-Famly}
+      - APP_SLUG=${APP_SLUG:-famly}
+      - SERVICE_PREFIX=${SERVICE_PREFIX:-famly}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - FAMILY_SERVICE_URL=http://family-service:8081
+      - MEDICAL_SERVICE_URL=http://medical-service:8082
+      - AI_CART_SERVICE_URL=http://ai-cart-service:8083
+      - CATALOG_SERVICE_URL=http://catalog-service:8084
+      - ONBOARDING_SERVICE_URL=http://onboarding-service:8085
+      - RECOMMENDATION_SERVICE_URL=http://recommendation-service:8086
+      - COMPARISON_SERVICE_URL=http://comparison-service:8087
+    depends_on:
+      - family-service
+      - medical-service
+      - ai-cart-service
+      - catalog-service
+      - onboarding-service
+      - recommendation-service
+      - comparison-service
+
+  family-service:
+    build:
+      context: ..
+      dockerfile: services/family-service/Dockerfile
+    ports:
+      - "8081:8081"
+    environment:
+      - PORT=8081
+      - DATA_MODE=memory
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  recommendation-service:
+    build:
+      context: ..
+      dockerfile: services/recommendation-service/Dockerfile
+    ports:
+      - "8086:8086"
+    environment:
+      - PORT=8086
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  comparison-service:
+    build:
+      context: ..
+      dockerfile: services/comparison-service/Dockerfile
+    ports:
+      - "8087:8087"
+    environment:
+      - PORT=8087
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  medical-service:
+    build:
+      context: ..
+      dockerfile: services/medical-service/Dockerfile
+    ports:
+      - "8082:8082"
+    environment:
+      - PORT=8082
+      - DATA_MODE=memory
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  recommendation-service:
+    build:
+      context: ..
+      dockerfile: services/recommendation-service/Dockerfile
+    ports:
+      - "8086:8086"
+    environment:
+      - PORT=8086
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  comparison-service:
+    build:
+      context: ..
+      dockerfile: services/comparison-service/Dockerfile
+    ports:
+      - "8087:8087"
+    environment:
+      - PORT=8087
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  ai-cart-service:
+    build:
+      context: ..
+      dockerfile: services/ai-cart-service/Dockerfile
+    ports:
+      - "8083:8083"
+    environment:
+      - PORT=8083
+      - DATA_MODE=memory
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  recommendation-service:
+    build:
+      context: ..
+      dockerfile: services/recommendation-service/Dockerfile
+    ports:
+      - "8086:8086"
+    environment:
+      - PORT=8086
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  comparison-service:
+    build:
+      context: ..
+      dockerfile: services/comparison-service/Dockerfile
+    ports:
+      - "8087:8087"
+    environment:
+      - PORT=8087
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - WHATSAPP_VERIFY_TOKEN=${WHATSAPP_VERIFY_TOKEN:-famly-dev-verify}
+
+  catalog-service:
+    build:
+      context: ..
+      dockerfile: services/catalog-service/Dockerfile
+    ports:
+      - "8084:8084"
+    environment:
+      - PORT=8084
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - TATA_1MG_SEARCH_MODE=${TATA_1MG_SEARCH_MODE:-hybrid}
+      - AMAZON_PHARMACY_SEARCH_MODE=${AMAZON_PHARMACY_SEARCH_MODE:-direct}
+      - FIRSTCLUB_SEARCH_MODE=${FIRSTCLUB_SEARCH_MODE:-cached}
+
+  onboarding-service:
+    build:
+      context: ..
+      dockerfile: services/onboarding-service/Dockerfile
+    ports:
+      - "8085:8085"
+    environment:
+      - PORT=8085
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  recommendation-service:
+    build:
+      context: ..
+      dockerfile: services/recommendation-service/Dockerfile
+    ports:
+      - "8086:8086"
+    environment:
+      - PORT=8086
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+
+  comparison-service:
+    build:
+      context: ..
+      dockerfile: services/comparison-service/Dockerfile
+    ports:
+      - "8087:8087"
+    environment:
+      - PORT=8087
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
