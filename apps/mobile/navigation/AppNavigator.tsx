@@ -1,0 +1,123 @@
+import React from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { Ionicons } from '@expo/vector-icons';
+import { MainTabParamList } from '../types';
+import { useFamlyV1 } from '../context/FamlyV1Context';
+import { COLORS, SHADOWS } from '../theme/colors';
+
+import { OnboardingV1Screen } from '../screens/v1/OnboardingV1Screen';
+import { HomeV1Screen } from '../screens/v1/HomeV1Screen';
+import { CartV1Screen } from '../screens/v1/CartV1Screen';
+import { HealthV1Screen } from '../screens/v1/HealthV1Screen';
+import { EmergencyWalletScreen } from '../screens/v1/EmergencyWalletScreen';
+import { ProfileSheetModal } from '../components/ProfileSheetModal';
+
+const Tab = createBottomTabNavigator<MainTabParamList>();
+
+export const AppNavigator: React.FC = () => {
+  const { onboardingCompleted } = useFamlyV1();
+  if (!onboardingCompleted) {
+    return <OnboardingV1Screen />;
+  }
+  return (
+  <View style={{ flex: 1 }}>
+  <Tab.Navigator
+    screenOptions={({ route }) => ({
+      headerShown: false,
+      tabBarActiveTintColor: '#FFFFFF',
+      tabBarInactiveTintColor: 'rgba(255, 255, 255, 0.58)',
+      tabBarShowLabel: true,
+      tabBarLabelStyle: {
+        fontSize: 10.5,
+        fontWeight: '700',
+        marginTop: -2,
+        marginBottom: 4,
+      },
+      tabBarStyle: styles.floatingDock,
+      tabBarItemStyle: {
+        paddingTop: 5,
+      },
+      tabBarIcon: ({ focused, color }) => {
+        let iconName: keyof typeof Ionicons.glyphMap = 'home-outline';
+        if (route.name === 'HomeTab') {
+          iconName = focused ? 'home' : 'home-outline';
+        } else if (route.name === 'CartTab') {
+          iconName = focused ? 'cart' : 'cart-outline';
+        } else if (route.name === 'HealthTab') {
+          iconName = focused ? 'medkit' : 'medkit-outline';
+        } else if (route.name === 'EmergencyTab') {
+          iconName = focused ? 'alert-circle' : 'alert-circle-outline';
+        }
+
+        return (
+          <View
+            style={[
+              styles.iconPill,
+              focused &&
+                (route.name === 'EmergencyTab'
+                  ? styles.iconPillEmergency
+                  : styles.iconPillActive),
+            ]}
+          >
+            <Ionicons name={iconName} size={20} color={color} />
+          </View>
+        );
+      },
+    })}
+  >
+    <Tab.Screen
+      name="HomeTab"
+      component={HomeV1Screen}
+      options={{ title: 'Home' }}
+    />
+    <Tab.Screen
+      name="CartTab"
+      component={CartV1Screen}
+      options={{ title: 'Cart' }}
+    />
+    <Tab.Screen
+      name="HealthTab"
+      component={HealthV1Screen}
+      options={{ title: 'Health' }}
+    />
+    <Tab.Screen
+      name="EmergencyTab"
+      component={EmergencyWalletScreen}
+      options={{ title: 'Emergency' }}
+    />
+  </Tab.Navigator>
+  <ProfileSheetModal />
+  </View>
+  );
+};
+
+const styles = StyleSheet.create({
+  floatingDock: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: Platform.OS === 'web' ? 10 : 14,
+    height: 66,
+    backgroundColor: COLORS.obsidian,
+    borderRadius: 28,
+    borderTopWidth: 0,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.08)',
+    paddingHorizontal: 8,
+    ...SHADOWS.floating,
+  },
+  iconPill: {
+    width: 44,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  iconPillActive: {
+    backgroundColor: 'rgba(16, 185, 129, 0.30)',
+  },
+  iconPillEmergency: {
+    backgroundColor: 'rgba(225, 29, 72, 0.38)',
+  },
+});

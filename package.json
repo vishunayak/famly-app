@@ -1,0 +1,20 @@
+{
+  "name": "famly-app",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Famly production monorepo — Expo mobile app, shared types, and GCP Cloud Run API.",
+  "workspaces": [
+    "apps/*",
+    "services/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "mobile": "npm --workspace @famly/mobile run start",
+    "mobile:web": "npm --workspace @famly/mobile run web",
+    "mobile:typecheck": "npm --workspace @famly/mobile run typecheck",
+    "api:dev": "npm --workspace @famly/api run dev",
+    "api:build": "npm --workspace @famly/api run build",
+    "shared:build": "npm --workspace @famly/shared run build",
+    "typecheck": "npm --workspace @famly/shared run typecheck && npm --workspace @famly/api run typecheck && npm --workspace @famly/mobile run typecheck"
+  }
+}

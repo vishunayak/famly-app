@@ -1,0 +1,665 @@
+import React, { useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useApp } from '../context/AppContext';
+import { RelationTag, useFamlyV1 } from '../context/FamlyV1Context';
+import { Card } from './Card';
+import { Badge } from './Badge';
+import { Button } from './Button';
+import { COLORS, RADIUS, SPACING } from '../theme/colors';
+
+const RELATION_TAGS: RelationTag[] = [
+  'Mom',
+  'Dad',
+  'Spouse',
+  'Sibling',
+  'Grandparent',
+  'Child',
+  'Other',
+];
+
+const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
+
+const STORE_LABELS: {
+  key: 'tata_1mg' | 'amazon_pharmacy' | 'firstclub';
+  label: string;
+  desc: string;
+}[] = [
+  { key: 'tata_1mg', label: 'Tata 1mg', desc: 'Medicines & refills' },
+  { key: 'amazon_pharmacy', label: 'Amazon Pharmacy', desc: 'Strips, staples & care' },
+  { key: 'firstclub', label: 'FirstClub', desc: 'Fresh greens & produce' },
+];
+
+export const ProfileSheetModal: React.FC = () => {
+  const { showToast } = useApp();
+  const {
+    profileSheetOpen,
+    closeProfileSheet,
+    childName,
+    childPhone,
+    setChildInfo,
+    parentPinCode,
+    setParentPinCode,
+    familyMembers,
+    addFamilyMember,
+    removeFamilyMember,
+    preferredStores,
+    togglePreferredStore,
+    replayOnboarding,
+  } = useFamlyV1();
+
+  const [editingMe, setEditingMe] = useState(false);
+  const [addingMember, setAddingMember] = useState(false);
+
+  // Add Family Member form
+  const [relationTag, setRelationTag] = useState<RelationTag>('Grandparent');
+  const [callName, setCallName] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [age, setAge] = useState('');
+  const [bloodGroup, setBloodGroup] = useState('O+');
+  const [conditions, setConditions] = useState('');
+
+  const resetForm = () => {
+    setCallName('');
+    setFullName('');
+    setPhone('');
+    setAge('');
+    setConditions('');
+    setBloodGroup('O+');
+    setRelationTag('Grandparent');
+    setAddingMember(false);
+  };
+
+  const handleAddMember = () => {
+    const cleanCall = callName.trim();
+    if (!cleanCall) {
+      showToast('Enter what you call them (e.g. Dadi, Nanu, Amma)', 'danger');
+      return;
+    }
+    const cleanPhone = phone.trim();
+    addFamilyMember({
+      callName: cleanCall,
+      fullName: fullName.trim() || cleanCall,
+      relationTag,
+      phone: cleanPhone
+        ? cleanPhone.startsWith('+')
+          ? cleanPhone
+          : `+91 ${cleanPhone}`
+        : '+91 98200 00000',
+      age: age.trim() ? `${age.trim().replace(/\s*yrs?$/i, '')} yrs` : '—',
+      bloodGroup,
+      pinCode: parentPinCode,
+      conditions: conditions.trim() || 'General wellness',
+      allergies: 'None known',
+      whatsappLinked: true,
+    });
+    showToast(`${cleanCall} (${relationTag}) added to your circle!`, 'success');
+    resetForm();
+  };
+
+  return (
+    <Modal
+      visible={profileSheetOpen}
+      transparent
+      animationType="slide"
+      onRequestClose={closeProfileSheet}
+    >
+      <View style={styles.backdrop}>
+        <Pressable style={{ flex: 1 }} onPress={closeProfileSheet} />
+        <View style={styles.sheet}>
+          <View style={styles.handle} />
+          <View style={styles.headerRow}>
+            <View>
+              <Text style={styles.title}>Profile &amp; Family Circle</Text>
+              <Text style={styles.sub}>
+                Manage loved ones, WhatsApp links &amp; preferred stores
+              </Text>
+            </View>
+            <Pressable onPress={closeProfileSheet} hitSlop={10}>
+              <Ionicons name="close-circle" size={26} color={COLORS.textMuted} />
+            </Pressable>
+          </View>
+
+          <ScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.scrollContent}
+          >
+            {/* Coordinator Profile */}
+            <Card padding="sm" style={styles.meCard}>
+              <View style={styles.meRow}>
+                <View style={styles.meAvatar}>
+                  <Text style={styles.meAvatarText}>
+                    {(childName.trim()[0] || 'A').toUpperCase()}
+                  </Text>
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.meName}>{childName.trim() || 'Arjun'}</Text>
+                  <Text style={styles.meMeta}>
+                    +91 {childPhone.replace(/^\+91\s*/, '')} • PIN {parentPinCode}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => setEditingMe((v) => !v)}
+                  style={styles.editPill}
+                >
+                  <Text style={styles.editPillText}>
+                    {editingMe ? 'Done' : 'Edit'}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {editingMe ? (
+                <View style={styles.editForm}>
+                  <TextInput
+                    value={childName}
+                    onChangeText={(txt) => setChildInfo(txt, childPhone)}
+                    placeholder="Your name"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={styles.input}
+                  />
+                  <View style={styles.twoCol}>
+                    <TextInput
+                      value={childPhone}
+                      onChangeText={(txt) => setChildInfo(childName, txt)}
+                      placeholder="Phone"
+                      keyboardType="phone-pad"
+                      placeholderTextColor={COLORS.textMuted}
+                      style={[styles.input, { flex: 1.4 }]}
+                    />
+                    <TextInput
+                      value={parentPinCode}
+                      onChangeText={setParentPinCode}
+                      placeholder="PIN"
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      placeholderTextColor={COLORS.textMuted}
+                      style={[styles.input, { flex: 1 }]}
+                    />
+                  </View>
+                </View>
+              ) : null}
+            </Card>
+
+            {/* Family Circle */}
+            <View style={styles.secRow}>
+              <Text style={styles.sectionLabel}>
+                YOUR FAMILY CIRCLE ({familyMembers.length})
+              </Text>
+              <Pressable
+                onPress={() => setAddingMember((v) => !v)}
+                style={styles.addMemberBtn}
+              >
+                <Ionicons
+                  name={addingMember ? 'close' : 'person-add'}
+                  size={13}
+                  color="#FFFFFF"
+                />
+                <Text style={styles.addMemberText}>
+                  {addingMember ? 'Cancel' : 'Add Member'}
+                </Text>
+              </Pressable>
+            </View>
+
+            {/* Add Member Inline Flow */}
+            {addingMember ? (
+              <Card padding="sm" style={styles.addFormCard}>
+                <Text style={styles.formTitle}>Add someone to your circle</Text>
+                <Text style={styles.fieldLbl}>Relationship Tag</Text>
+                <View style={styles.chipWrap}>
+                  {RELATION_TAGS.map((tag) => {
+                    const active = relationTag === tag;
+                    return (
+                      <Pressable
+                        key={tag}
+                        onPress={() => setRelationTag(tag)}
+                        style={[styles.tagChip, active && styles.tagChipActive]}
+                      >
+                        <Text
+                          style={[
+                            styles.tagChipText,
+                            active && { color: '#FFFFFF' },
+                          ]}
+                        >
+                          {tag}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <TextInput
+                  value={callName}
+                  onChangeText={setCallName}
+                  placeholder="What do you call them? (e.g. Amma, Papa, Dadi, Di)"
+                  placeholderTextColor={COLORS.textMuted}
+                  style={styles.input}
+                />
+                <TextInput
+                  value={fullName}
+                  onChangeText={setFullName}
+                  placeholder="Full name (for medical records & ID card)"
+                  placeholderTextColor={COLORS.textMuted}
+                  style={styles.input}
+                />
+                <View style={styles.twoCol}>
+                  <TextInput
+                    value={phone}
+                    onChangeText={setPhone}
+                    placeholder="WhatsApp +91..."
+                    keyboardType="phone-pad"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { flex: 1.6 }]}
+                  />
+                  <TextInput
+                    value={age}
+                    onChangeText={setAge}
+                    placeholder="Age"
+                    keyboardType="number-pad"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={[styles.input, { flex: 0.7 }]}
+                  />
+                </View>
+
+                <Text style={styles.fieldLbl}>Blood Group</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6 }}
+                >
+                  {BLOOD_GROUPS.map((bg) => (
+                    <Pressable
+                      key={bg}
+                      onPress={() => setBloodGroup(bg)}
+                      style={[
+                        styles.bgChip,
+                        bloodGroup === bg && styles.bgChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.bgChipText,
+                          bloodGroup === bg && { color: '#FFFFFF' },
+                        ]}
+                      >
+                        {bg}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
+
+                <TextInput
+                  value={conditions}
+                  onChangeText={setConditions}
+                  placeholder="Health notes (optional, e.g. Thyroid, BP)"
+                  placeholderTextColor={COLORS.textMuted}
+                  style={styles.input}
+                />
+
+                <Button
+                  label="Add to Family Circle"
+                  onPress={handleAddMember}
+                  fullWidth
+                />
+              </Card>
+            ) : null}
+
+            {/* Existing Family Member List */}
+            <View style={{ gap: 8 }}>
+              {familyMembers.map((m) => (
+                <Card key={m.id} padding="sm" style={styles.memberCard}>
+                  <View style={styles.memberAvatar}>
+                    <Text style={styles.memberAvatarText}>
+                      {(m.callName[0] || 'F').toUpperCase()}
+                    </Text>
+                    {m.whatsappLinked ? <View style={styles.waDot} /> : null}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={styles.memberTopRow}>
+                      <Text style={styles.memberCallName}>{m.callName}</Text>
+                      <Badge compact tone="primary" label={m.relationTag} />
+                      <Text style={styles.bloodBadge}>{m.bloodGroup}</Text>
+                    </View>
+                    <Text style={styles.memberMeta} numberOfLines={1}>
+                      {m.fullName} • {m.age}
+                    </Text>
+                    <Text style={styles.memberMeta} numberOfLines={1}>
+                      {m.phone}
+                    </Text>
+                  </View>
+                  {familyMembers.length > 1 ? (
+                    <Pressable
+                      onPress={() => {
+                        removeFamilyMember(m.id);
+                        showToast(`Removed ${m.callName}`, 'info');
+                      }}
+                      hitSlop={8}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={16}
+                        color={COLORS.textMuted}
+                      />
+                    </Pressable>
+                  ) : null}
+                </Card>
+              ))}
+            </View>
+
+            {/* Connected Stores */}
+            <Text style={[styles.sectionLabel, { marginTop: 6 }]}>
+              YOUR EXISTING APPS
+            </Text>
+            <Card padding="sm" style={{ gap: 10 }}>
+              {STORE_LABELS.map((st) => (
+                <View key={st.key} style={styles.storeRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.storeName}>{st.label}</Text>
+                    <Text style={styles.storeDesc}>{st.desc}</Text>
+                  </View>
+                  <Switch
+                    value={preferredStores[st.key]}
+                    onValueChange={() => togglePreferredStore(st.key)}
+                    trackColor={{ false: '#CBD5E1', true: '#6EE7B7' }}
+                    thumbColor={preferredStores[st.key] ? COLORS.primaryDark : '#FFFFFF'}
+                  />
+                </View>
+              ))}
+            </Card>
+
+            <Pressable
+              onPress={() => {
+                closeProfileSheet();
+                replayOnboarding();
+              }}
+              style={styles.replayBtn}
+            >
+              <Ionicons name="refresh" size={14} color={COLORS.textSecondary} />
+              <Text style={styles.replayText}>Replay 3-Step Onboarding</Text>
+            </Pressable>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+};
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: COLORS.overlay,
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: COLORS.background,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    paddingHorizontal: SPACING.lg,
+    paddingTop: 10,
+    paddingBottom: 24,
+    maxHeight: '90%',
+  },
+  handle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    marginBottom: 10,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  title: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+    letterSpacing: -0.4,
+  },
+  sub: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+    marginTop: 1,
+  },
+  scrollContent: {
+    gap: 10,
+    paddingBottom: 14,
+  },
+  meCard: {
+    gap: 10,
+  },
+  meRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+  },
+  meAvatar: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: COLORS.obsidian,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  meAvatarText: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#6EE7B7',
+  },
+  meName: {
+    fontSize: 15.5,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  meMeta: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+    marginTop: 1,
+  },
+  editPill: {
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  editPillText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  editForm: {
+    gap: 8,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  twoCol: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  secRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  sectionLabel: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: COLORS.textMuted,
+    letterSpacing: 0.7,
+  },
+  addMemberBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: COLORS.primaryDark,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  addMemberText: {
+    fontSize: 11.2,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  addFormCard: {
+    gap: 8,
+    backgroundColor: '#FFFFFF',
+    borderColor: COLORS.primaryMuted,
+    borderWidth: 1.5,
+  },
+  formTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  fieldLbl: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: COLORS.textMuted,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  tagChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  tagChipActive: {
+    backgroundColor: COLORS.primaryDark,
+    borderColor: COLORS.primaryDark,
+  },
+  tagChipText: {
+    fontSize: 11.2,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  bgChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  bgChipActive: {
+    backgroundColor: '#BE123C',
+    borderColor: '#BE123C',
+  },
+  bgChipText: {
+    fontSize: 11.2,
+    fontWeight: '800',
+    color: COLORS.textSecondary,
+  },
+  input: {
+    backgroundColor: COLORS.surfaceMuted,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    fontSize: 13,
+    color: COLORS.textPrimary,
+  },
+  memberCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  memberAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: COLORS.primaryLight,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  memberAvatarText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: COLORS.primaryDark,
+  },
+  waDot: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    backgroundColor: '#10B981',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
+  },
+  memberTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  memberCallName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  bloodBadge: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#BE123C',
+    backgroundColor: '#FFE4E6',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: RADIUS.pill,
+  },
+  memberMeta: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+    marginTop: 1,
+  },
+  storeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  storeName: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  storeDesc: {
+    fontSize: 11,
+    color: COLORS.textSecondary,
+  },
+  replayBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+  },
+  replayText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+});

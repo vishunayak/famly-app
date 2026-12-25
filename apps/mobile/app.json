@@ -1,0 +1,26 @@
+{
+  "expo": {
+    "name": "Famly",
+    "slug": "famly-app",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F7F8F7",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.famly.app"
+    },
+    "android": {
+      "package": "com.famly.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#0D7C72"
+      }
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-status-bar"
+    ]
+  }
+}
