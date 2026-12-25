@@ -26,6 +26,30 @@ interface RecommendationSuggestion {
 const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
 
 /**
+ * System-default care preferences served by the Recommendation Engine.
+ * Designed to evolve into adaptive, per-member suggestions based on medical
+ * records, voice-note patterns, and order history.
+ */
+const DEFAULT_PREFERENCES = [
+  { key: 'bp_low_sodium', label: 'BP / Low Sodium', description: 'Prefer low-sodium items and flag high-salt snacks.' },
+  { key: 'diabetic_friendly', label: 'Diabetic Friendly', description: 'Swap refined sugar for low-GI or sugar-free picks.' },
+  { key: 'gluten_free', label: 'Gluten-Free', description: 'Swap regular wheat atta/snacks to gluten-free alternatives.' },
+  { key: 'no_curd', label: 'No Curd', description: 'Skip curd/dahi requests or offer dairy-free alternatives.' },
+  { key: 'pure_veg', label: 'Pure Veg', description: 'Filter out non-vegetarian recommendations.' },
+  { key: 'jain_no_onion_garlic', label: 'Jain (No Onion/Garlic)', description: 'Exclude onion, garlic, and root vegetables.' },
+  { key: 'lactose_free', label: 'Lactose-Free', description: 'Prefer lactose-free or plant-based dairy alternatives.' },
+  { key: 'zero_added_sugar', label: 'No Added Sugar', description: 'Flag and swap products containing added refined sugar.' },
+  { key: 'fresh_firstclub', label: 'Fresh → FirstClub', description: 'Route fresh greens, veggies & dairy to FirstClub.' },
+];
+
+app.get('/v1/recommendations/defaults', (_req: Request, res: Response) => {
+  okResponse(res, SERVICE_NAME, {
+    preferences: DEFAULT_PREFERENCES,
+    source: 'system-defaults',
+  });
+});
+
+/**
  * Filter requested items against active household care rules and medical conditions.
  */
 app.post('/v1/recommendations/filter', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {

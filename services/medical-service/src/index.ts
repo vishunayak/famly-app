@@ -3,7 +3,9 @@ import {
   AuthedRequest,
   createServiceApp,
   generateId,
+  listAuditEvents,
   okResponse,
+  recordAuditEvent,
   requireHouseholdAuth,
   startService,
 } from '@famly/service-core';
@@ -72,6 +74,15 @@ app.post('/v1/records/signed-upload', requireHouseholdAuth, (req: AuthedRequest,
     provider: process.env.GCS_BUCKET ? 'gcs' : 'local-mock',
   };
 
+  recordAuditEvent({
+    householdId: req.householdId!,
+    actorId: req.userId || req.householdId!,
+    service: SERVICE_NAME,
+    action: 'record.upload_url_created',
+    resourceType: 'medical_file',
+    resourceId: storagePath,
+  });
+
   okResponse(res, SERVICE_NAME, payload);
 });
 
@@ -138,6 +149,26 @@ app.post('/v1/records/parse', requireHouseholdAuth, (req: AuthedRequest, res: Re
     aiProvider: process.env.GEMINI_API_KEY ? 'gemini' : 'heuristic-fallback',
   };
 
+  recordAuditEvent({
+    householdId,
+    actorId: req.userId || householdId,
+    service: SERVICE_NAME,
+    action: 'record.parsed',
+    resourceType: 'medical_record',
+    resourceId: record.id,
+  });
+
+  if (conflicting) {
+    recordAuditEvent({
+      householdId,
+      actorId: req.userId || householdId,
+      service: SERVICE_NAME,
+      action: 'record.superseded',
+      resourceType: 'medical_record',
+      resourceId: conflicting.id,
+    });
+  }
+
   okResponse(res, SERVICE_NAME, response, 201);
 });
 
@@ -164,7 +195,23 @@ app.get('/v1/records/emergency/:memberId', requireHouseholdAuth, (req: AuthedReq
     generatedAt: new Date().toISOString(),
   };
 
+  recordAuditEvent({
+    householdId,
+    actorId: req.userId || householdId,
+    service: SERVICE_NAME,
+    action: 'emergency_summary.viewed',
+    resourceType: 'member',
+    resourceId: memberId,
+  });
+
   okResponse(res, SERVICE_NAME, summary);
+});
+
+app.get('/v1/records/audit', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
+  okResponse(res, SERVICE_NAME, {
+    householdId: req.householdId,
+    events: listAuditEvents(req.householdId!),
+  });
 });
 
 startService(app, { serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });

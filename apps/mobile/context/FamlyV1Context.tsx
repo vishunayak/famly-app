@@ -222,25 +222,25 @@ const INITIAL_RULES: ActiveRule[] = [
     key: 'bp_low_sodium',
     label: 'BP / Low Sodium',
     description: 'Prefer low-sodium items and flag high-salt snacks for Papa.',
-    enabled: true,
+    enabled: false,
   },
   {
     key: 'gluten_free',
     label: 'Gluten-Free',
     description: 'Swap regular wheat atta/snacks to gluten-free alternatives.',
-    enabled: true,
+    enabled: false,
   },
   {
     key: 'no_curd',
     label: 'No Curd',
     description: 'Skip curd/dahi requests or offer dairy-free alternatives.',
-    enabled: true,
+    enabled: false,
   },
   {
     key: 'fresh_firstclub',
     label: 'Fresh → FirstClub',
     description: 'Route fresh greens, veggies & dairy to FirstClub automatically.',
-    enabled: true,
+    enabled: false,
   },
 ];
 
@@ -252,7 +252,7 @@ const INITIAL_FAMILY: FamilyMember[] = [
     relationTag: 'Dad',
     phone: '+91 98201 44121',
     age: '68 yrs',
-    bloodGroup: 'B+',
+    bloodGroup: '',
     pinCode: '560001',
     conditions: 'Hypertension (BP), Mild Diabetes (HbA1c 7.1%)',
     allergies: 'Penicillin, Avoid NSAIDs',
@@ -658,9 +658,9 @@ const VOICE_NOTE_POOL: VoiceNote[] = [
 ];
 
 const INITIAL_EMERGENCY: EmergencyProfile = {
-  parentName: 'Ramesh Deshmukh (Papa)',
+  parentName: '',
   age: '68 yrs',
-  bloodGroup: 'B+',
+  bloodGroup: '',
   allergiesConditions: 'Hypertension (BP), Mild Diabetes (HbA1c 7.1%), Penicillin allergy, Avoid NSAIDs',
   preferredHospital: 'Deenanath Mangeshkar Hospital, Erandwane, Pune',
   insurancePolicy: 'HDFC ERGO Optima Secure • #HD-8841-2093',
@@ -745,10 +745,10 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [onboardingCompleted, setOnboardingCompleted] = useState(false);
-  const [childName, setChildName] = useState('Arjun');
-  const [childPhone, setChildPhone] = useState('98200 11223');
-  const [parentPhone, setParentPhone] = useState('98201 44120');
-  const [parentPinCode, setParentPinCode] = useState('560001');
+  const [childName, setChildName] = useState('');
+  const [childPhone, setChildPhone] = useState('');
+  const [parentPhone, setParentPhone] = useState('');
+  const [parentPinCode, setParentPinCode] = useState('');
   const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>(INITIAL_FAMILY);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const openProfileSheet = useCallback(() => setProfileSheetOpen(true), []);

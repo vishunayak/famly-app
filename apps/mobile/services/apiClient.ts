@@ -19,18 +19,26 @@ export const APP_CONFIG = {
 
 async function request<T>(
   path: string,
-  options: RequestInit & { householdId?: string; idToken?: string } = {}
+  options: RequestInit & { householdId?: string; idToken?: string; timeoutMs?: number } = {}
 ): Promise<T> {
-  const { householdId, idToken, headers, ...rest } = options;
-  const res = await fetch(`${APP_CONFIG.apiBaseUrl}${path}`, {
-    ...rest,
-    headers: {
-      'content-type': 'application/json',
-      ...(householdId ? { 'x-household-id': householdId } : {}),
-      ...(idToken ? { authorization: `Bearer ${idToken}` } : {}),
-      ...(headers || {}),
-    },
-  });
+  const { householdId, idToken, headers, timeoutMs = 2000, ...rest } = options;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(`${APP_CONFIG.apiBaseUrl}${path}`, {
+      ...rest,
+      signal: controller.signal,
+      headers: {
+        'content-type': 'application/json',
+        ...(householdId ? { 'x-household-id': householdId } : {}),
+        ...(idToken ? { authorization: `Bearer ${idToken}` } : {}),
+        ...(headers || {}),
+      },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
 
   if (!res.ok) {
     const text = await res.text();
@@ -105,6 +113,11 @@ export const apiClient = {
     ),
 
   // Recommendation service
+  getDefaultPreferences: () =>
+    request<{
+      preferences: Array<{ key: string; label: string; description: string }>;
+      source: string;
+    }>('/v1/recommendations/defaults'),
   filterRecommendations: (items: string[], activeRules: string[], householdId?: string) =>
     request<{ recommendations: unknown[]; aiProvider: string }>('/v1/recommendations/filter', {
       method: 'POST',

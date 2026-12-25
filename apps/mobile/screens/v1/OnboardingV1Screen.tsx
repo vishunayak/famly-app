@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -13,6 +13,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../../context/AppContext';
 import { useFamlyV1 } from '../../context/FamlyV1Context';
+import { authAdapter } from '../../services/authAdapter';
+import { apiClient } from '../../services/apiClient';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { FamlyLogo } from '../../components/FamlyLogo';
 import { Button } from '../../components/Button';
@@ -20,6 +22,18 @@ import { Card } from '../../components/Card';
 import { COLORS, GRADIENTS, RADIUS, SPACING } from '../../theme/colors';
 
 const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
+const RELATIONSHIPS = ['Mom', 'Dad', 'Spouse', 'Sibling', 'Grandparent', 'Child'];
+const FALLBACK_PREFS = [
+  { key: 'bp_low_sodium', label: 'BP / Low Sodium' },
+  { key: 'diabetic_friendly', label: 'Diabetic Friendly' },
+  { key: 'gluten_free', label: 'Gluten-Free' },
+  { key: 'no_curd', label: 'No Curd' },
+  { key: 'pure_veg', label: 'Pure Veg' },
+  { key: 'jain_no_onion_garlic', label: 'Jain (No Onion/Garlic)' },
+  { key: 'lactose_free', label: 'Lactose-Free' },
+  { key: 'zero_added_sugar', label: 'No Added Sugar' },
+  { key: 'fresh_firstclub', label: 'Fresh → FirstClub' },
+];
 
 export const OnboardingV1Screen: React.FC = () => {
   const { showToast } = useApp();
@@ -44,17 +58,79 @@ export const OnboardingV1Screen: React.FC = () => {
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [parentLinked, setParentLinked] = useState(false);
+  const [selectedRelation, setSelectedRelation] = useState('');
+  const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
+  const [connectedApps, setConnectedApps] = useState<string[]>([]);
+  const [availablePrefs, setAvailablePrefs] = useState<Array<{ key: string; label: string }>>(FALLBACK_PREFS);
+  const [availablePlatforms, setAvailablePlatforms] = useState([
+    { key: 'tata_1mg', name: 'Tata 1mg', sub: 'Medicines & Rx refills', icon: 'medkit' as const, color: '#0F766E' },
+    { key: 'amazon_pharmacy', name: 'Amazon Pharmacy', sub: 'Medicines & test strips', icon: 'bag-handle' as const, color: '#B45309' },
+    { key: 'firstclub', name: 'FirstClub', sub: 'Fresh veggies & daily essentials', icon: 'leaf' as const, color: '#059669' },
+    { key: 'blinkit', name: 'Blinkit', sub: 'Quick groceries & staples', icon: 'flash' as const, color: '#D97706' },
+    { key: 'zepto', name: 'Zepto', sub: '10-min groceries & essentials', icon: 'timer' as const, color: '#7C3AED' },
+  ]);
 
-  const handleSendChildOtp = () => {
+  useEffect(() => {
+    let mounted = true;
+    apiClient
+      .getDefaultPreferences()
+      .then((res) => {
+        if (mounted && res.preferences?.length) {
+          setAvailablePrefs(res.preferences.map((p) => ({ key: p.key, label: p.label })));
+        }
+      })
+      .catch(() => undefined);
+    apiClient
+      .listPlatforms()
+      .then((res) => {
+        if (mounted && res.platforms?.length) {
+          setAvailablePlatforms((prev) =>
+            res.platforms.map((p) => {
+              const existing = prev.find((x) => x.key === p.key);
+              return (
+                existing || {
+                  key: p.key,
+                  name: p.displayName,
+                  sub: p.categories.join(', '),
+                  icon: 'bag-handle' as const,
+                  color: '#0F766E',
+                }
+              );
+            })
+          );
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      mounted = false;
+    };
+  }, []);
+  const [addedMembers, setAddedMembers] = useState<
+    Array<{
+      name: string;
+      relation: string;
+      phone: string;
+      pinCode: string;
+      bloodGroup: string;
+      prefs: string[];
+      whatsappSent: boolean;
+    }>
+  >([]);
+
+  const handleSendChildOtp = async () => {
+    const phone = childPhone.trim();
+    const res = await authAdapter.sendOtp(phone);
     setOtpSent(true);
-    setOtpCode('1234');
-    showToast('Mock OTP auto-filled (1234)', 'info');
+    setOtpCode(res.devHint || '1234');
+    showToast(`OTP sent${phone ? ` to ${phone}` : ''} (dev: ${res.devHint || '1234'})`, 'info');
   };
 
   const handleVerifyChildOtp = () => {
     if (otpCode.length < 4) return;
-    showToast(`Welcome, ${childName.trim() || 'Arjun'}!`, 'success');
+    const phone = childPhone.trim();
+    showToast(`Welcome, ${childName.trim() || 'Coordinator'}!`, 'success');
     setStep(2);
+    authAdapter.verifyOtp(phone, otpCode).catch(() => undefined);
   };
 
   const handleLinkParentWhatsApp = () => {
@@ -66,8 +142,9 @@ export const OnboardingV1Screen: React.FC = () => {
   };
 
   const handleFinish = () => {
+    apiClient.updateOnboardingModules(connectedApps).catch(() => undefined);
     completeOnboarding();
-    showToast('Famly is ready for your family!', 'success');
+    showToast('Setup complete! Welcome to Famly.', 'success');
   };
 
   return (
@@ -135,11 +212,10 @@ export const OnboardingV1Screen: React.FC = () => {
                   famly<Text style={{ color: '#6EE7B7' }}>.</Text>
                 </Text>
                 <Text style={styles.heroTagline}>
-                  One calm app for you. Your family never installs anything — they
-                  just send WhatsApp voice notes.
+                  Family care, health, and essentials — all in one calm place.
                 </Text>
                 <View style={styles.pillarRow}>
-                  {['Voice → Cart', 'Health Sync', 'Emergency ID'].map((p) => (
+                  {['Smart Savings', 'Peace of Mind', 'Emergency Help'].map((p) => (
                     <View key={p} style={styles.pillarPill}>
                       <Text style={styles.pillarText}>{p}</Text>
                     </View>
@@ -159,7 +235,7 @@ export const OnboardingV1Screen: React.FC = () => {
                   <TextInput
                     value={childName}
                     onChangeText={(txt) => setChildInfo(txt, childPhone)}
-                    placeholder="Arjun"
+                    placeholder="Enter your first name"
                     placeholderTextColor={COLORS.textMuted}
                     style={styles.input}
                   />
@@ -175,7 +251,7 @@ export const OnboardingV1Screen: React.FC = () => {
                       value={childPhone}
                       onChangeText={(txt) => setChildInfo(childName, txt)}
                       keyboardType="phone-pad"
-                      placeholder="98200 11223"
+                      placeholder="Enter mobile number"
                       placeholderTextColor={COLORS.textMuted}
                       style={[styles.input, { flex: 1 }]}
                     />
@@ -229,7 +305,7 @@ export const OnboardingV1Screen: React.FC = () => {
               >
                 <Text style={styles.stepBannerKicker}>STEP 2 OF 3</Text>
                 <Text style={styles.stepBannerTitle}>
-                  Add your first family member
+                  Add your family member
                 </Text>
                 <Text style={styles.stepBannerSub}>
                   Add Amma, Papa, spouse or anyone later from your Profile. Everything
@@ -245,10 +321,30 @@ export const OnboardingV1Screen: React.FC = () => {
                     onChangeText={(txt) =>
                       updateEmergencyProfile({ parentName: txt })
                     }
-                    placeholder="Ramesh Deshmukh (Papa)"
+                    placeholder="Full name (e.g. Amma / Papa)"
                     placeholderTextColor={COLORS.textMuted}
                     style={styles.input}
                   />
+                </View>
+
+                <View style={styles.field}>
+                  <Text style={styles.label}>Relationship</Text>
+                  <View style={styles.chipWrap}>
+                    {RELATIONSHIPS.map((rel) => {
+                      const active = selectedRelation === rel;
+                      return (
+                        <Pressable
+                          key={rel}
+                          onPress={() => setSelectedRelation(rel)}
+                          style={[styles.bgChip, active && styles.bgChipActive]}
+                        >
+                          <Text style={[styles.bgChipText, active && { color: '#FFFFFF' }]}>
+                            {rel}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
                 </View>
 
                 <View style={styles.twoCol}>
@@ -258,20 +354,20 @@ export const OnboardingV1Screen: React.FC = () => {
                       value={parentPhone}
                       onChangeText={setParentPhone}
                       keyboardType="phone-pad"
-                      placeholder="98201 44120"
+                      placeholder="Enter WhatsApp number"
                       placeholderTextColor={COLORS.textMuted}
                       style={styles.input}
                     />
                   </View>
                   <View style={[styles.field, { flex: 0.8 }]}>
-                    <Text style={styles.label}>Delivery PIN</Text>
+                    <Text style={styles.label}>Delivery Pincode</Text>
                     <TextInput
                       value={parentPinCode}
                       onChangeText={(t) =>
                         setParentPinCode(t.replace(/[^0-9]/g, '').slice(0, 6))
                       }
                       keyboardType="number-pad"
-                      placeholder="560001"
+                      placeholder="6-digit PIN"
                       placeholderTextColor={COLORS.textMuted}
                       style={styles.input}
                     />
@@ -303,34 +399,139 @@ export const OnboardingV1Screen: React.FC = () => {
                   </View>
                 </View>
 
-                {parentLinked ? (
-                  <View style={styles.linkedBox}>
-                    <Ionicons name="checkmark-circle" size={18} color="#047857" />
-                    <Text style={styles.linkedText}>
-                      {emergencyProfile.parentName || 'Parent'} verified on
-                      WhatsApp (+91 {parentPhone}) — zero app needed!
-                    </Text>
+                <View style={styles.field}>
+                  <Text style={styles.label}>Care Preferences (for this member)</Text>
+                  <View style={styles.chipWrap}>
+                    {availablePrefs.map((rule) => {
+                      const active = selectedPrefs.includes(rule.key);
+                      return (
+                        <Pressable
+                          key={rule.key}
+                          onPress={() =>
+                            setSelectedPrefs((prev) =>
+                              prev.includes(rule.key)
+                                ? prev.filter((k) => k !== rule.key)
+                                : [...prev, rule.key]
+                            )
+                          }
+                          style={[styles.bgChip, active && styles.bgChipActive]}
+                        >
+                          <Text style={[styles.bgChipText, active && { color: '#FFFFFF' }]}>
+                            {rule.label}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
                   </View>
-                ) : (
-                  <Button
-                    label="Send WhatsApp Consent Link"
-                    variant="secondary"
-                    icon="logo-whatsapp"
-                    fullWidth
+                </View>
+
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 6 }}>
+                  <Text style={{ fontSize: 12.5, color: '#475569', flex: 1, paddingRight: 10 }}>
+                    {parentLinked ? 'WhatsApp consent link sent ✓' : 'Send WhatsApp consent link to this number'}
+                  </Text>
+                  <Pressable
                     onPress={handleLinkParentWhatsApp}
-                  />
-                )}
+                    style={{
+                      paddingHorizontal: 12,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      backgroundColor: parentLinked ? '#DCFCE7' : '#F1F5F9',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: parentLinked ? '#047857' : COLORS.obsidian }}>
+                      {parentLinked ? 'Sent ✓' : 'Send Link'}
+                    </Text>
+                  </Pressable>
+                </View>
 
                 <Button
-                  label="Next: Rules & Preferred Apps →"
+                  label="Save Member"
                   fullWidth
-                  onPress={() => setStep(3)}
+                  onPress={() => {
+                    const name = emergencyProfile.parentName.trim();
+                    if (!name) {
+                      showToast('Enter a name first to save this member', 'info');
+                      return;
+                    }
+                    setAddedMembers((prev) => [
+                      ...prev,
+                      {
+                        name,
+                        relation: selectedRelation,
+                        phone: parentPhone.trim(),
+                        pinCode: parentPinCode.trim(),
+                        bloodGroup: emergencyProfile.bloodGroup,
+                        prefs: selectedPrefs,
+                        whatsappSent: parentLinked,
+                      },
+                    ]);
+                    // Persist to family-service in the background
+                    apiClient
+                      .createMember({
+                        callName: name.split(' ')[0],
+                        fullName: name,
+                        relationTag: (selectedRelation || 'Other') as any,
+                        phone: parentPhone.trim(),
+                        pinCode: parentPinCode.trim(),
+                        bloodGroup: emergencyProfile.bloodGroup,
+                        whatsappLinked: parentLinked,
+                        conditions: selectedPrefs.join(', '),
+                      })
+                      .catch(() => undefined);
+                    // Reset form completely fresh for the next member
+                    updateEmergencyProfile({ parentName: '', bloodGroup: '' });
+                    setParentPhone('');
+                    setParentPinCode('');
+                    setSelectedRelation('');
+                    setSelectedPrefs([]);
+                    setParentLinked(false);
+                    showToast(`Saved ${name}! Add another or tap Continue.`, 'success');
+                  }}
                 />
+
+                {addedMembers.length > 0 ? (
+                  <View style={styles.field}>
+                    <Text style={styles.label}>Saved Family Members ({addedMembers.length})</Text>
+                    <View style={{ gap: 6 }}>
+                      {addedMembers.map((m, idx) => (
+                        <View
+                          key={`${m.name}_${idx}`}
+                          style={{
+                            flexDirection: 'row',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            paddingHorizontal: 12,
+                            paddingVertical: 9,
+                            borderRadius: 12,
+                            backgroundColor: '#F0FDF4',
+                            borderWidth: 1,
+                            borderColor: '#BBF7D0',
+                          }}
+                        >
+                          <Text style={{ fontSize: 13, fontWeight: '700', color: '#065F46' }}>
+                            {m.name}
+                            {m.relation ? ` · ${m.relation}` : ''}
+                            {m.prefs.length > 0 ? ` · ${m.prefs.length} prefs` : ''}
+                          </Text>
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
+                            {m.whatsappSent ? 'WA Sent ✓' : 'WA Pending'}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
+
+                <Pressable onPress={() => setStep(3)} style={{ alignItems: 'center', paddingVertical: 6 }}>
+                  <Text style={{ fontSize: 13.5, fontWeight: '700', color: COLORS.primaryDark }}>
+                    {addedMembers.length > 0 ? 'Continue to Preferred Apps →' : 'Skip for now →'}
+                  </Text>
+                </Pressable>
               </Card>
             </>
           ) : null}
 
-          {/* STEP 3: Family Rules & Preferred Apps */}
+          {/* STEP 3: Connect Preferred Apps */}
           {step === 3 ? (
             <>
               <LinearGradient
@@ -341,100 +542,68 @@ export const OnboardingV1Screen: React.FC = () => {
               >
                 <Text style={styles.stepBannerKicker}>STEP 3 OF 3</Text>
                 <Text style={styles.stepBannerTitle}>
-                  Set rules &amp; your preferred apps
+                  Connect your preferred apps
                 </Text>
                 <Text style={styles.stepBannerSub}>
-                  Famly applies these automatically whenever a WhatsApp voice note
-                  arrives. You can change them anytime.
+                  Choose which stores participate in price compare &amp; smart carts.
+                  You can connect or change these anytime from Account.
                 </Text>
               </LinearGradient>
 
               <Card style={styles.card}>
-                <Text style={styles.label}>ACTIVE FAMILY RULES</Text>
-                <View style={styles.rulesGrid}>
-                  {rules.map((rule) => (
-                    <Pressable
-                      key={rule.key}
-                      onPress={() => toggleRule(rule.key)}
-                      style={[styles.ruleTile, rule.enabled && styles.ruleTileOn]}
-                    >
-                      <Ionicons
-                        name={rule.enabled ? 'checkmark-circle' : 'ellipse-outline'}
-                        size={17}
-                        color={rule.enabled ? '#047857' : COLORS.textMuted}
-                      />
-                      <Text
-                        style={[
-                          styles.ruleTileTitle,
-                          rule.enabled && { color: '#065F46' },
-                        ]}
-                      >
-                        {rule.label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
-
-                <Text style={[styles.label, { marginTop: 8 }]}>
-                  YOUR EXISTING SHOPPING APPS
-                </Text>
+                <Text style={styles.label}>AVAILABLE PLATFORMS</Text>
                 <View style={styles.storesStack}>
-                  {(
-                    [
-                      {
-                        key: 'tata_1mg',
-                        name: 'Tata 1mg',
-                        sub: 'Telma 40, Ecosprin 75 & Rx refills',
-                        icon: 'medkit' as const,
-                        color: '#0F766E',
-                      },
-                      {
-                        key: 'amazon_pharmacy',
-                        name: 'Amazon Pharmacy',
-                        sub: 'Shelcal 500mg, Accu-Chek strips & staples',
-                        icon: 'bag-handle' as const,
-                        color: '#B45309',
-                      },
-                      {
-                        key: 'firstclub',
-                        name: 'FirstClub',
-                        sub: 'Fresh veggies, greens & daily essentials',
-                        icon: 'leaf' as const,
-                        color: '#059669',
-                      },
-                    ] as const
-                  ).map((store) => {
-                    const active = preferredStores[store.key];
+                  {availablePlatforms.map((store) => {
+                    const isConnected = connectedApps.includes(store.key);
                     return (
-                      <Pressable
+                      <View
                         key={store.key}
-                        onPress={() => togglePreferredStore(store.key)}
                         style={[
                           styles.storeTile,
-                          active && styles.storeTileOn,
+                          isConnected && styles.storeTileOn,
                         ]}
                       >
-                        <Ionicons
-                          name={store.icon}
-                          size={19}
-                          color={store.color}
-                        />
+                        <Ionicons name={store.icon} size={19} color={store.color} />
                         <View style={{ flex: 1 }}>
                           <Text style={styles.storeName}>{store.name}</Text>
                           <Text style={styles.storeSub}>{store.sub}</Text>
                         </View>
-                        <Ionicons
-                          name={active ? 'checkbox' : 'square-outline'}
-                          size={20}
-                          color={active ? '#059669' : COLORS.textMuted}
-                        />
-                      </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            setConnectedApps((prev) =>
+                              prev.includes(store.key)
+                                ? prev.filter((k) => k !== store.key)
+                                : [...prev, store.key]
+                            )
+                          }
+                          style={{
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
+                            borderRadius: 999,
+                            backgroundColor: isConnected ? '#DCFCE7' : COLORS.obsidian,
+                          }}
+                        >
+                          <Text
+                            style={{
+                              fontSize: 12,
+                              fontWeight: '700',
+                              color: isConnected ? '#047857' : '#FFFFFF',
+                            }}
+                          >
+                            {isConnected ? 'Connected ✓' : 'Connect'}
+                          </Text>
+                        </Pressable>
+                      </View>
                     );
                   })}
                 </View>
 
+                <Text style={{ fontSize: 12, color: '#64748B', textAlign: 'center', marginTop: 4 }}>
+                  No apps selected? No problem — you can connect them anytime later.
+                </Text>
+
                 <Button
-                  label="Finish & Open Famly →"
+                  label="Finish & Open App →"
                   icon="checkmark-circle"
                   fullWidth
                   size="lg"
