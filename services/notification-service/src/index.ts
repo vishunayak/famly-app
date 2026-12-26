@@ -1,9 +1,9 @@
 import { Response } from 'express';
 import {
   AuthedRequest,
+  createDatabaseAdapter,
   createServiceApp,
   generateId,
-  InMemoryDatabaseAdapter,
   isSeedDataEnabled,
   logInfo,
   okResponse,
@@ -36,7 +36,7 @@ export interface NotificationItem {
   createdAt: string;
 }
 
-const db = new InMemoryDatabaseAdapter<NotificationItem>();
+const db = createDatabaseAdapter<NotificationItem>();
 const seededHouseholds = new Set<string>();
 
 function collectionPath(householdId: string): string {

@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import {
   AuthedRequest,
+  createDatabaseAdapter,
   createServiceApp,
   generateId,
   isSeedDataEnabled,
@@ -14,87 +15,116 @@ const SERVICE_NAME = 'famly-family-service';
 const PORT = Number(process.env.PORT || 8081);
 const PROJECT_ID = process.env.GCP_PROJECT_ID || 'famly-app-2026';
 
-// In-memory store (replace with Firestore collection `households/{householdId}/members` in prod)
-const membersByHousehold = new Map<string, FamilyMember[]>();
-const rulesByHousehold = new Map<string, CareRule[]>();
+// Cloud-agnostic repositories (set DB_PROVIDER=firestore for emulator or GCP Firestore)
+const memberDb = createDatabaseAdapter<FamilyMember>();
+const ruleDb = createDatabaseAdapter<CareRule>();
+const seededHouseholds = new Set<string>();
 
-function getMembers(householdId: string): FamilyMember[] {
-  if (!membersByHousehold.has(householdId)) {
+const membersCol = (householdId: string) => `households/${householdId}/members`;
+const rulesCol = (householdId: string) => `households/${householdId}/rules`;
+
+async function ensureSeeded(householdId: string): Promise<void> {
+  if (seededHouseholds.has(householdId)) return;
+  seededHouseholds.add(householdId);
+  if (!isSeedDataEnabled()) return;
+
+  const existingMembers = await memberDb.list(membersCol(householdId));
+  if (existingMembers.length === 0) {
     const now = new Date().toISOString();
-    const seed: FamilyMember[] = isSeedDataEnabled()
-      ? [
-          {
-            id: 'mem_seed_mom',
-            householdId,
-            callName: 'Mom',
-            fullName: 'Sunita Nayak',
-            relationTag: 'Mom',
-            phone: '+91 98200 11223',
-            age: '62',
-            bloodGroup: 'B+',
-            pinCode: '560038',
-            conditions: 'Hypertension, Type 2 Diabetes',
-            allergies: 'Penicillin',
-            whatsappLinked: true,
-            createdAt: now,
-            updatedAt: now,
-          },
-          {
-            id: 'mem_seed_dad',
-            householdId,
-            callName: 'Dad',
-            fullName: 'Rajesh Nayak',
-            relationTag: 'Dad',
-            phone: '+91 98200 44556',
-            age: '66',
-            bloodGroup: 'O+',
-            pinCode: '560038',
-            conditions: 'Hypertension, Mild Osteoarthritis',
-            allergies: 'None',
-            whatsappLinked: true,
-            createdAt: now,
-            updatedAt: now,
-          },
-        ]
-      : [];
-    membersByHousehold.set(householdId, seed);
-  }
-  return membersByHousehold.get(householdId)!;
-}
-
-function getRules(householdId: string): CareRule[] {
-  if (!rulesByHousehold.has(householdId)) {
-    rulesByHousehold.set(householdId, [
+    const seedMembers: FamilyMember[] = [
       {
-        id: 'rule_low_sodium',
+        id: 'fam_papa',
         householdId,
-        label: 'Low Sodium',
-        description: 'Prefer low-sodium staples for blood pressure management.',
-        active: true,
-        createdAt: new Date().toISOString(),
+        callName: 'Papa',
+        fullName: 'Ramesh Deshmukh',
+        relationTag: 'Dad',
+        phone: '+91 98200 44556',
+        age: '68 yrs',
+        bloodGroup: 'O+',
+        pinCode: '560001',
+        conditions: 'Hypertension, Mild Diabetes',
+        allergies: 'Penicillin',
+        whatsappLinked: true,
+        createdAt: now,
+        updatedAt: now,
       },
       {
-        id: 'rule_diabetic_friendly',
+        id: 'fam_amma',
+        householdId,
+        callName: 'Amma',
+        fullName: 'Sunita Deshmukh',
+        relationTag: 'Mom',
+        phone: '+91 98201 44120',
+        age: '64 yrs',
+        bloodGroup: 'B+',
+        pinCode: '560001',
+        conditions: 'Mild Osteopenia, Vitamin D deficiency',
+        allergies: 'None known',
+        whatsappLinked: true,
+        createdAt: now,
+        updatedAt: now,
+      },
+    ];
+    for (const m of seedMembers) {
+      await memberDb.put(membersCol(householdId), m);
+    }
+  }
+
+  const existingRules = await ruleDb.list(rulesCol(householdId));
+  if (existingRules.length === 0) {
+    const now = new Date().toISOString();
+    const seedRules: CareRule[] = [
+      {
+        id: 'bp_low_sodium',
+        householdId,
+        label: 'BP / Low Sodium',
+        description: 'Prefer low-sodium items and flag high-salt snacks.',
+        active: false,
+        createdAt: now,
+      },
+      {
+        id: 'diabetic_friendly',
         householdId,
         label: 'Diabetic Friendly',
-        description: 'Swap refined sugar items for zero-sugar or low-GI options.',
-        active: true,
-        createdAt: new Date().toISOString(),
+        description: 'Swap refined sugar for low-GI or sugar-free options.',
+        active: false,
+        createdAt: now,
       },
-    ]);
+      {
+        id: 'gluten_free',
+        householdId,
+        label: 'Gluten-Free',
+        description: 'Swap regular wheat atta/snacks to gluten-free alternatives.',
+        active: false,
+        createdAt: now,
+      },
+      {
+        id: 'no_curd',
+        householdId,
+        label: 'No Curd',
+        description: 'Skip curd/dahi requests or offer dairy-free alternatives.',
+        active: false,
+        createdAt: now,
+      },
+    ];
+    for (const r of seedRules) {
+      await ruleDb.put(rulesCol(householdId), r);
+    }
   }
-  return rulesByHousehold.get(householdId)!;
 }
 
 const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
 
-app.get('/v1/family', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
-  const members = getMembers(req.householdId!);
-  okResponse(res, SERVICE_NAME, { householdId: req.householdId, members });
+app.get('/v1/family', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  await ensureSeeded(householdId);
+  const members = await memberDb.list(membersCol(householdId));
+  okResponse(res, SERVICE_NAME, { householdId, members });
 });
 
-app.post('/v1/family', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
+app.post('/v1/family', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
+  await ensureSeeded(householdId);
   const now = new Date().toISOString();
   const member: FamilyMember = {
     id: generateId('mem'),
@@ -113,46 +143,50 @@ app.post('/v1/family', requireHouseholdAuth, (req: AuthedRequest, res: Response)
     createdAt: now,
     updatedAt: now,
   };
-
-  getMembers(householdId).push(member);
+  await memberDb.put(membersCol(householdId), member);
   okResponse(res, SERVICE_NAME, member, 201);
 });
 
-app.patch('/v1/family/:memberId', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
-  const members = getMembers(req.householdId!);
-  const idx = members.findIndex((m) => m.id === req.params.memberId);
-  if (idx === -1) {
+app.patch('/v1/family/:memberId', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  await ensureSeeded(householdId);
+  const existing = await memberDb.getById(membersCol(householdId), String(req.params.memberId));
+  if (!existing) {
     res.status(404).json({ ok: false, service: SERVICE_NAME, error: 'Member not found' });
     return;
   }
-  members[idx] = {
-    ...members[idx],
+  const updated: FamilyMember = {
+    ...existing,
     ...req.body,
-    id: members[idx].id,
-    householdId: req.householdId,
+    id: existing.id,
+    householdId,
     updatedAt: new Date().toISOString(),
   };
-  okResponse(res, SERVICE_NAME, members[idx]);
+  await memberDb.put(membersCol(householdId), updated);
+  okResponse(res, SERVICE_NAME, updated);
 });
 
-app.delete('/v1/family/:memberId', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
+app.delete('/v1/family/:memberId', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
-  const members = getMembers(householdId);
-  const next = members.filter((m) => m.id !== req.params.memberId);
-  if (next.length === members.length) {
+  await ensureSeeded(householdId);
+  const deleted = await memberDb.delete(membersCol(householdId), String(req.params.memberId));
+  if (!deleted) {
     res.status(404).json({ ok: false, service: SERVICE_NAME, error: 'Member not found' });
     return;
   }
-  membersByHousehold.set(householdId, next);
   okResponse(res, SERVICE_NAME, { deleted: true, memberId: req.params.memberId });
 });
 
-app.get('/v1/rules', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
-  okResponse(res, SERVICE_NAME, { householdId: req.householdId, rules: getRules(req.householdId!) });
+app.get('/v1/rules', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  await ensureSeeded(householdId);
+  const rules = await ruleDb.list(rulesCol(householdId));
+  okResponse(res, SERVICE_NAME, { householdId, rules });
 });
 
-app.post('/v1/rules', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
+app.post('/v1/rules', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
+  await ensureSeeded(householdId);
   const rule: CareRule = {
     id: generateId('rule'),
     householdId,
@@ -162,7 +196,7 @@ app.post('/v1/rules', requireHouseholdAuth, (req: AuthedRequest, res: Response) 
     active: Boolean(req.body?.active ?? true),
     createdAt: new Date().toISOString(),
   };
-  getRules(householdId).push(rule);
+  await ruleDb.put(rulesCol(householdId), rule);
   okResponse(res, SERVICE_NAME, rule, 201);
 });
 

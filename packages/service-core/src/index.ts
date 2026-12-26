@@ -183,4 +183,5 @@ export function isSeedDataEnabled(): boolean {
 
 export * from './ports';
 export * from './memoryDb';
+export * from './firestoreDb';
 export * from './auditLog';

@@ -13,7 +13,7 @@ const PORT = Number(process.env.PORT || 8080);
 const PROJECT_ID = process.env.GCP_PROJECT_ID || `${brand.appSlug}-app-2026`;
 
 const UPSTREAMS = {
-  family: process.env.FAMILY_SERVICE_URL || 'http://localhost:8081',
+  family: process.env.FAMILY_SERVICE_URL || 'http://localhost:8091',
   medical: process.env.MEDICAL_SERVICE_URL || 'http://localhost:8082',
   aiCart: process.env.AI_CART_SERVICE_URL || 'http://localhost:8083',
   catalog: process.env.CATALOG_SERVICE_URL || 'http://localhost:8084',

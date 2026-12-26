@@ -1,9 +1,9 @@
 import { Response } from 'express';
 import {
   AuthedRequest,
+  createDatabaseAdapter,
   createServiceApp,
   generateId,
-  InMemoryDatabaseAdapter,
   isSeedDataEnabled,
   listAuditEvents,
   okResponse,
@@ -25,8 +25,8 @@ const SERVICE_NAME = 'famly-medical-service';
 const PORT = Number(process.env.PORT || 8082);
 const PROJECT_ID = process.env.GCP_PROJECT_ID || 'famly-app-2026';
 
-// Cloud-agnostic repository (swap to Firestore/Postgres via DB_PROVIDER)
-const db = new InMemoryDatabaseAdapter<MedicalRecord>();
+// Cloud-agnostic repository (set DB_PROVIDER=firestore for emulator or GCP Firestore)
+const db = createDatabaseAdapter<MedicalRecord>();
 const seededHouseholds = new Set<string>();
 
 function collectionPath(householdId: string): string {

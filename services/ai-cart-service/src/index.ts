@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import {
   AuthedRequest,
+  createDatabaseAdapter,
   createServiceApp,
   generateId,
   isSeedDataEnabled,
@@ -15,35 +16,43 @@ const SERVICE_NAME = 'famly-ai-cart-service';
 const PORT = Number(process.env.PORT || 8083);
 const PROJECT_ID = process.env.GCP_PROJECT_ID || 'famly-app-2026';
 
-const cartsByHousehold = new Map<string, SmartCart[]>();
+// Cloud-agnostic repository (set DB_PROVIDER=firestore for emulator or GCP Firestore)
+const cartDb = createDatabaseAdapter<SmartCart>();
+const seededHouseholds = new Set<string>();
+const cartsCol = (householdId: string) => `households/${householdId}/carts`;
 
-function getCarts(householdId: string): SmartCart[] {
-  if (!cartsByHousehold.has(householdId)) {
-    const now = new Date().toISOString();
-    const seedItems: RecommendedCartItem[] = isSeedDataEnabled()
-      ? [
-          { originalSpoken: 'BP tablets', category: 'Medicine', name: 'Telmisartan 40mg (Strip of 15)', store: 'tata_1mg', reason: 'Matched against active Cardiology prescription.', action: 'add', estimatedPriceInr: 185 },
-          { originalSpoken: 'sugar test strips', category: 'Medicine', name: 'Accu-Chek Active Test Strips (50)', store: 'amazon_pharmacy', reason: 'Lowest price on Amazon Pharmacy.', action: 'add', estimatedPriceInr: 890 },
-          { originalSpoken: 'salt', category: 'Grocery', name: 'Tata Salt Lite (Low Sodium)', store: 'firstclub', reason: 'Swapped to low-sodium per Low Sodium care rule.', action: 'swap', estimatedPriceInr: 45 },
-        ]
-      : [];
-    const seed: SmartCart[] = isSeedDataEnabled()
-      ? [
-          {
-            id: 'cart_seed_1',
-            householdId,
-            status: 'draft',
-            sourceTranscript: 'Send BP tablets, sugar test strips, and low sodium salt',
-            items: seedItems,
-            storeBuckets: groupByStore(seedItems),
-            createdAt: now,
-            updatedAt: now,
-          },
-        ]
-      : [];
-    cartsByHousehold.set(householdId, seed);
-  }
-  return cartsByHousehold.get(householdId)!;
+function groupByStore(items: RecommendedCartItem[]): Record<StoreKey, RecommendedCartItem[]> {
+  return {
+    tata_1mg: items.filter((i) => i.store === 'tata_1mg'),
+    amazon_pharmacy: items.filter((i) => i.store === 'amazon_pharmacy'),
+    firstclub: items.filter((i) => i.store === 'firstclub'),
+  };
+}
+
+async function ensureSeeded(householdId: string): Promise<void> {
+  if (seededHouseholds.has(householdId)) return;
+  seededHouseholds.add(householdId);
+  if (!isSeedDataEnabled()) return;
+
+  const existing = await cartDb.list(cartsCol(householdId));
+  if (existing.length > 0) return;
+
+  const now = new Date().toISOString();
+  const seedItems: RecommendedCartItem[] = [
+    { originalSpoken: 'BP tablets', category: 'Medicine', name: 'Telmisartan 40mg (Strip of 15)', store: 'tata_1mg', reason: 'Matched against active Cardiology prescription.', action: 'add', estimatedPriceInr: 238 },
+    { originalSpoken: 'sugar test strips', category: 'Medicine', name: 'Accu-Chek Active Test Strips (50)', store: 'amazon_pharmacy', reason: 'Lowest price on Amazon · Pharmacy.', action: 'add', estimatedPriceInr: 986 },
+    { originalSpoken: 'salt', category: 'Grocery', name: 'Tata Salt Lite (Low Sodium)', store: 'firstclub', reason: 'Swapped to low-sodium per BP / Low Sodium care rule.', action: 'swap', estimatedPriceInr: 45 },
+  ];
+  await cartDb.put(cartsCol(householdId), {
+    id: 'cart_seed_1',
+    householdId,
+    status: 'draft',
+    sourceTranscript: 'Send BP tablets, sugar test strips, and low sodium salt',
+    items: seedItems,
+    storeBuckets: groupByStore(seedItems),
+    createdAt: now,
+    updatedAt: now,
+  });
 }
 
 function buildRecommendations(transcript: string, activeRules: string[]): RecommendedCartItem[] {
@@ -95,7 +104,7 @@ function buildRecommendations(transcript: string, activeRules: string[]): Recomm
       store: 'tata_1mg',
       reason: 'Matched against active Cardiology prescription.',
       action: 'add',
-      estimatedPriceInr: 185,
+      estimatedPriceInr: 238,
     });
   }
   if (lower.includes('sugar') && (lower.includes('strip') || lower.includes('test') || lower.includes('glucometer'))) {
@@ -104,9 +113,9 @@ function buildRecommendations(transcript: string, activeRules: string[]): Recomm
       category: 'Medicine',
       name: 'Accu-Chek Active Test Strips (50)',
       store: 'amazon_pharmacy',
-      reason: 'Lowest price on Amazon Pharmacy.',
+      reason: 'Lowest price on Amazon · Pharmacy.',
       action: 'add',
-      estimatedPriceInr: 890,
+      estimatedPriceInr: 986,
     });
   }
 
@@ -124,18 +133,11 @@ function buildRecommendations(transcript: string, activeRules: string[]): Recomm
   return items;
 }
 
-function groupByStore(items: RecommendedCartItem[]): Record<StoreKey, RecommendedCartItem[]> {
-  return {
-    tata_1mg: items.filter((i) => i.store === 'tata_1mg'),
-    amazon_pharmacy: items.filter((i) => i.store === 'amazon_pharmacy'),
-    firstclub: items.filter((i) => i.store === 'firstclub'),
-  };
-}
-
 const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
 
-app.post('/v1/voice-notes/parse', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
+app.post('/v1/voice-notes/parse', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
+  await ensureSeeded(householdId);
   const body = (req.body || {}) as Partial<VoiceParseRequest>;
   const transcript = String(body.transcript || '');
   const activeRules = Array.isArray(body.activeRules) ? body.activeRules : [];
@@ -154,26 +156,32 @@ app.post('/v1/voice-notes/parse', requireHouseholdAuth, (req: AuthedRequest, res
     updatedAt: now,
   };
 
-  getCarts(householdId).unshift(cart);
+  await cartDb.put(cartsCol(householdId), cart);
   okResponse(res, SERVICE_NAME, {
     cart,
     aiProvider: process.env.GEMINI_API_KEY ? 'gemini' : 'heuristic-fallback',
   }, 201);
 });
 
-app.get('/v1/carts', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
-  okResponse(res, SERVICE_NAME, { householdId: req.householdId, carts: getCarts(req.householdId!) });
+app.get('/v1/carts', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  await ensureSeeded(householdId);
+  const carts = await cartDb.list(cartsCol(householdId));
+  okResponse(res, SERVICE_NAME, { householdId, carts });
 });
 
-app.post('/v1/carts/:cartId/approve', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
-  const cart = getCarts(req.householdId!).find((c) => c.id === req.params.cartId);
+app.post('/v1/carts/:cartId/approve', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  await ensureSeeded(householdId);
+  const col = cartsCol(householdId);
+  const cart = await cartDb.getById(col, String(req.params.cartId));
   if (!cart) {
     res.status(404).json({ ok: false, service: SERVICE_NAME, error: 'Cart not found' });
     return;
   }
-  cart.status = 'approved';
-  cart.updatedAt = new Date().toISOString();
-  okResponse(res, SERVICE_NAME, cart);
+  const updated: SmartCart = { ...cart, status: 'approved', updatedAt: new Date().toISOString() };
+  await cartDb.put(col, updated);
+  okResponse(res, SERVICE_NAME, updated);
 });
 
 // WhatsApp Cloud API webhook verification

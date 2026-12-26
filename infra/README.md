@@ -32,6 +32,21 @@ Mobile App (Expo) / WhatsApp Cloud API
 - **Secret Manager**: store `GEMINI_API_KEY`, `WHATSAPP_ACCESS_TOKEN`, and `WHATSAPP_VERIFY_TOKEN` (6 active secret versions free/month).
 - **Budget Alert**: keep a hard alert at `₹100/month` (`EXCLUDE_ALL_CREDITS`).
 
+## Local Firestore Emulator (₹0 Cost Before GCP Deploy)
+Run the exact Firestore engine and [`infra/firestore.rules`](./firestore.rules) locally (uses port **`8089`** so it never clashes with API Gateway `:8080` or Expo `:8081`):
+
+```powershell
+# Start Firestore Emulator + Emulator UI (http://localhost:4000)
+npx firebase-tools emulators:start --only firestore --project famly-app-2026 --config infra/firebase.json
+```
+
+Then set in your backend env:
+```text
+DB_PROVIDER=firestore
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8089
+```
+Moving to live GCP Firestore (`asia-south1`) later simply removes `FIRESTORE_EMULATOR_HOST`.
+
 ## Deployment (Do Not Run Until Ready)
 Build and deploy each service from repo root:
 

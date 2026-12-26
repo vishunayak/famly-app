@@ -24,6 +24,7 @@
     "recommendation:dev": "npm --workspace @famly/recommendation-service run dev",
     "comparison:dev": "npm --workspace @famly/comparison-service run dev",
     "notification:dev": "npm --workspace @famly/notification-service run dev",
+    "db:seed": "node infra/seed-firestore.mjs",
     "services:build": "npm run shared:build && npm run core:build && npm --workspace @famly/family-service run build && npm --workspace @famly/medical-service run build && npm --workspace @famly/ai-cart-service run build && npm --workspace @famly/catalog-service run build && npm --workspace @famly/onboarding-service run build && npm --workspace @famly/recommendation-service run build && npm --workspace @famly/comparison-service run build && npm --workspace @famly/notification-service run build && npm --workspace @famly/api run build",
     "typecheck": "npm --workspace @famly/shared run typecheck && npm --workspace @famly/service-core run typecheck && npm --workspace @famly/family-service run typecheck && npm --workspace @famly/medical-service run typecheck && npm --workspace @famly/ai-cart-service run typecheck && npm --workspace @famly/catalog-service run typecheck && npm --workspace @famly/onboarding-service run typecheck && npm --workspace @famly/recommendation-service run typecheck && npm --workspace @famly/comparison-service run typecheck && npm --workspace @famly/notification-service run typecheck && npm --workspace @famly/api run typecheck && npm --workspace @famly/mobile run typecheck"
   }
