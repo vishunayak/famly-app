@@ -1,4 +1,6 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { MedicalRecord } from '@famly/shared';
+import { apiClient } from '../../services/apiClient';
 import {
   Modal,
   Pressable,
@@ -173,6 +175,55 @@ export const HealthV1Screen: React.FC = () => {
   const [section, setSection] = useState<MainSection>('records');
   const [recordFilter, setRecordFilter] = useState<RecordFilter>('active');
   const [detailRx, setDetailRx] = useState<SavedPrescription | null>(null);
+  const [apiRecords, setApiRecords] = useState<SavedPrescription[] | null>(null);
+  const [apiLive, setApiLive] = useState(false);
+
+  const mapApiRecord = (r: MedicalRecord): SavedPrescription => ({
+    id: r.id,
+    memberId: r.memberId,
+    category: r.category,
+    title: r.title,
+    doctor: r.doctor,
+    specialty: r.specialty,
+    date: r.date,
+    version: r.version,
+    status: r.status,
+    fileName: r.files[0]?.name || 'Record.pdf',
+    linkedMedCount: r.extractedMeds.length,
+    files: r.files.map((f) => ({ id: f.id, name: f.name, pages: f.pages, type: f.type })),
+    extractedMeds: r.extractedMeds.map((m) => ({
+      name: m.name,
+      dosage: m.dosage,
+      timing: m.timing,
+      condition: m.condition,
+      store: m.store,
+      change: m.change,
+      previousDosage: m.previousDosage,
+    })),
+    supersedesId: r.supersedesId,
+    supersededById: r.supersededById,
+    overrideNote: r.overrideNote,
+  });
+
+  const refreshBackendRecords = () => {
+    apiClient
+      .listRecords()
+      .then((res) => {
+        if (Array.isArray(res.records)) {
+          setApiRecords(res.records.map(mapApiRecord));
+          setApiLive(true);
+        }
+      })
+      .catch(() => {
+        setApiLive(false);
+      });
+  };
+
+  useEffect(() => {
+    refreshBackendRecords();
+  }, []);
+
+  const effectiveRecords = apiLive && apiRecords !== null ? apiRecords : prescriptions;
 
   // Add Medicine Modal
   const [addMedOpen, setAddMedOpen] = useState(false);
@@ -204,9 +255,9 @@ export const HealthV1Screen: React.FC = () => {
   const filteredRecords = useMemo(
     () =>
       selectedMember === 'all'
-        ? prescriptions
-        : prescriptions.filter((r) => r.memberId === selectedMember),
-    [prescriptions, selectedMember]
+        ? effectiveRecords
+        : effectiveRecords.filter((r) => r.memberId === selectedMember),
+    [effectiveRecords, selectedMember]
   );
 
   const activeRecords = useMemo(
@@ -242,7 +293,7 @@ export const HealthV1Screen: React.FC = () => {
 
   // Smart follow-up / cross-doctor detection scoped strictly to the SAME family member!
   const smartMatch = useMemo(() => {
-    const memberActive = prescriptions.filter(
+    const memberActive = effectiveRecords.filter(
       (r) => r.status === 'active' && r.memberId === recMemberId
     );
     const docNorm = recDoctor.trim().toLowerCase();
@@ -364,6 +415,18 @@ export const HealthV1Screen: React.FC = () => {
       overrideNote: recNote || undefined,
       syncMedsToActive: true,
     });
+    apiClient
+      .parseRecord({
+        householdId: 'demo-household',
+        memberId: recMemberId,
+        category: recCategory,
+        specialty: recSpecialty,
+        title: recTitle || `${recSpecialty} ${recCategory}`,
+        doctor: recDoctor || 'Consulting Doctor',
+        fileName: recFiles[0]?.name,
+      })
+      .then(() => refreshBackendRecords())
+      .catch(() => undefined);
     setUploadOpen(false);
     setSection('records');
     setRecordFilter('active');
@@ -471,6 +534,27 @@ export const HealthV1Screen: React.FC = () => {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
+        {/* Backend Source Indicator */}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <Text style={{ fontSize: 11.5, color: '#64748B', fontWeight: '600' }}>
+            {apiLive
+              ? 'Synced with medical-service (ENABLE_SEED_DATA)'
+              : 'Showing local data (start API Gateway on :8080 to sync)'}
+          </Text>
+          <View
+            style={{
+              paddingHorizontal: 9,
+              paddingVertical: 3,
+              borderRadius: 999,
+              backgroundColor: apiLive ? '#DCFCE7' : '#FEF3C7',
+            }}
+          >
+            <Text style={{ fontSize: 10.5, fontWeight: '800', color: apiLive ? '#047857' : '#B45309' }}>
+              {apiLive ? 'API Live' : 'Local Mode'}
+            </Text>
+          </View>
+        </View>
+
         {/* Family Member Switcher Pill Bar */}
         <ScrollView
           horizontal
@@ -1110,6 +1194,10 @@ export const HealthV1Screen: React.FC = () => {
                   <Pressable
                     onPress={() => {
                       archivePrescription(detailRx.id);
+                      apiClient
+                        .updateRecord(detailRx.id, { status: 'archived' })
+                        .then(() => refreshBackendRecords())
+                        .catch(() => undefined);
                       setDetailRx(null);
                       showToast('Moved to History', 'info');
                     }}
@@ -1130,6 +1218,10 @@ export const HealthV1Screen: React.FC = () => {
                   label="Restore to Active"
                   onPress={() => {
                     restorePrescription(detailRx.id);
+                    apiClient
+                      .updateRecord(detailRx.id, { status: 'active' })
+                      .then(() => refreshBackendRecords())
+                      .catch(() => undefined);
                     setDetailRx(null);
                     setRecordFilter('active');
                     showToast('Restored to Active', 'success');

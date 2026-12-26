@@ -1,560 +1,365 @@
-import React from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useMemo } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import { MainTabParamList } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { useFamlyV1 } from '../../context/FamlyV1Context';
+import { MainTabParamList } from '../../types';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
-import { COLORS, GRADIENTS, RADIUS, SPACING } from '../../theme/colors';
+import { Card } from '../../components/Card';
+import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
 
-type NavProp = BottomTabNavigationProp<MainTabParamList, 'HomeTab'>;
-
-const getGreeting = () => {
-  const h = new Date().getHours();
-  if (h < 12) return 'Good morning';
-  if (h < 17) return 'Good afternoon';
-  return 'Good evening';
-};
+const HISTORICAL_OCT_SAVINGS = 820;
+const PRIOR_MONTHS_SAVINGS = 5910; // Pre-Oct baseline so Total Till Date > trailing 3 months
 
 export const HomeV1Screen: React.FC = () => {
-  const navigation = useNavigation<NavProp>();
+  const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList>>();
   const { showToast } = useApp();
   const {
     childName,
     familyMembers,
-    openProfileSheet,
-    rules,
-    medicines,
     voiceNotes,
-    cartBasket,
-    approvals,
     simulateIncomingVoiceNote,
     parseVoiceNoteToCart,
+    addMedToCart,
+    cartBasket,
+    orderHistory,
+    medicines,
+    rules,
   } = useFamlyV1();
 
-  const latestNote = voiceNotes[0];
-  const unparsedNote = voiceNotes.find((n) => !n.parsed);
-  const activeRulesCount = rules.filter((r) => r.enabled).length;
-  const activeCartItems = cartBasket.filter((i) => i.status !== 'skipped');
-  const nextRefill = [...medicines].sort((a, b) => a.refillInDays - b.refillInDays)[0];
-  const swappedCount = cartBasket.filter((i) => i.status === 'swapped' && i.swapApplied).length;
-  const skippedCount = cartBasket.filter((i) => i.status === 'skipped').length;
+  const activeCartItems = useMemo(
+    () => cartBasket.filter((i) => i.status !== 'skipped'),
+    [cartBasket]
+  );
 
-  const handlePrepareCart = () => {
-    if (unparsedNote) {
-      parseVoiceNoteToCart(unparsedNote.id);
-      showToast('Famly built your smart cart!', 'success');
-    }
-    navigation.navigate('CartTab');
-  };
+  const pendingNotes = useMemo(
+    () => voiceNotes.filter((n) => !n.parsed),
+    [voiceNotes]
+  );
+  const handledNotesCount = useMemo(
+    () => voiceNotes.filter((n) => n.parsed).length,
+    [voiceNotes]
+  );
+  const activeVoiceNote = pendingNotes[0] || null;
 
-  const handleDropNewNote = () => {
-    const note = simulateIncomingVoiceNote();
-    showToast(`New voice note from ${note.sender} (${note.duration})`, 'info');
-    navigation.navigate('CartTab');
-  };
+  const dueRefills = useMemo(
+    () => medicines.filter((m) => m.refillInDays <= 7),
+    [medicines]
+  );
+
+  const activeRulesCount = useMemo(
+    () => rules.filter((r) => r.enabled).length,
+    [rules]
+  );
+
+  // Single source of truth from real orderHistory
+  const savingsMetrics = useMemo(() => {
+    const dec = orderHistory
+      .filter((o) => o.monthKey === 'Dec')
+      .reduce((sum, o) => sum + o.saved, 0);
+    const nov = orderHistory
+      .filter((o) => o.monthKey === 'Nov')
+      .reduce((sum, o) => sum + o.saved, 0);
+    const oct =
+      HISTORICAL_OCT_SAVINGS +
+      orderHistory.filter((o) => o.monthKey === 'Oct').reduce((sum, o) => sum + o.saved, 0);
+    const trailing3 = dec + nov + oct;
+    const tillDate = PRIOR_MONTHS_SAVINGS + trailing3;
+    const momPct = nov > 0 ? Math.round(((dec - nov) / nov) * 100) : 0;
+    const maxMonth = Math.max(dec, nov, oct, 1);
+
+    return {
+      tillDate,
+      trailing3,
+      momPct,
+      rows: [
+        { label: 'Dec', value: dec, pct: Math.round((dec / maxMonth) * 100), color: '#0F766E' },
+        { label: 'Nov', value: nov, pct: Math.round((nov / maxMonth) * 100), color: '#14B8A6' },
+        { label: 'Oct', value: oct, pct: Math.round((oct / maxMonth) * 100), color: '#5EEAD4' },
+      ],
+    };
+  }, [orderHistory]);
+
+  const handledTotal = handledNotesCount + orderHistory.length;
 
   return (
     <ScreenContainer>
       <Header
-        title="famly"
-        subtitle={`${getGreeting()}, ${childName.trim() || 'Arjun'}`}
-        showBrand
-        whatsAppThread="care"
+        title={`Hi${childName ? `, ${childName}` : ''}`}
+        subtitle="Today's family summary"
       />
-
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        showsVerticalScrollIndicator={false}
-      >
-        {/* Clean Living Family Circle Strip */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.circleRow}
-        >
-          {familyMembers.map((m) => (
-            <Pressable
-              key={m.id}
-              onPress={() => navigation.navigate('HealthTab')}
-              style={styles.memberPill}
-            >
-              <View style={styles.memberAvatar}>
-                <Text style={styles.memberInitial}>
-                  {(m.callName[0] || 'F').toUpperCase()}
-                </Text>
-                {m.whatsappLinked ? <View style={styles.waDot} /> : null}
-              </View>
-              <View>
-                <Text style={styles.memberCall}>{m.callName}</Text>
-                <Text style={styles.memberRole}>{m.relationTag}</Text>
-              </View>
-            </Pressable>
-          ))}
-          <Pressable onPress={openProfileSheet} style={styles.addCirclePill}>
-            <Ionicons name="add" size={16} color={COLORS.primaryDark} />
-            <Text style={styles.addCircleText}>Add</Text>
-          </Pressable>
-        </ScrollView>
-
-        {/* HERO MOAT CARD: Visual 3-Step Recommendation Engine */}
+      <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
+        {/* Coordinator Progress Hero */}
         <LinearGradient
-          colors={GRADIENTS.heroDark}
+          colors={['#0F172A', '#0F766E']}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
-          style={styles.moatCard}
+          style={styles.hero}
         >
-          <View style={styles.moatOrb} />
-          <View style={styles.moatTop}>
-            <View style={styles.moatTag}>
-              <Ionicons name="sparkles" size={11} color="#6EE7B7" />
-              <Text style={styles.moatTagText}>FAMLY BRAIN</Text>
-            </View>
-            <Text style={styles.moatSubTag}>No app needed for family</Text>
-          </View>
-
-          <Text style={styles.moatTitle}>
-            {activeCartItems.length > 0
-              ? `${activeCartItems.length} smart picks ready for approval`
-              : 'From voice note to ready cart in seconds'}
+          <Text style={styles.heroKicker}>COORDINATOR STATUS</Text>
+          <Text style={styles.heroTitle}>
+            {pendingNotes.length > 0
+              ? `${pendingNotes.length} pending request${pendingNotes.length === 1 ? '' : 's'}`
+              : 'All caught up today'}
+          </Text>
+          <Text style={styles.heroSub}>
+            {familyMembers.length} members · {activeRulesCount} care rules active
           </Text>
 
-          {/* 3-Step Visual Pipeline */}
-          <View style={styles.pipeline}>
-            <View style={styles.pipeRow}>
-              <View style={styles.pipeIcon}>
-                <Ionicons name="mic" size={13} color="#065F46" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.pipeTitle}>
-                  1. {latestNote?.sender || 'Papa'} sent a voice note
-                </Text>
-                <Text style={styles.pipeDesc} numberOfLines={1}>
-                  “{latestNote?.transcript || 'BP wali goli, dahi, atta...'}”
-                </Text>
-              </View>
-              <Text style={styles.pipeMeta}>{latestNote?.duration || '0:14'}</Text>
-            </View>
-
-            <View style={styles.pipeLine} />
-
-            <View style={styles.pipeRow}>
-              <View style={[styles.pipeIcon, { backgroundColor: '#FEF3C7' }]}>
-                <Ionicons name="options" size={13} color="#B45309" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.pipeTitle}>
-                  2. Checked health records &amp; {activeRulesCount} rules
-                </Text>
-                <Text style={styles.pipeDesc} numberOfLines={1}>
-                  {activeCartItems.length > 0
-                    ? `${swappedCount} smart swap • ${skippedCount} skipped safely`
-                    : 'BP / Low Sodium • Gluten-Free • No Curd'}
-                </Text>
-              </View>
-            </View>
-
-            <View style={styles.pipeLine} />
-
-            <View style={styles.pipeRow}>
-              <View style={[styles.pipeIcon, { backgroundColor: '#D1FAE5' }]}>
-                <Ionicons name="cart" size={13} color="#047857" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.pipeTitle}>3. Best prices across your apps</Text>
-                <Text style={styles.pipeDesc} numberOfLines={1}>
-                  Tata 1mg • Amazon Pharmacy • FirstClub
-                </Text>
-              </View>
-            </View>
+          <View style={styles.heroStats}>
+            <Pressable
+              style={styles.statBox}
+              onPress={() => navigation.navigate('CartTab', { initialTab: 'requests' })}
+            >
+              <Text style={styles.statVal}>{pendingNotes.length}</Text>
+              <Text style={styles.statLabel}>Pending</Text>
+            </Pressable>
+            <Pressable
+              style={styles.statBox}
+              onPress={() => navigation.navigate('CartTab', { initialTab: 'history' })}
+            >
+              <Text style={styles.statVal}>{handledTotal}</Text>
+              <Text style={styles.statLabel}>Handled</Text>
+            </Pressable>
+            <Pressable
+              style={styles.statBox}
+              onPress={() => navigation.navigate('HealthTab')}
+            >
+              <Text style={styles.statVal}>{dueRefills.length}</Text>
+              <Text style={styles.statLabel}>Refills Due</Text>
+            </Pressable>
           </View>
-
-          <Pressable
-            onPress={handlePrepareCart}
-            style={({ pressed }) => [styles.moatCta, pressed && { opacity: 0.9 }]}
-          >
-            <Ionicons name="sparkles" size={15} color={COLORS.obsidian} />
-            <Text style={styles.moatCtaText}>
-              {unparsedNote ? 'Prepare Smart Cart →' : 'Review Smart Cart →'}
-            </Text>
-          </Pressable>
-
-          <Pressable onPress={handleDropNewNote} style={styles.moatSecondary}>
-            <Ionicons name="mic-outline" size={13} color="rgba(255,255,255,0.78)" />
-            <Text style={styles.moatSecondaryText}>
-              Simulate another WhatsApp voice note
-            </Text>
-          </Pressable>
         </LinearGradient>
 
-        {/* 2 Calm Glanceable Summary Tiles */}
-        <View style={styles.twoTiles}>
-          <Pressable
-            onPress={() => navigation.navigate('HealthTab')}
-            style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
-          >
-            <View style={[styles.tileIcon, { backgroundColor: '#FEF3C7' }]}>
-              <Ionicons name="medkit" size={17} color="#B45309" />
-            </View>
-            <Text style={styles.tileLabel}>Next Refill</Text>
-            <Text style={styles.tileVal} numberOfLines={1}>
-              {nextRefill ? nextRefill.shortLabel.replace(' Tablet', '') : 'All set'}
-            </Text>
-            <Text style={styles.tileHint}>
-              {nextRefill ? `Due in ${nextRefill.refillInDays} days` : 'Synced'}
-            </Text>
-          </Pressable>
-
-          <Pressable
-            onPress={() => navigation.navigate('EmergencyTab')}
-            style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
-          >
-            <View style={[styles.tileIcon, { backgroundColor: '#FFE4E6' }]}>
-              <Ionicons name="shield-checkmark" size={17} color="#BE123C" />
-            </View>
-            <Text style={styles.tileLabel}>Emergency ID</Text>
-            <Text style={styles.tileVal}>
-              {familyMembers.length} ready
-            </Text>
-            <Text style={styles.tileHint}>1-tap WhatsApp share</Text>
-          </Pressable>
-        </View>
-
-        {/* Quiet Recent Activity List */}
-        <View style={styles.secRow}>
-          <Text style={styles.sectionLabel}>RECENT</Text>
-          <Pressable onPress={openProfileSheet}>
-            <Text style={styles.manageLink}>Manage circle</Text>
-          </Pressable>
-        </View>
-        <View style={styles.activityList}>
-          {approvals.slice(0, 3).map((ev, idx) => (
-            <View
-              key={ev.id}
-              style={[
-                styles.activityRow,
-                idx > 0 && styles.activityDivider,
-              ]}
-            >
-              <View
-                style={[
-                  styles.evDot,
-                  {
-                    backgroundColor:
-                      ev.tone === 'emerald'
-                        ? COLORS.emerald
-                        : ev.tone === 'amber'
-                        ? COLORS.amber
-                        : COLORS.info,
-                  },
-                ]}
-              />
+        {/* Active Voice Note (Pending Only — Honest State!) */}
+        {activeVoiceNote ? (
+          <Card style={styles.card}>
+            <View style={styles.cardTop}>
+              <View style={styles.iconCircle}>
+                <Ionicons name="mic" size={16} color="#FFFFFF" />
+              </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.evTitle}>{ev.title}</Text>
-                <Text style={styles.evDetail} numberOfLines={1}>
-                  {ev.detail}
+                <Text style={styles.cardKicker}>ACTIVE VOICE NOTE</Text>
+                <Text style={styles.cardTitle}>
+                  {activeVoiceNote.sender} · {activeVoiceNote.duration} · {activeVoiceNote.receivedAt}
                 </Text>
               </View>
-              <Text style={styles.evTime}>{ev.time}</Text>
+              <Pressable
+                onPress={() => navigation.navigate('CartTab', { initialTab: 'requests' })}
+                hitSlop={8}
+              >
+                <Text style={styles.viewAllLink}>View all ({pendingNotes.length})</Text>
+              </Pressable>
             </View>
-          ))}
-        </View>
+            <Text style={styles.quote}>“{activeVoiceNote.transcript}”</Text>
+            <View style={styles.chipRow}>
+              {activeVoiceNote.items.map((item) => (
+                <View key={item.id} style={styles.detectedChip}>
+                  <Text style={styles.detectedChipText}>{item.spokenPhrase}</Text>
+                </View>
+              ))}
+            </View>
+            <Pressable
+              onPress={() => {
+                parseVoiceNoteToCart(activeVoiceNote.id);
+                showToast(
+                  `Added ${activeVoiceNote.items.length} items from ${activeVoiceNote.sender} to Active Cart`,
+                  'success'
+                );
+                navigation.navigate('CartTab', { initialTab: 'active' });
+              }}
+              style={styles.ctaBtn}
+            >
+              <Text style={styles.ctaBtnText}>Create Smart Cart →</Text>
+            </Pressable>
+          </Card>
+        ) : (
+          <Card style={styles.card}>
+            <View style={styles.cardTop}>
+              <View style={[styles.iconCircle, { backgroundColor: '#10B981' }]}>
+                <Ionicons name="checkmark" size={18} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardKicker}>VOICE NOTES</Text>
+                <Text style={styles.cardTitle}>All voice notes handled</Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  const created = simulateIncomingVoiceNote();
+                  showToast(`New voice note received from ${created.sender}`, 'info');
+                }}
+                style={styles.simPill}
+              >
+                <Text style={styles.simPillText}>+ Simulate Note</Text>
+              </Pressable>
+            </View>
+          </Card>
+        )}
+
+        {/* Historical Savings Card (Single Source of Truth from orderHistory) */}
+        <Card style={styles.card}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+            <View>
+              <Text style={styles.cardKicker}>TOTAL SAVINGS TILL DATE</Text>
+              <Text style={styles.cardTitleLarge}>₹{savingsMetrics.tillDate.toLocaleString('en-IN')} saved</Text>
+              <Text style={{ fontSize: 11.5, color: '#64748B', marginTop: 1 }}>
+                Trailing 3 months: ₹{savingsMetrics.trailing3.toLocaleString('en-IN')}
+              </Text>
+            </View>
+            <View style={styles.trendBadge}>
+              <Text style={styles.trendBadgeText}>
+                {savingsMetrics.momPct >= 0 ? '↑' : '↓'} {Math.abs(savingsMetrics.momPct)}% MoM
+              </Text>
+            </View>
+          </View>
+          <View style={{ gap: 10, marginTop: 6 }}>
+            {savingsMetrics.rows.map((row) => (
+              <View key={row.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <Text style={{ width: 32, fontSize: 12.5, fontWeight: '700', color: '#475569' }}>{row.label}</Text>
+                <View style={styles.barTrack}>
+                  <View style={{ width: `${row.pct}%`, height: '100%', borderRadius: 999, backgroundColor: row.color }} />
+                </View>
+                <Text style={{ width: 56, textAlign: 'right', fontSize: 12.5, fontWeight: '800', color: COLORS.obsidian }}>
+                  ₹{row.value.toLocaleString('en-IN')}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </Card>
+
+        {/* Refills Due Soon (Actionable — replaces redundant bottom-tab Quick Actions) */}
+        {dueRefills.length > 0 ? (
+          <Card style={styles.card}>
+            <View style={styles.cardTop}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.cardKicker}>REFILLS DUE SOON</Text>
+                <Text style={styles.cardTitle}>Upcoming medication refills</Text>
+              </View>
+              <Pressable onPress={() => navigation.navigate('HealthTab')} hitSlop={8}>
+                <Text style={styles.viewAllLink}>Health →</Text>
+              </Pressable>
+            </View>
+            {dueRefills.map((med) => {
+              const alreadyInCart = activeCartItems.some((i) => i.linkedHealthMedId === med.id);
+              return (
+                <View key={med.id} style={styles.refillRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.refillName}>{med.shortLabel}</Text>
+                    <Text style={styles.refillMeta}>
+                      Due in {med.refillInDays} days · {med.condition}
+                    </Text>
+                  </View>
+                  {alreadyInCart ? (
+                    <Pressable
+                      onPress={() => navigation.navigate('CartTab', { initialTab: 'active' })}
+                      style={styles.inCartPill}
+                    >
+                      <Text style={styles.inCartPillText}>In Cart ✓</Text>
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      onPress={() => {
+                        addMedToCart(med.id);
+                        showToast(`Added ${med.shortLabel} to Active Cart`, 'success');
+                      }}
+                      style={styles.refillAddBtn}
+                    >
+                      <Text style={styles.refillAddBtnText}>+ Add</Text>
+                    </Pressable>
+                  )}
+                </View>
+              );
+            })}
+          </Card>
+        ) : null}
       </ScrollView>
     </ScreenContainer>
   );
 };
 
 const styles = StyleSheet.create({
-  scroll: {
-    paddingHorizontal: SPACING.lg,
-    paddingTop: 2,
-    paddingBottom: 108,
-    gap: 14,
-  },
-  circleRow: {
-    gap: 8,
-    paddingVertical: 2,
-  },
-  memberPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: RADIUS.pill,
-    paddingLeft: 5,
-    paddingRight: 13,
-    paddingVertical: 5,
-  },
-  memberAvatar: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: COLORS.primaryLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  memberInitial: {
-    fontSize: 13,
-    fontWeight: '800',
-    color: COLORS.primaryDark,
-  },
-  waDot: {
-    position: 'absolute',
-    right: -1,
-    bottom: -1,
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    backgroundColor: '#10B981',
-    borderWidth: 1.5,
-    borderColor: COLORS.surface,
-  },
-  memberCall: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    lineHeight: 14,
-  },
-  memberRole: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-    lineHeight: 12,
-  },
-  addCirclePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: COLORS.primaryMuted,
-    backgroundColor: COLORS.primaryLight,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 13,
-    paddingVertical: 10,
-  },
-  addCircleText: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: COLORS.primaryDark,
-  },
-  moatCard: {
-    borderRadius: 24,
-    padding: 18,
-    overflow: 'hidden',
-    gap: 12,
-  },
-  moatOrb: {
-    position: 'absolute',
-    right: -40,
-    top: -40,
-    width: 140,
-    height: 140,
-    borderRadius: 70,
-    backgroundColor: 'rgba(110, 231, 183, 0.14)',
-  },
-  moatTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  moatTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(110, 231, 183, 0.16)',
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-  },
-  moatTagText: {
-    fontSize: 9.5,
-    fontWeight: '800',
-    color: '#6EE7B7',
-    letterSpacing: 0.7,
-  },
-  moatSubTag: {
-    fontSize: 10.5,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.68)',
-  },
-  moatTitle: {
-    fontSize: 19,
-    fontWeight: '800',
-    color: '#FFFFFF',
-    letterSpacing: -0.4,
-    lineHeight: 24,
-  },
-  pipeline: {
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: 16,
-    padding: 12,
-    gap: 2,
-  },
-  pipeRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  pipeIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: '#A7F3D0',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pipeLine: {
-    width: 1.5,
-    height: 10,
-    backgroundColor: 'rgba(255,255,255,0.22)',
-    marginLeft: 13.5,
-  },
-  pipeTitle: {
-    fontSize: 12,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  pipeDesc: {
-    fontSize: 10.8,
-    color: 'rgba(255,255,255,0.72)',
-    marginTop: 1,
-  },
-  pipeMeta: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#6EE7B7',
-  },
-  moatCta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    backgroundColor: '#6EE7B7',
-    borderRadius: RADIUS.lg,
-    paddingVertical: 13,
-  },
-  moatCtaText: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: COLORS.obsidian,
-  },
-  moatSecondary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 2,
-  },
-  moatSecondaryText: {
-    fontSize: 11.5,
-    fontWeight: '600',
-    color: 'rgba(255,255,255,0.78)',
-  },
-  twoTiles: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  tile: {
+  scroll: { padding: 16, paddingBottom: 110, gap: 14 },
+  hero: { borderRadius: 20, padding: 18 },
+  heroKicker: { color: 'rgba(255,255,255,0.7)', fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
+  heroTitle: { color: '#FFFFFF', fontSize: 24, fontWeight: '800', marginTop: 4 },
+  heroSub: { color: '#CCFBF1', fontSize: 12.5, marginTop: 2 },
+  heroStats: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  statBox: {
     flex: 1,
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    gap: 3,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
   },
-  pressed: {
-    opacity: 0.85,
-  },
-  tileIcon: {
+  statVal: { color: '#FFFFFF', fontSize: 18, fontWeight: '800' },
+  statLabel: { color: 'rgba(255,255,255,0.78)', fontSize: 11, marginTop: 2 },
+  card: { borderRadius: RADIUS.lg, padding: 16, gap: 10, ...SHADOWS.card },
+  cardTop: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  iconCircle: {
     width: 34,
     height: 34,
-    borderRadius: 11,
+    borderRadius: 17,
+    backgroundColor: '#0F766E',
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 4,
   },
-  tileLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: COLORS.textMuted,
+  cardKicker: { fontSize: 10.5, fontWeight: '700', color: '#64748B', letterSpacing: 0.4 },
+  cardTitle: { fontSize: 14.5, fontWeight: '800', color: COLORS.obsidian },
+  cardTitleLarge: { fontSize: 20, fontWeight: '800', color: COLORS.obsidian, marginTop: 2 },
+  viewAllLink: { fontSize: 12, fontWeight: '700', color: '#0F766E' },
+  quote: { fontSize: 13.5, color: '#334155', lineHeight: 20 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  detectedChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#F1F5F9',
   },
-  tileVal: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    letterSpacing: -0.3,
+  detectedChipText: { fontSize: 11.5, fontWeight: '600', color: '#334155' },
+  ctaBtn: {
+    backgroundColor: '#0F766E',
+    borderRadius: 12,
+    paddingVertical: 11,
+    alignItems: 'center',
   },
-  tileHint: {
-    fontSize: 10.8,
-    fontWeight: '600',
-    color: COLORS.textSecondary,
+  ctaBtnText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' },
+  simPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#F1F5F9',
   },
-  secRow: {
+  simPillText: { fontSize: 11.5, fontWeight: '700', color: COLORS.obsidian },
+  trendBadge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: '#ECFDF5' },
+  trendBadgeText: { fontSize: 11.5, fontWeight: '800', color: '#047857' },
+  barTrack: { flex: 1, height: 10, borderRadius: 999, backgroundColor: '#F1F5F9', overflow: 'hidden' },
+  refillRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 2,
-  },
-  sectionLabel: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    color: COLORS.textMuted,
-    letterSpacing: 0.7,
-  },
-  manageLink: {
-    fontSize: 11.5,
-    fontWeight: '700',
-    color: COLORS.primaryDark,
-  },
-  activityList: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    paddingHorizontal: 14,
-    paddingVertical: 4,
-  },
-  activityRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-  },
-  activityDivider: {
+    paddingVertical: 8,
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
+    gap: 10,
   },
-  evDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
+  refillName: { fontSize: 13.5, fontWeight: '700', color: COLORS.obsidian },
+  refillMeta: { fontSize: 12, color: '#64748B', marginTop: 1 },
+  refillAddBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#0F766E',
   },
-  evTitle: {
-    fontSize: 12.5,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
+  refillAddBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+  inCartPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: '#ECFDF5',
   },
-  evDetail: {
-    fontSize: 11,
-    color: COLORS.textSecondary,
-  },
-  evTime: {
-    fontSize: 10,
-    fontWeight: '600',
-    color: COLORS.textMuted,
-  },
+  inCartPillText: { fontSize: 11.5, fontWeight: '700', color: '#047857' },
 });

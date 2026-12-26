@@ -82,6 +82,17 @@ export const apiClient = {
       body: JSON.stringify(payload),
       householdId,
     }),
+  updateRecord: (recordId: string, patch: Partial<MedicalRecord>, householdId?: string) =>
+    request<MedicalRecord>(`/v1/records/${encodeURIComponent(recordId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+      householdId,
+    }),
+  deleteRecord: (recordId: string, householdId?: string) =>
+    request<{ deleted: boolean }>(`/v1/records/${encodeURIComponent(recordId)}`, {
+      method: 'DELETE',
+      householdId,
+    }),
   getEmergencySummary: (memberId: string, householdId?: string) =>
     request<EmergencySummary>(`/v1/records/emergency/${encodeURIComponent(memberId)}`, { householdId }),
 

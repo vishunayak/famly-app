@@ -3,6 +3,7 @@ import {
   AuthedRequest,
   createServiceApp,
   generateId,
+  isSeedDataEnabled,
   logInfo,
   okResponse,
   requireHouseholdAuth,
@@ -18,7 +19,29 @@ const cartsByHousehold = new Map<string, SmartCart[]>();
 
 function getCarts(householdId: string): SmartCart[] {
   if (!cartsByHousehold.has(householdId)) {
-    cartsByHousehold.set(householdId, []);
+    const now = new Date().toISOString();
+    const seedItems: RecommendedCartItem[] = isSeedDataEnabled()
+      ? [
+          { originalSpoken: 'BP tablets', category: 'Medicine', name: 'Telmisartan 40mg (Strip of 15)', store: 'tata_1mg', reason: 'Matched against active Cardiology prescription.', action: 'add', estimatedPriceInr: 185 },
+          { originalSpoken: 'sugar test strips', category: 'Medicine', name: 'Accu-Chek Active Test Strips (50)', store: 'amazon_pharmacy', reason: 'Lowest price on Amazon Pharmacy.', action: 'add', estimatedPriceInr: 890 },
+          { originalSpoken: 'salt', category: 'Grocery', name: 'Tata Salt Lite (Low Sodium)', store: 'firstclub', reason: 'Swapped to low-sodium per Low Sodium care rule.', action: 'swap', estimatedPriceInr: 45 },
+        ]
+      : [];
+    const seed: SmartCart[] = isSeedDataEnabled()
+      ? [
+          {
+            id: 'cart_seed_1',
+            householdId,
+            status: 'draft',
+            sourceTranscript: 'Send BP tablets, sugar test strips, and low sodium salt',
+            items: seedItems,
+            storeBuckets: groupByStore(seedItems),
+            createdAt: now,
+            updatedAt: now,
+          },
+        ]
+      : [];
+    cartsByHousehold.set(householdId, seed);
   }
   return cartsByHousehold.get(householdId)!;
 }

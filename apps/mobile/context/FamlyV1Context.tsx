@@ -670,6 +670,141 @@ const INITIAL_EMERGENCY: EmergencyProfile = {
   ],
 };
 
+export interface OrderRecord {
+  id: string;
+  title: string;
+  stores: string[];
+  total: number;
+  saved: number;
+  itemCount: number;
+  date: string;
+  monthKey: 'Oct' | 'Nov' | 'Dec';
+  items: CartBasketItem[];
+}
+
+const INITIAL_CART_BASKET: CartBasketItem[] = [
+  {
+    id: 'seed-cart-telma',
+    sourceNoteId: 'vn-3',
+    category: 'Medicine',
+    name: 'Telma 40 Tablet',
+    shortLabel: 'Telma 40 Tablet',
+    originalSpoken: 'BP wali goli',
+    packLabel: 'Strip of 15',
+    store: 'tata_1mg',
+    price: 238,
+    mrp: 265,
+    qty: 1,
+    whySuggested: "Matched Papa's active BP Rx (refill due in 4 days)",
+    status: 'active',
+    linkedHealthMedId: 'med_telma40',
+    url: HARDCODED_LIVE_URLS.med_telma40,
+    matchSpec: {
+      requiredGroups: [['telma'], ['40']],
+      formTerms: ['tablet', 'strip'],
+      packTerms: ['15', '30'],
+      forbiddenTerms: ['combo', '80'],
+    },
+  },
+  {
+    id: 'seed-cart-accu',
+    sourceNoteId: 'vn-3',
+    category: 'Medicine',
+    name: 'Accu-Chek Active 50 Strips',
+    shortLabel: 'Accu-Chek 50 Strips',
+    originalSpoken: 'sugar test strips',
+    packLabel: 'Box of 50 strips',
+    store: 'amazon_pharmacy',
+    price: 986,
+    mrp: 1115,
+    qty: 1,
+    whySuggested: '₹42 cheaper on Amazon Pharmacy vs Tata 1mg',
+    status: 'active',
+    linkedHealthMedId: 'med_accuchek50',
+    url: HARDCODED_LIVE_URLS.med_accuchek50,
+    matchSpec: {
+      requiredGroups: [['accu'], ['active'], ['50']],
+      formTerms: ['strip'],
+      packTerms: ['50'],
+      forbiddenTerms: ['instant', 'guide', '100'],
+    },
+  },
+  {
+    id: 'seed-cart-bisc',
+    sourceNoteId: 'vn-3',
+    category: 'Grocery',
+    name: 'Salted Namkeen Biscuits',
+    shortLabel: 'Namkeen Biscuits',
+    originalSpoken: 'namkeen biscuits',
+    packLabel: '200 g Pack',
+    store: 'firstclub',
+    price: 60,
+    mrp: 95,
+    qty: 1,
+    whySuggested: 'Lower-sodium swap available for BP care',
+    status: 'active',
+    conflictRule: 'bp_low_sodium',
+    conflictAction: 'swap',
+    conflictMessage: 'Consider low-sodium Khapli biscuits',
+    swapApplied: false,
+    swapOptionName: 'Low-Sodium Khapli Biscuits',
+    swapOptionPrice: 78,
+    url: 'https://www.amazon.in/s?k=Low+Sodium+Khapli+Biscuits',
+  } as CartBasketItem,
+  {
+    id: 'seed-cart-methi',
+    sourceNoteId: 'vn-3',
+    category: 'Grocery',
+    name: 'Fresh Methi Leaves (250g)',
+    shortLabel: 'Fresh Methi',
+    originalSpoken: 'fresh methi',
+    packLabel: '250 g',
+    store: 'firstclub',
+    price: 38,
+    mrp: 45,
+    qty: 1,
+    whySuggested: 'Fresh greens routed to FirstClub (same-day delivery)',
+    status: 'active',
+    url: 'https://www.amazon.in/s?k=Fresh+Methi+Leaves',
+  },
+];
+
+const INITIAL_ORDERS: OrderRecord[] = [
+  {
+    id: 'ord-dec-1',
+    title: 'Monthly BP Refill & Essentials',
+    stores: ['Tata 1mg', 'FirstClub'],
+    total: 1240,
+    saved: 420,
+    itemCount: 5,
+    date: '18 Dec',
+    monthKey: 'Dec',
+    items: INITIAL_CART_BASKET.slice(0, 2),
+  },
+  {
+    id: 'ord-dec-2',
+    title: 'Diabetes Strips & Pantry',
+    stores: ['Amazon Pharmacy', 'FirstClub'],
+    total: 1890,
+    saved: 560,
+    itemCount: 4,
+    date: '04 Dec',
+    monthKey: 'Dec',
+    items: [INITIAL_CART_BASKET[1], INITIAL_CART_BASKET[3]],
+  },
+  {
+    id: 'ord-nov-1',
+    title: 'Amma & Papa Monthly Care Pack',
+    stores: ['Tata 1mg', 'Amazon Pharmacy'],
+    total: 2310,
+    saved: 740,
+    itemCount: 6,
+    date: '15 Nov',
+    monthKey: 'Nov',
+    items: INITIAL_CART_BASKET.slice(0, 2),
+  },
+];
+
 const INITIAL_APPROVALS: ApprovalEvent[] = [
   {
     id: 'ap-1',
@@ -720,6 +855,11 @@ interface FamlyV1ContextValue {
   simulateIncomingVoiceNote: () => VoiceNote;
   parseVoiceNoteToCart: (noteId: string) => void;
   cartBasket: CartBasketItem[];
+  orderHistory: OrderRecord[];
+  completeStoreOrder: (store: 'tata_1mg' | 'amazon_pharmacy' | 'firstclub') => OrderRecord | null;
+  reorderPastOrder: (orderId: string) => number;
+  addCustomRequestToCart: (forWhom: string, text: string) => number;
+  rebuildBaseCart: () => number;
   toggleBasketSwap: (itemId: string) => void;
   restoreSkippedItem: (itemId: string) => void;
   updateBasketQty: (itemId: string, delta: number) => void;
@@ -765,9 +905,14 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
   const [prescriptions, setPrescriptions] = useState<SavedPrescription[]>(
     INITIAL_PRESCRIPTIONS
   );
-  const [voiceNotes, setVoiceNotes] = useState<VoiceNote[]>([VOICE_NOTE_POOL[0]]);
-  const [nextPoolIdx, setNextPoolIdx] = useState(1);
-  const [cartBasket, setCartBasket] = useState<CartBasketItem[]>([]);
+  const [voiceNotes, setVoiceNotes] = useState<VoiceNote[]>([
+    { ...VOICE_NOTE_POOL[0], receivedAt: '10 mins ago', parsed: false },
+    { ...VOICE_NOTE_POOL[1], receivedAt: '25 mins ago', parsed: false },
+    { ...VOICE_NOTE_POOL[2], receivedAt: 'Yesterday', parsed: true },
+  ]);
+  const [nextPoolIdx, setNextPoolIdx] = useState(0);
+  const [cartBasket, setCartBasket] = useState<CartBasketItem[]>(INITIAL_CART_BASKET);
+  const [orderHistory, setOrderHistory] = useState<OrderRecord[]>(INITIAL_ORDERS);
   const [liveUrls, setLiveUrls] = useState<Record<string, string>>({
     ...HARDCODED_LIVE_URLS,
   });
@@ -1223,6 +1368,251 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     setCartBasket((prev) => prev.filter((item) => item.id !== itemId));
   }, []);
 
+  const completeStoreOrder = useCallback(
+    (store: 'tata_1mg' | 'amazon_pharmacy' | 'firstclub'): OrderRecord | null => {
+      const storeItems = cartBasket.filter((i) => i.store === store && i.status !== 'skipped');
+      if (storeItems.length === 0) return null;
+      const storeLabel =
+        store === 'tata_1mg' ? 'Tata 1mg' : store === 'amazon_pharmacy' ? 'Amazon Pharmacy' : 'FirstClub';
+      const total = storeItems.reduce((sum, i) => {
+        const unit = i.swapApplied && i.swapOptionPrice ? i.swapOptionPrice : i.price;
+        return sum + unit * i.qty;
+      }, 0);
+      const saved = storeItems.reduce((sum, i) => {
+        const unit = i.swapApplied && i.swapOptionPrice ? i.swapOptionPrice : i.price;
+        return sum + Math.max(0, i.mrp - unit) * i.qty;
+      }, 0);
+      const created: OrderRecord = {
+        id: `ord-${Date.now()}`,
+        title: `${storeLabel} Order (${storeItems.length} item${storeItems.length === 1 ? '' : 's'})`,
+        stores: [storeLabel],
+        total,
+        saved,
+        itemCount: storeItems.reduce((sum, i) => sum + i.qty, 0),
+        date: 'Today',
+        monthKey: 'Dec',
+        items: storeItems,
+      };
+      setOrderHistory((prev) => [created, ...prev]);
+      setCartBasket((prev) => prev.filter((i) => !(i.store === store && i.status !== 'skipped')));
+      logApproval('Order Placed', `${storeLabel} • ₹${total} (Saved ₹${saved})`, 'emerald');
+      return created;
+    },
+    [cartBasket, logApproval]
+  );
+
+  const reorderPastOrder = useCallback(
+    (orderId: string): number => {
+      const order = orderHistory.find((o) => o.id === orderId);
+      if (!order) return 0;
+      const clones: CartBasketItem[] = order.items.map((item) => ({
+        ...item,
+        id: `reorder-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        status: 'active',
+        whySuggested: `Reordered from ${order.title} (${order.date})`,
+      }));
+      setCartBasket((prev) => [...clones, ...prev]);
+      logApproval('Reordered Past Cart', `${clones.length} items added back to Active Cart`, 'emerald');
+      return clones.length;
+    },
+    [orderHistory, logApproval]
+  );
+
+  const addCustomRequestToCart = useCallback(
+    (forWhom: string, rawText: string): number => {
+      const tokens = rawText
+        .split(/[\n,;]+/)
+        .map((t) => t.trim())
+        .filter((t) => t.length >= 2);
+      if (tokens.length === 0) return 0;
+      const isRuleOn = (k: RuleKey) => rules.some((r) => r.key === k && r.enabled);
+      const noteId = `req-${Date.now()}`;
+
+      const built: CartBasketItem[] = tokens.map((tok, idx) => {
+        const lower = tok.toLowerCase();
+        if (lower.includes('bp') || lower.includes('telma')) {
+          const med = medicines.find((m) => m.id === 'med_telma40');
+          return {
+            id: `${noteId}-${idx}`,
+            sourceNoteId: noteId,
+            category: 'Medicine',
+            name: med?.name || 'Telma 40 Tablet',
+            shortLabel: med?.shortLabel || 'Telma 40',
+            originalSpoken: tok,
+            packLabel: med?.packLabel || 'Strip of 15',
+            store: 'tata_1mg',
+            price: med?.price ?? 238,
+            mrp: med?.mrp ?? 265,
+            qty: 1,
+            whySuggested: `For ${forWhom} · Matched active BP prescription`,
+            status: 'active',
+            linkedHealthMedId: med?.id,
+            url: med?.defaultUrl || HARDCODED_LIVE_URLS.med_telma40,
+            matchSpec: med?.matchSpec,
+          };
+        }
+        if (lower.includes('strip') || lower.includes('sugar') || lower.includes('accu')) {
+          const med = medicines.find((m) => m.id === 'med_accuchek50');
+          return {
+            id: `${noteId}-${idx}`,
+            sourceNoteId: noteId,
+            category: 'Medicine',
+            name: med?.name || 'Accu-Chek Active 50 Strips',
+            shortLabel: 'Accu-Chek Strips',
+            originalSpoken: tok,
+            packLabel: 'Box of 50 strips',
+            store: 'amazon_pharmacy',
+            price: med?.price ?? 986,
+            mrp: med?.mrp ?? 1115,
+            qty: 1,
+            whySuggested: `For ${forWhom} · Best price on Amazon Pharmacy`,
+            status: 'active',
+            linkedHealthMedId: med?.id,
+            url: med?.defaultUrl || HARDCODED_LIVE_URLS.med_accuchek50,
+            matchSpec: med?.matchSpec,
+          };
+        }
+        if (lower.includes('salt')) {
+          const lowSod = isRuleOn('bp_low_sodium');
+          return {
+            id: `${noteId}-${idx}`,
+            sourceNoteId: noteId,
+            category: 'Grocery',
+            name: lowSod ? 'Tata Salt Lite (Low Sodium)' : 'Tata Iodised Salt (1kg)',
+            shortLabel: lowSod ? 'Tata Salt Lite' : 'Tata Salt',
+            originalSpoken: tok,
+            packLabel: '1 kg Pack',
+            store: 'firstclub',
+            price: lowSod ? 45 : 28,
+            mrp: lowSod ? 52 : 30,
+            qty: 1,
+            whySuggested: lowSod
+              ? `For ${forWhom} · Swapped for BP / Low Sodium rule`
+              : `For ${forWhom} · Everyday staple`,
+            status: lowSod ? 'swapped' : 'active',
+            swapApplied: lowSod,
+            swapOptionName: lowSod ? 'Tata Salt Lite (Low Sodium)' : 'Tata Salt Lite (Low Sodium)',
+            swapOptionPrice: 45,
+            url: 'https://www.amazon.in/s?k=Tata+Salt+Lite',
+          };
+        }
+        if (lower.includes('milk')) {
+          return {
+            id: `${noteId}-${idx}`,
+            sourceNoteId: noteId,
+            category: 'Grocery',
+            name: 'Double Toned Fresh Milk (1L)',
+            shortLabel: 'Fresh Milk 1L',
+            originalSpoken: tok,
+            packLabel: '1 L Pack',
+            store: 'firstclub',
+            price: 64,
+            mrp: 72,
+            qty: 1,
+            whySuggested: `For ${forWhom} · Fresh daily delivery on FirstClub`,
+            status: 'active',
+            url: 'https://www.amazon.in/s?k=Fresh+Toned+Milk',
+          };
+        }
+        if (lower.includes('biscuit') || lower.includes('cookie')) {
+          const lowSod = isRuleOn('bp_low_sodium');
+          return {
+            id: `${noteId}-${idx}`,
+            sourceNoteId: noteId,
+            category: 'Grocery',
+            name: lowSod ? 'Low-Sodium Khapli Biscuits' : 'Digestive Wheat Biscuits',
+            shortLabel: lowSod ? 'Khapli Biscuits' : 'Digestive Biscuits',
+            originalSpoken: tok,
+            packLabel: '200 g Pack',
+            store: 'firstclub',
+            price: lowSod ? 78 : 55,
+            mrp: lowSod ? 95 : 65,
+            qty: 1,
+            whySuggested: `For ${forWhom} · Smart healthier pick`,
+            status: lowSod ? 'swapped' : 'active',
+            swapApplied: lowSod,
+            swapOptionName: 'Low-Sodium Khapli Biscuits',
+            swapOptionPrice: 78,
+            url: 'https://www.amazon.in/s?k=Digestive+Biscuits',
+          };
+        }
+        return {
+          id: `${noteId}-${idx}`,
+          sourceNoteId: noteId,
+          category: 'Grocery',
+          name: tok.charAt(0).toUpperCase() + tok.slice(1),
+          shortLabel: tok.charAt(0).toUpperCase() + tok.slice(1),
+          originalSpoken: tok,
+          packLabel: '1 unit',
+          store: 'firstclub',
+          price: 90,
+          mrp: 105,
+          qty: 1,
+          whySuggested: `For ${forWhom} · Added via On-Demand Cart`,
+          status: 'active',
+          url: `https://www.amazon.in/s?k=${encodeURIComponent(tok)}`,
+        };
+      });
+
+      setCartBasket((prev) => [...built, ...prev]);
+      setVoiceNotes((prev) => [
+        {
+          id: noteId,
+          sender: forWhom,
+          duration: 'Text',
+          receivedAt: 'Just now',
+          transcript: rawText,
+          parsed: true,
+          items: built.map((b) => ({
+            id: b.id,
+            spokenPhrase: b.originalSpoken || b.name,
+            category: b.category,
+            baseName: b.name,
+            packLabel: b.packLabel,
+            defaultStore: b.store,
+            basePrice: b.price,
+            baseMrp: b.mrp,
+            whySuggested: b.whySuggested,
+          })),
+        },
+        ...prev,
+      ]);
+      logApproval('On-Demand Cart Created', `${built.length} item(s) added for ${forWhom}`, 'emerald');
+      return built.length;
+    },
+    [rules, medicines, logApproval]
+  );
+
+  const rebuildBaseCart = useCallback((): number => {
+    let addedCount = 0;
+    setCartBasket((prev) => {
+      const updated = applyRulesToItems(prev, rules);
+      const dueMeds = medicines.filter((m) => m.refillInDays <= 7);
+      const missingDue: CartBasketItem[] = dueMeds
+        .filter((m) => !updated.some((i) => i.linkedHealthMedId === m.id))
+        .map((m) => ({
+          id: `base-${m.id}-${Date.now()}`,
+          category: 'Medicine',
+          name: m.name,
+          shortLabel: m.shortLabel,
+          packLabel: m.packLabel,
+          store: m.store,
+          price: m.price,
+          mrp: m.mrp,
+          qty: 1,
+          whySuggested: `Refill due in ${m.refillInDays} days (${m.condition})`,
+          status: 'active',
+          linkedHealthMedId: m.id,
+          url: liveUrls[m.id] || m.defaultUrl,
+          matchSpec: m.matchSpec,
+        }));
+      addedCount = missingDue.length;
+      return [...missingDue, ...updated];
+    });
+    logApproval('Base Cart Updated', `Rules re-applied · ${addedCount} due refill(s) queued`, 'emerald');
+    return addedCount;
+  }, [applyRulesToItems, rules, medicines, liveUrls, logApproval]);
+
   const addMedToCart = useCallback(
     (medId: string) => {
       const med = medicines.find((m) => m.id === medId);
@@ -1442,6 +1832,11 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       simulateIncomingVoiceNote,
       parseVoiceNoteToCart,
       cartBasket,
+      orderHistory,
+      completeStoreOrder,
+      reorderPastOrder,
+      addCustomRequestToCart,
+      rebuildBaseCart,
       toggleBasketSwap,
       restoreSkippedItem,
       updateBasketQty,
@@ -1491,6 +1886,11 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       simulateIncomingVoiceNote,
       parseVoiceNoteToCart,
       cartBasket,
+      orderHistory,
+      completeStoreOrder,
+      reorderPastOrder,
+      addCustomRequestToCart,
+      rebuildBaseCart,
       toggleBasketSwap,
       restoreSkippedItem,
       updateBasketQty,

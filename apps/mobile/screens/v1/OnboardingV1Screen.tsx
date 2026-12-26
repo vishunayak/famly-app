@@ -45,6 +45,7 @@ export const OnboardingV1Screen: React.FC = () => {
     setParentPhone,
     parentPinCode,
     setParentPinCode,
+    addFamilyMember,
     emergencyProfile,
     updateEmergencyProfile,
     rules,
@@ -527,6 +528,18 @@ export const OnboardingV1Screen: React.FC = () => {
                         whatsappSent: parentLinked,
                       },
                     ]);
+                    addFamilyMember({
+                      callName: name.split(' ')[0],
+                      fullName: name,
+                      relationTag: (selectedRelation || 'Other') as any,
+                      phone: `+91 ${parentPhone.trim()}`,
+                      age: '',
+                      bloodGroup: emergencyProfile.bloodGroup || 'Unknown',
+                      pinCode: parentPinCode.trim(),
+                      conditions: selectedPrefs.join(', '),
+                      allergies: '',
+                      whatsappLinked: parentLinked,
+                    });
                     // Persist to family-service in the background
                     apiClient
                       .createMember({

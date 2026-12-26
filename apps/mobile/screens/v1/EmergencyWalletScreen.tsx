@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import type { EmergencySummary } from '@famly/shared';
+import { apiClient } from '../../services/apiClient';
 import {
   Pressable,
   ScrollView,
@@ -35,10 +37,41 @@ export const EmergencyWalletScreen: React.FC = () => {
     familyMembers[0]?.id || 'fam_papa'
   );
   const [editing, setEditing] = useState(false);
+  const [apiSummary, setApiSummary] = useState<EmergencySummary | null>(null);
+  const [apiLive, setApiLive] = useState(false);
 
   const member =
     familyMembers.find((m) => m.id === selectedId) || familyMembers[0];
   const memberMeds = medicines.filter((m) => m.memberId === member.id);
+
+  useEffect(() => {
+    let mounted = true;
+    setApiSummary(null);
+    apiClient
+      .getEmergencySummary(member.id)
+      .then((res) => {
+        if (!mounted) return;
+        setApiSummary(res);
+        setApiLive(true);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setApiLive(false);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [member.id]);
+
+  const effectiveMeds =
+    apiLive && apiSummary && apiSummary.activeMedications.length > 0
+      ? apiSummary.activeMedications.map((m, idx) => ({
+          id: `api-med-${idx}`,
+          name: m.name,
+          dosage: m.dosage,
+          timing: m.timing,
+        }))
+      : memberMeds;
 
   const handleShare = async () => {
     await shareEmergencyCardOnWhatsApp();
@@ -59,6 +92,27 @@ export const EmergencyWalletScreen: React.FC = () => {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
+        {/* Backend Source Indicator */}
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+          <Text style={{ fontSize: 11.5, color: '#64748B', fontWeight: '600' }}>
+            {apiLive
+              ? 'Synced & audited via medical-service'
+              : 'Showing local data (start API Gateway on :8080 to sync)'}
+          </Text>
+          <View
+            style={{
+              paddingHorizontal: 9,
+              paddingVertical: 3,
+              borderRadius: 999,
+              backgroundColor: apiLive ? '#DCFCE7' : '#FEF3C7',
+            }}
+          >
+            <Text style={{ fontSize: 10.5, fontWeight: '800', color: apiLive ? '#047857' : '#B45309' }}>
+              {apiLive ? 'API Live' : 'Local Mode'}
+            </Text>
+          </View>
+        </View>
+
         {/* Family Member Switcher */}
         <ScrollView
           horizontal
@@ -127,10 +181,10 @@ export const EmergencyWalletScreen: React.FC = () => {
 
           <View style={styles.idBlock}>
             <Text style={styles.idBlockLbl}>
-              ACTIVE MEDICINES ({memberMeds.length} • SYNCED FROM HEALTH)
+              ACTIVE MEDICINES ({effectiveMeds.length} • {apiLive ? 'SYNCED FROM MEDICAL-SERVICE' : 'SYNCED FROM HEALTH'})
             </Text>
-            {memberMeds.length > 0 ? (
-              memberMeds.map((m) => (
+            {effectiveMeds.length > 0 ? (
+              effectiveMeds.map((m) => (
                 <Text key={m.id} style={styles.idMedLine}>
                   • {m.name} — {m.dosage} ({m.timing})
                 </Text>
@@ -139,6 +193,17 @@ export const EmergencyWalletScreen: React.FC = () => {
               <Text style={styles.idMedLine}>No active medicines added yet</Text>
             )}
           </View>
+
+          {apiLive && apiSummary && apiSummary.recentVisits.length > 0 ? (
+            <View style={styles.idBlock}>
+              <Text style={styles.idBlockLbl}>RECENT VISITS &amp; RECORDS</Text>
+              {apiSummary.recentVisits.map((v, idx) => (
+                <Text key={`visit-${idx}`} style={styles.idMedLine}>
+                  • {v.title} — {v.doctor} ({v.date})
+                </Text>
+              ))}
+            </View>
+          ) : null}
 
           <View style={styles.idTwoCol}>
             <View style={{ flex: 1 }}>
