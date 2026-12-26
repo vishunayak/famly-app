@@ -12,6 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { CareRule, FamilyMember, RelationTag } from '@famly/shared';
 import { APP_CONFIG, apiClient } from '../../services/apiClient';
+import { PlatformLogo } from '../../components/PlatformLogo';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
 
 const RELATION_TAGS: RelationTag[] = ['Mom', 'Dad', 'Spouse', 'Sibling', 'Grandparent', 'Child'];
@@ -25,7 +26,7 @@ const DEFAULT_REFINEMENTS = [
 
 const DEFAULT_PLATFORMS = [
   { key: 'tata_1mg', name: 'Tata 1mg', category: 'Medicines', mode: 'hybrid', connected: true },
-  { key: 'amazon_pharmacy', name: 'Amazon Pharmacy', category: 'Medicines', mode: 'direct', connected: true },
+  { key: 'amazon_pharmacy', name: 'Amazon', category: 'Pharmacy, Fresh & Daily', mode: 'direct', connected: true },
   { key: 'firstclub', name: 'FirstClub', category: 'Daily Groceries', mode: 'cached', connected: true },
   { key: 'blinkit', name: 'Blinkit', category: 'Quick Groceries', mode: 'direct', connected: false },
   { key: 'zepto', name: 'Zepto', category: 'Quick Groceries', mode: 'direct', connected: false },
@@ -285,7 +286,8 @@ export const AccountV1Screen: React.FC = () => {
             .filter((p) => p.connected)
             .map((p) => (
               <View key={p.key} style={styles.ruleRow}>
-                <View style={{ flex: 1, paddingRight: 12 }}>
+                <PlatformLogo platformKey={p.key} size={34} />
+                <View style={{ flex: 1, paddingHorizontal: 10 }}>
                   <Text style={styles.ruleLabel}>{p.name}</Text>
                   <Text style={styles.ruleDesc}>
                     {p.category} · Search mode: {p.mode}
@@ -332,11 +334,14 @@ export const AccountV1Screen: React.FC = () => {
                         borderColor: '#E2E8F0',
                       }}
                     >
-                      <View>
-                        <Text style={styles.ruleLabel}>{p.name}</Text>
-                        <Text style={styles.ruleDesc}>
-                          {p.category} · {p.mode}
-                        </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        <PlatformLogo platformKey={p.key} size={32} />
+                        <View>
+                          <Text style={styles.ruleLabel}>{p.name}</Text>
+                          <Text style={styles.ruleDesc}>
+                            {p.category} · {p.mode}
+                          </Text>
+                        </View>
                       </View>
                       <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F766E' }}>+ Connect</Text>
                     </Pressable>

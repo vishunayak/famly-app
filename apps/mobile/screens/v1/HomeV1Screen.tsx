@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { apiClient } from '../../services/apiClient';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useNavigation } from '@react-navigation/native';
@@ -45,11 +46,103 @@ export const HomeV1Screen: React.FC = () => {
     [voiceNotes]
   );
   const activeVoiceNote = pendingNotes[0] || null;
-
   const dueRefills = useMemo(
     () => medicines.filter((m) => m.refillInDays <= 7),
     [medicines]
   );
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [apiNotifs, setApiNotifs] = useState<
+    Array<{
+      id: string;
+      type: string;
+      priority: 'high' | 'normal';
+      title: string;
+      body: string;
+      targetTab: 'CartTab' | 'HealthTab' | 'HomeTab';
+      read: boolean;
+    }>
+  >([]);
+  const [apiNotifLive, setApiNotifLive] = useState(false);
+
+  const loadNotifications = () => {
+    apiClient
+      .listNotifications()
+      .then((res) => {
+        setApiNotifs(res.notifications);
+        setApiNotifLive(true);
+      })
+      .catch(() => setApiNotifLive(false));
+  };
+
+  useEffect(() => {
+    loadNotifications();
+  }, []);
+
+  const notifications = useMemo(() => {
+    if (apiNotifLive) return apiNotifs;
+    // Live derived fallback from pending messages + nearing-due refills
+    const derived: typeof apiNotifs = [];
+    dueRefills.forEach((m) => {
+      derived.push({
+        id: `local-refill-${m.id}`,
+        type: 'refill.due_soon',
+        priority: 'high',
+        title: `Refill due in ${m.refillInDays} days: ${m.shortLabel}`,
+        body: `${m.condition} — add to Cart soon.`,
+        targetTab: 'HealthTab',
+        read: false,
+      });
+    });
+    pendingNotes.forEach((n) => {
+      derived.push({
+        id: `local-msg-${n.id}`,
+        type: n.messageType === 'text' ? 'whatsapp.text_received' : 'whatsapp.voice_received',
+        priority: 'normal',
+        title:
+          n.messageType === 'text'
+            ? `New WhatsApp text from ${n.sender}`
+            : `New voice note from ${n.sender} (${n.duration})`,
+        body: `“${n.transcript}”`,
+        targetTab: 'CartTab',
+        read: false,
+      });
+    });
+    return derived;
+  }, [apiNotifLive, apiNotifs, dueRefills, pendingNotes]);
+
+  const unreadCount = notifications.filter((n) => !n.read).length;
+
+  const totalSec = useMemo(() => {
+    if (!activeVoiceNote?.duration) return 14;
+    const parts = activeVoiceNote.duration.split(':').map(Number);
+    if (parts.length === 2 && !Number.isNaN(parts[0]) && !Number.isNaN(parts[1])) {
+      return Math.max(1, parts[0] * 60 + parts[1]);
+    }
+    return 14;
+  }, [activeVoiceNote?.duration]);
+
+  useEffect(() => {
+    setIsPlaying(false);
+    setElapsedSec(0);
+  }, [activeVoiceNote?.id]);
+
+  useEffect(() => {
+    if (!isPlaying) return;
+    const timer = setInterval(() => {
+      setElapsedSec((prev) => {
+        if (prev + 1 >= totalSec) {
+          setIsPlaying(false);
+          return 0;
+        }
+        return prev + 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isPlaying, totalSec]);
+
+  const formatSec = (s: number) => `0:${s < 10 ? `0${s}` : s}`;
 
   const activeRulesCount = useMemo(
     () => rules.filter((r) => r.enabled).length,
@@ -84,13 +177,34 @@ export const HomeV1Screen: React.FC = () => {
     };
   }, [orderHistory]);
 
-  const handledTotal = handledNotesCount + orderHistory.length;
+  const handledTotal = orderHistory.length;
 
   return (
     <ScreenContainer>
       <Header
         title={`Hi${childName ? `, ${childName}` : ''}`}
-        subtitle="Today's family summary"
+        subtitle={new Date().toLocaleDateString('en-IN', {
+          weekday: 'long',
+          day: 'numeric',
+          month: 'short',
+        })}
+        rightElement={
+          <Pressable
+            onPress={() => {
+              loadNotifications();
+              setNotifOpen(true);
+            }}
+            style={styles.bellBtn}
+            hitSlop={8}
+          >
+            <Ionicons name="notifications-outline" size={20} color={COLORS.obsidian} />
+            {unreadCount > 0 ? (
+              <View style={styles.bellBadge}>
+                <Text style={styles.bellBadgeText}>{unreadCount}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        }
       />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         {/* Coordinator Progress Hero */}
@@ -100,14 +214,15 @@ export const HomeV1Screen: React.FC = () => {
           end={{ x: 1, y: 1 }}
           style={styles.hero}
         >
-          <Text style={styles.heroKicker}>COORDINATOR STATUS</Text>
+          <Text style={styles.heroKicker}>TODAY&apos;S OVERVIEW</Text>
           <Text style={styles.heroTitle}>
             {pendingNotes.length > 0
               ? `${pendingNotes.length} pending request${pendingNotes.length === 1 ? '' : 's'}`
               : 'All caught up today'}
           </Text>
           <Text style={styles.heroSub}>
-            {familyMembers.length} members · {activeRulesCount} care rules active
+            {familyMembers.length} member{familyMembers.length === 1 ? '' : 's'}
+            {activeRulesCount > 0 ? ` · ${activeRulesCount} preference${activeRulesCount === 1 ? '' : 's'} on` : ''}
           </Text>
 
           <View style={styles.heroStats}>
@@ -123,7 +238,7 @@ export const HomeV1Screen: React.FC = () => {
               onPress={() => navigation.navigate('CartTab', { initialTab: 'history' })}
             >
               <Text style={styles.statVal}>{handledTotal}</Text>
-              <Text style={styles.statLabel}>Handled</Text>
+              <Text style={styles.statLabel}>Orders Handled</Text>
             </Pressable>
             <Pressable
               style={styles.statBox}
@@ -140,12 +255,20 @@ export const HomeV1Screen: React.FC = () => {
           <Card style={styles.card}>
             <View style={styles.cardTop}>
               <View style={styles.iconCircle}>
-                <Ionicons name="mic" size={16} color="#FFFFFF" />
+                <Ionicons
+                  name={activeVoiceNote.messageType === 'text' ? 'chatbubble-ellipses' : 'mic'}
+                  size={16}
+                  color="#FFFFFF"
+                />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={styles.cardKicker}>ACTIVE VOICE NOTE</Text>
+                <Text style={styles.cardKicker}>
+                  {activeVoiceNote.messageType === 'text' ? 'ACTIVE WHATSAPP TEXT' : 'ACTIVE VOICE NOTE'}
+                </Text>
                 <Text style={styles.cardTitle}>
-                  {activeVoiceNote.sender} · {activeVoiceNote.duration} · {activeVoiceNote.receivedAt}
+                  {activeVoiceNote.sender} ·{' '}
+                  {activeVoiceNote.messageType === 'text' ? 'Text message' : activeVoiceNote.duration} ·{' '}
+                  {activeVoiceNote.receivedAt}
                 </Text>
               </View>
               <Pressable
@@ -156,6 +279,31 @@ export const HomeV1Screen: React.FC = () => {
               </Pressable>
             </View>
             <Text style={styles.quote}>“{activeVoiceNote.transcript}”</Text>
+
+            {/* Interactive Voice Note Player (only shown for audio notes) */}
+            {activeVoiceNote.messageType !== 'text' ? (
+              <View style={styles.audioBar}>
+                <Pressable
+                  onPress={() => setIsPlaying((p) => !p)}
+                  style={styles.playBtn}
+                  hitSlop={6}
+                >
+                  <Ionicons name={isPlaying ? 'pause' : 'play'} size={14} color="#FFFFFF" />
+                </Pressable>
+                <View style={styles.audioTrack}>
+                  <View
+                    style={[
+                      styles.audioFill,
+                      { width: `${Math.min(100, Math.round((elapsedSec / totalSec) * 100))}%` },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.audioTime}>
+                  {isPlaying || elapsedSec > 0 ? formatSec(elapsedSec) : activeVoiceNote.duration}
+                </Text>
+              </View>
+            ) : null}
+
             <View style={styles.chipRow}>
               {activeVoiceNote.items.map((item) => (
                 <View key={item.id} style={styles.detectedChip}>
@@ -239,8 +387,15 @@ export const HomeV1Screen: React.FC = () => {
                 <Text style={styles.cardKicker}>REFILLS DUE SOON</Text>
                 <Text style={styles.cardTitle}>Upcoming medication refills</Text>
               </View>
-              <Pressable onPress={() => navigation.navigate('HealthTab')} hitSlop={8}>
-                <Text style={styles.viewAllLink}>Health →</Text>
+              <Pressable
+                onPress={() =>
+                  navigation.navigate('HealthTab', {
+                    openRxId: dueRefills[0]?.sourceRxId,
+                  })
+                }
+                hitSlop={8}
+              >
+                <Text style={styles.viewAllLink}>View Rx →</Text>
               </Pressable>
             </View>
             {dueRefills.map((med) => {
@@ -277,6 +432,111 @@ export const HomeV1Screen: React.FC = () => {
           </Card>
         ) : null}
       </ScrollView>
+
+      {/* Coordinator Notifications Sheet */}
+      <Modal
+        visible={notifOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setNotifOpen(false)}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeader}>
+              <View>
+                <Text style={styles.modalTitle}>Alerts ({unreadCount})</Text>
+                <Text style={{ fontSize: 11.5, color: '#64748B' }}>
+                  {apiNotifLive ? 'Live from notification-service' : 'Synced from local activity'}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                {unreadCount > 0 && apiNotifLive ? (
+                  <Pressable
+                    onPress={() => {
+                      apiClient
+                        .markAllNotificationsRead()
+                        .then(() => loadNotifications())
+                        .catch(() => undefined);
+                    }}
+                  >
+                    <Text style={styles.viewAllLink}>Mark all read</Text>
+                  </Pressable>
+                ) : null}
+                <Pressable onPress={() => setNotifOpen(false)}>
+                  <Ionicons name="close-circle" size={26} color="#94A3B8" />
+                </Pressable>
+              </View>
+            </View>
+            <ScrollView showsVerticalScrollIndicator={false}>
+              {notifications.length === 0 ? (
+                <Text style={{ fontSize: 13, color: '#64748B', paddingVertical: 16 }}>
+                  No alerts right now. You&apos;re all caught up!
+                </Text>
+              ) : (
+                notifications.map((n) => (
+                  <Pressable
+                    key={n.id}
+                    onPress={() => {
+                      if (apiNotifLive && !n.read) {
+                        apiClient
+                          .markNotificationRead(n.id)
+                          .then(() => loadNotifications())
+                          .catch(() => undefined);
+                      }
+                      setNotifOpen(false);
+                      if (n.targetTab === 'CartTab') {
+                        navigation.navigate('CartTab', { initialTab: 'requests' });
+                      } else if (n.targetTab === 'HealthTab') {
+                        navigation.navigate('HealthTab', {
+                          openRxId: dueRefills[0]?.sourceRxId,
+                        });
+                      }
+                    }}
+                    style={[styles.notifRow, !n.read && styles.notifRowUnread]}
+                  >
+                    <View
+                      style={[
+                        styles.notifIcon,
+                        {
+                          backgroundColor: n.type.startsWith('refill.')
+                            ? '#FFE4E6'
+                            : n.type === 'whatsapp.text_received'
+                            ? '#DBEAFE'
+                            : '#CCFBF1',
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name={
+                          n.type.startsWith('refill.')
+                            ? 'medkit'
+                            : n.type === 'whatsapp.text_received'
+                            ? 'chatbubble-ellipses'
+                            : 'mic'
+                        }
+                        size={15}
+                        color={
+                          n.type.startsWith('refill.')
+                            ? '#E11D48'
+                            : n.type === 'whatsapp.text_received'
+                            ? '#1D4ED8'
+                            : '#0F766E'
+                        }
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.notifTitle}>{n.title}</Text>
+                      <Text style={styles.notifBody} numberOfLines={2}>
+                        {n.body}
+                      </Text>
+                    </View>
+                  </Pressable>
+                ))
+              )}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
     </ScreenContainer>
   );
 };
@@ -312,6 +572,44 @@ const styles = StyleSheet.create({
   cardTitleLarge: { fontSize: 20, fontWeight: '800', color: COLORS.obsidian, marginTop: 2 },
   viewAllLink: { fontSize: 12, fontWeight: '700', color: '#0F766E' },
   quote: { fontSize: 13.5, color: '#334155', lineHeight: 20 },
+  audioBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F0FDFA',
+    borderRadius: 999,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+  },
+  playBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: '#0F766E',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  audioTrack: {
+    flex: 1,
+    height: 5,
+    borderRadius: 999,
+    backgroundColor: '#CCFBF1',
+    overflow: 'hidden',
+  },
+  audioFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: '#0F766E',
+  },
+  audioTime: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0F766E',
+    minWidth: 32,
+    textAlign: 'right',
+  },
   chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   detectedChip: {
     paddingHorizontal: 9,
@@ -362,4 +660,36 @@ const styles = StyleSheet.create({
     backgroundColor: '#ECFDF5',
   },
   inCartPillText: { fontSize: 11.5, fontWeight: '700', color: '#047857' },
+  bellBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bellBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: '#E11D48',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 3,
+  },
+  bellBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '800' },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
+  modalSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '72%' },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  modalTitle: { fontSize: 18, fontWeight: '800', color: COLORS.obsidian },
+  notifRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10, paddingHorizontal: 8, borderRadius: 12, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },
+  notifRowUnread: { backgroundColor: '#F8FAFC' },
+  notifIcon: { width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  notifTitle: { fontSize: 13.5, fontWeight: '700', color: COLORS.obsidian },
+  notifBody: { fontSize: 12, color: '#64748B', marginTop: 1 },
 });

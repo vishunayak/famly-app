@@ -174,4 +174,31 @@ export const apiClient = {
       body: JSON.stringify({ enabledModules }),
       householdId,
     }),
+
+  // Notification service
+  listNotifications: (householdId?: string) =>
+    request<{
+      householdId: string;
+      unreadCount: number;
+      notifications: Array<{
+        id: string;
+        type: string;
+        priority: 'high' | 'normal';
+        title: string;
+        body: string;
+        targetTab: 'CartTab' | 'HealthTab' | 'HomeTab';
+        read: boolean;
+        createdAt: string;
+      }>;
+    }>('/v1/notifications', { householdId }),
+  markNotificationRead: (id: string, householdId?: string) =>
+    request<{ id: string; read: boolean }>(`/v1/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'PATCH',
+      householdId,
+    }),
+  markAllNotificationsRead: (householdId?: string) =>
+    request<{ updated: number }>('/v1/notifications/read-all', {
+      method: 'POST',
+      householdId,
+    }),
 };

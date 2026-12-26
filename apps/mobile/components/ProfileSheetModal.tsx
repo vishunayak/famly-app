@@ -16,6 +16,7 @@ import { Card } from './Card';
 import { Badge } from './Badge';
 import { Button } from './Button';
 import { COLORS, RADIUS, SPACING } from '../theme/colors';
+import { PlatformLogo } from './PlatformLogo';
 
 const RELATION_TAGS: RelationTag[] = [
   'Mom',
@@ -35,7 +36,7 @@ const STORE_LABELS: {
   desc: string;
 }[] = [
   { key: 'tata_1mg', label: 'Tata 1mg', desc: 'Medicines & refills' },
-  { key: 'amazon_pharmacy', label: 'Amazon Pharmacy', desc: 'Strips, staples & care' },
+  { key: 'amazon_pharmacy', label: 'Amazon', desc: 'Pharmacy, Fresh & Daily' },
   { key: 'firstclub', label: 'FirstClub', desc: 'Fresh greens & produce' },
 ];
 
@@ -362,6 +363,7 @@ export const ProfileSheetModal: React.FC = () => {
             <Card padding="sm" style={{ gap: 10 }}>
               {STORE_LABELS.map((st) => (
                 <View key={st.key} style={styles.storeRow}>
+                  <PlatformLogo platformKey={st.key} size={34} />
                   <View style={{ flex: 1 }}>
                     <Text style={styles.storeName}>{st.label}</Text>
                     <Text style={styles.storeDesc}>{st.desc}</Text>
@@ -383,8 +385,8 @@ export const ProfileSheetModal: React.FC = () => {
               }}
               style={styles.replayBtn}
             >
-              <Ionicons name="refresh" size={14} color={COLORS.textSecondary} />
-              <Text style={styles.replayText}>Replay 3-Step Onboarding</Text>
+              <Ionicons name="log-out-outline" size={15} color="#DC2626" />
+              <Text style={[styles.replayText, { color: '#DC2626' }]}>Sign Out</Text>
             </Pressable>
           </ScrollView>
         </View>

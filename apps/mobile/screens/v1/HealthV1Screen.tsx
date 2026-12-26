@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { useNavigation } from '@react-navigation/native';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { MainTabParamList } from '../../types';
 import { useApp } from '../../context/AppContext';
@@ -158,6 +158,7 @@ const UPLOAD_PRESETS: RecordPreset[] = [
 
 export const HealthV1Screen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
+  const route = useRoute<RouteProp<MainTabParamList, 'HealthTab'>>();
   const { showToast } = useApp();
   const {
     familyMembers,
@@ -224,6 +225,16 @@ export const HealthV1Screen: React.FC = () => {
   }, []);
 
   const effectiveRecords = apiLive && apiRecords !== null ? apiRecords : prescriptions;
+
+  useEffect(() => {
+    const openRxId = route.params?.openRxId;
+    if (!openRxId) return;
+    const match = effectiveRecords.find((r) => r.id === openRxId);
+    if (match) {
+      setSection('records');
+      setDetailRx(match);
+    }
+  }, [route.params?.openRxId, effectiveRecords]);
 
   // Add Medicine Modal
   const [addMedOpen, setAddMedOpen] = useState(false);
@@ -1270,7 +1281,7 @@ export const HealthV1Screen: React.FC = () => {
               {(
                 [
                   { k: 'tata_1mg', l: 'Tata 1mg' },
-                  { k: 'amazon_pharmacy', l: 'Amazon Pharmacy' },
+                  { k: 'amazon_pharmacy', l: 'Amazon · Pharmacy' },
                 ] as const
               ).map((o) => (
                 <Pressable

@@ -148,6 +148,7 @@ export interface VoiceNoteItemSpec {
 export interface VoiceNote {
   id: string;
   sender: string;
+  messageType?: 'voice' | 'text';
   duration: string;
   receivedAt: string;
   transcript: string;
@@ -572,7 +573,8 @@ const VOICE_NOTE_POOL: VoiceNote[] = [
   {
     id: 'vn-2',
     sender: 'Amma',
-    duration: '0:11',
+    messageType: 'text',
+    duration: 'Text',
     receivedAt: '2 mins ago',
     transcript:
       'Shelcal aur sugar test strips bhej dena, aur ek Ecosprin bhi.',
@@ -1313,8 +1315,26 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       });
 
       setCartBasket((prev) => {
-        const filtered = prev.filter((p) => p.sourceNoteId !== noteId);
-        return [...newItems, ...filtered];
+        const next = prev.filter((p) => p.sourceNoteId !== noteId).map((item) => ({ ...item }));
+        const toPrepend: CartBasketItem[] = [];
+
+        for (const incoming of newItems) {
+          const existingIdx = next.findIndex(
+            (e) =>
+              (incoming.linkedHealthMedId && e.linkedHealthMedId === incoming.linkedHealthMedId) ||
+              e.name.trim().toLowerCase() === incoming.name.trim().toLowerCase()
+          );
+          if (existingIdx >= 0) {
+            next[existingIdx] = {
+              ...next[existingIdx],
+              qty: next[existingIdx].qty + incoming.qty,
+            };
+          } else {
+            toPrepend.push(incoming);
+          }
+        }
+
+        return [...toPrepend, ...next];
       });
       setVoiceNotes((prev) =>
         prev.map((n) => (n.id === noteId ? { ...n, parsed: true } : n))
@@ -1795,6 +1815,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   const replayOnboarding = useCallback(() => {
+    setChildName('');
+    setChildPhone('');
     setOnboardingCompleted(false);
   }, []);
 

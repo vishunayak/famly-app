@@ -20,6 +20,7 @@ const UPSTREAMS = {
   onboarding: process.env.ONBOARDING_SERVICE_URL || 'http://localhost:8085',
   recommendation: process.env.RECOMMENDATION_SERVICE_URL || 'http://localhost:8086',
   comparison: process.env.COMPARISON_SERVICE_URL || 'http://localhost:8087',
+  notification: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:8088',
 };
 
 const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
@@ -72,6 +73,7 @@ app.use('/v1/catalog', (req: Request, res: Response) => void proxyRequest(UPSTRE
 app.use('/v1/onboarding', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.onboarding, req, res));
 app.use('/v1/recommendations', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.recommendation, req, res));
 app.use('/v1/compare', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.comparison, req, res));
+app.use('/v1/notifications', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.notification, req, res));
 app.use('/webhooks/whatsapp', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.aiCart, req, res));
 
 startService(app, { serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });

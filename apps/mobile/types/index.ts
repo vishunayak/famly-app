@@ -310,7 +310,7 @@ export type ProfileStackParamList = {
 export type MainTabParamList = {
   HomeTab: undefined;
   CartTab: { initialTab?: 'active' | 'requests' | 'history' } | undefined;
-  HealthTab: undefined;
+  HealthTab: { openRxId?: string } | undefined;
   EmergencyTab: undefined;
   AccountTab: undefined;
 };

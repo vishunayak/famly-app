@@ -18,6 +18,7 @@ import { apiClient } from '../../services/apiClient';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { FamlyLogo } from '../../components/FamlyLogo';
 import { Button } from '../../components/Button';
+import { PlatformLogo } from '../../components/PlatformLogo';
 import { Card } from '../../components/Card';
 import { COLORS, GRADIENTS, RADIUS, SPACING } from '../../theme/colors';
 
@@ -65,7 +66,7 @@ export const OnboardingV1Screen: React.FC = () => {
   const [availablePrefs, setAvailablePrefs] = useState<Array<{ key: string; label: string }>>(FALLBACK_PREFS);
   const [availablePlatforms, setAvailablePlatforms] = useState([
     { key: 'tata_1mg', name: 'Tata 1mg', sub: 'Medicines & Rx refills', icon: 'medkit' as const, color: '#0F766E' },
-    { key: 'amazon_pharmacy', name: 'Amazon Pharmacy', sub: 'Medicines & test strips', icon: 'bag-handle' as const, color: '#B45309' },
+    { key: 'amazon_pharmacy', name: 'Amazon', sub: 'Pharmacy, Fresh & Daily', icon: 'bag-handle' as const, color: '#B45309' },
     { key: 'firstclub', name: 'FirstClub', sub: 'Fresh veggies & daily essentials', icon: 'leaf' as const, color: '#059669' },
     { key: 'blinkit', name: 'Blinkit', sub: 'Quick groceries & staples', icon: 'flash' as const, color: '#D97706' },
     { key: 'zepto', name: 'Zepto', sub: '10-min groceries & essentials', icon: 'timer' as const, color: '#7C3AED' },
@@ -638,7 +639,7 @@ export const OnboardingV1Screen: React.FC = () => {
                           isConnected && styles.storeTileOn,
                         ]}
                       >
-                        <Ionicons name={store.icon} size={19} color={store.color} />
+                        <PlatformLogo platformKey={store.key} size={36} />
                         <View style={{ flex: 1 }}>
                           <Text style={styles.storeName}>{store.name}</Text>
                           <Text style={styles.storeSub}>{store.sub}</Text>

@@ -14,9 +14,10 @@ const PROJECT_ID = process.env.GCP_PROJECT_ID || `${brand.appSlug}-app-2026`;
 export type SearchMode = 'cached' | 'direct' | 'hybrid';
 
 export interface PlatformCapability {
-  key: StoreKey;
+  key: StoreKey | 'blinkit' | 'zepto';
   displayName: string;
   categories: Array<'Medicine' | 'Grocery'>;
+  subPlatforms?: string[];
   searchMode: SearchMode;
   cacheTtlSeconds: number;
   supportsPrescriptionUpload: boolean;
@@ -48,8 +49,9 @@ const PLATFORMS: PlatformCapability[] = [
   },
   {
     key: 'amazon_pharmacy',
-    displayName: 'Amazon Pharmacy',
-    categories: ['Medicine'],
+    displayName: 'Amazon',
+    categories: ['Medicine', 'Grocery'],
+    subPlatforms: ['Pharmacy', 'Fresh', 'Daily'],
     searchMode: (process.env.AMAZON_PHARMACY_SEARCH_MODE as SearchMode) || 'direct',
     cacheTtlSeconds: Number(process.env.AMAZON_PHARMACY_CACHE_TTL || 900),
     supportsPrescriptionUpload: true,
@@ -62,6 +64,26 @@ const PLATFORMS: PlatformCapability[] = [
     categories: ['Grocery'],
     searchMode: (process.env.FIRSTCLUB_SEARCH_MODE as SearchMode) || 'cached',
     cacheTtlSeconds: Number(process.env.FIRSTCLUB_CACHE_TTL || 1800),
+    supportsPrescriptionUpload: false,
+    supportsAutoCartLink: true,
+    enabled: true,
+  },
+  {
+    key: 'blinkit',
+    displayName: 'Blinkit',
+    categories: ['Grocery'],
+    searchMode: (process.env.BLINKIT_SEARCH_MODE as SearchMode) || 'direct',
+    cacheTtlSeconds: Number(process.env.BLINKIT_CACHE_TTL || 600),
+    supportsPrescriptionUpload: false,
+    supportsAutoCartLink: true,
+    enabled: true,
+  },
+  {
+    key: 'zepto',
+    displayName: 'Zepto',
+    categories: ['Grocery'],
+    searchMode: (process.env.ZEPTO_SEARCH_MODE as SearchMode) || 'direct',
+    cacheTtlSeconds: Number(process.env.ZEPTO_CACHE_TTL || 600),
     supportsPrescriptionUpload: false,
     supportsAutoCartLink: true,
     enabled: true,
