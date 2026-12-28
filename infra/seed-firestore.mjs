@@ -51,7 +51,7 @@ async function seed() {
       phone: '+91 98200 44556',
       age: '68 yrs',
       bloodGroup: 'O+',
-      pinCode: '560001',
+      pinCode: '576107',
       conditions: 'Hypertension, Mild Diabetes',
       allergies: 'Penicillin',
       whatsappLinked: true,
@@ -67,7 +67,7 @@ async function seed() {
       phone: '+91 98201 44120',
       age: '64 yrs',
       bloodGroup: 'B+',
-      pinCode: '560001',
+      pinCode: '576107',
       conditions: 'Mild Osteopenia, Vitamin D deficiency',
       allergies: 'None known',
       whatsappLinked: true,
@@ -179,7 +179,7 @@ async function seed() {
 
   // 5. Smart Cart
   const cartItems = [
-    { originalSpoken: 'BP tablets', category: 'Medicine', name: 'Telma 40 Tablet', store: 'tata_1mg', reason: "Matched Papa's active Cardiology prescription.", action: 'add', estimatedPriceInr: 238 },
+    { originalSpoken: 'BP tablets', category: 'Medicine', name: 'Telma 40 Tablet', store: 'tata_1mg', reason: "Matched Papa's active Cardiology prescription.", action: 'add', estimatedPriceInr: 476 },
     { originalSpoken: 'sugar test strips', category: 'Medicine', name: 'Accu-Chek Active 50 Strips', store: 'amazon_pharmacy', reason: 'Lowest price on Amazon · Pharmacy.', action: 'add', estimatedPriceInr: 986 },
     { originalSpoken: 'salt', category: 'Grocery', name: 'Tata Salt Lite (Low Sodium)', store: 'firstclub', reason: 'Lower sodium swap for BP care.', action: 'swap', estimatedPriceInr: 45 },
   ];
@@ -213,15 +213,460 @@ async function seed() {
 
   // 7. Global System-Onboarded Platforms Registry
   const platforms = [
-    { key: 'tata_1mg', displayName: 'Tata 1mg', categories: ['Medicine'], searchMode: 'hybrid', cacheTtlSeconds: 3600, enabled: true },
-    { key: 'amazon_pharmacy', displayName: 'Amazon', categories: ['Medicine', 'Grocery'], subPlatforms: ['Pharmacy', 'Fresh', 'Daily'], searchMode: 'direct', cacheTtlSeconds: 900, enabled: true },
-    { key: 'firstclub', displayName: 'FirstClub', categories: ['Grocery'], searchMode: 'cached', cacheTtlSeconds: 1800, enabled: true },
-    { key: 'blinkit', displayName: 'Blinkit', categories: ['Grocery'], searchMode: 'direct', cacheTtlSeconds: 600, enabled: true },
-    { key: 'zepto', displayName: 'Zepto', categories: ['Grocery'], searchMode: 'direct', cacheTtlSeconds: 600, enabled: true },
+    { id: 'tata_1mg', key: 'tata_1mg', displayName: 'Tata 1mg', categories: ['Medicine'], searchMode: 'hybrid', cacheTtlSeconds: 3600, supportsPrescriptionUpload: true, supportsAutoCartLink: true, enabled: true },
+    { id: 'amazon_pharmacy', key: 'amazon_pharmacy', displayName: 'Amazon', categories: ['Medicine', 'Grocery'], subPlatforms: ['Pharmacy', 'Fresh', 'Daily'], searchMode: 'direct', cacheTtlSeconds: 900, supportsPrescriptionUpload: true, supportsAutoCartLink: true, enabled: true },
+    { id: 'firstclub', key: 'firstclub', displayName: 'FirstClub', categories: ['Grocery'], searchMode: 'cached', cacheTtlSeconds: 1800, supportsPrescriptionUpload: false, supportsAutoCartLink: true, enabled: true },
+    { id: 'blinkit', key: 'blinkit', displayName: 'Blinkit', categories: ['Grocery'], searchMode: 'direct', cacheTtlSeconds: 600, supportsPrescriptionUpload: false, supportsAutoCartLink: true, enabled: true },
+    { id: 'flipkart', key: 'flipkart', displayName: 'Flipkart', categories: ['Grocery'], searchMode: 'direct', cacheTtlSeconds: 600, supportsPrescriptionUpload: false, supportsAutoCartLink: true, enabled: true },
+    { id: 'zepto', key: 'zepto', displayName: 'Zepto', categories: ['Grocery'], searchMode: 'direct', cacheTtlSeconds: 600, supportsPrescriptionUpload: false, supportsAutoCartLink: true, enabled: true },
   ];
   for (const p of platforms) {
     await db.collection('platforms').doc(p.key).set(p, { merge: true });
   }
+
+  // 7b. Catalog Products & Multi-Store Offers
+  const catalogProducts = [
+    { id: 'p_telma_1mg', platform: 'tata_1mg', name: 'Telma 40 Tablet (Strip of 30)', category: 'Medicine', priceInr: 476, mrpInr: 530, inStock: true, source: 'cache' },
+    { id: 'p_telma_amz', platform: 'amazon_pharmacy', name: 'Telma 40 Tablet (Strip of 30)', category: 'Medicine', priceInr: 468, mrpInr: 530, inStock: true, source: 'direct' },
+    { id: 'p_accu_amz', platform: 'amazon_pharmacy', name: 'Accu-Chek Active 50 Strips', category: 'Medicine', priceInr: 986, mrpInr: 1115, inStock: true, source: 'direct' },
+    { id: 'p_accu_1mg', platform: 'tata_1mg', name: 'Accu-Chek Active 50 Strips', category: 'Medicine', priceInr: 1028, mrpInr: 1115, inStock: true, source: 'cache' },
+    { id: 'p_salt_fc', platform: 'firstclub', name: 'Tata Salt Lite (Low Sodium, 1kg)', category: 'Grocery', priceInr: 45, mrpInr: 52, inStock: true, source: 'cache' },
+    { id: 'p_milk_fc', platform: 'firstclub', name: 'Double Toned Low-Fat Milk (1L)', category: 'Grocery', priceInr: 68, mrpInr: 72, inStock: true, source: 'cache' },
+    { id: 'p_spinach_fc', platform: 'firstclub', name: 'Fresh Spinach & Flaxseeds Combo', category: 'Grocery', priceInr: 145, mrpInr: 185, inStock: true, source: 'cache' },
+  ];
+  for (const prod of catalogProducts) {
+    await db.collection('catalog_products').doc(prod.id).set(prod, { merge: true });
+  }
+
+  const catalogOffers = [
+    { id: 'off_telma_1mg', platform: 'tata_1mg', productName: 'Telma 40 Tablet', priceInr: 476, mrpInr: 530, savingsInr: 54, inStock: true, deliveryEta: 'Same day' },
+    { id: 'off_telma_amz', platform: 'amazon_pharmacy', productName: 'Telma 40 Tablet', priceInr: 468, mrpInr: 530, savingsInr: 62, inStock: true, deliveryEta: 'Next day' },
+    { id: 'off_accu_amz', platform: 'amazon_pharmacy', productName: 'Accu-Chek Active 50 Strips', priceInr: 986, mrpInr: 1115, savingsInr: 129, inStock: true, deliveryEta: 'Next day' },
+    { id: 'off_accu_1mg', platform: 'tata_1mg', productName: 'Accu-Chek Active 50 Strips', priceInr: 1028, mrpInr: 1115, savingsInr: 87, inStock: true, deliveryEta: 'Same day' },
+    { id: 'off_salt_fc', platform: 'firstclub', productName: 'Tata Salt Lite (Low Sodium)', priceInr: 45, mrpInr: 52, savingsInr: 7, inStock: true, deliveryEta: '2 hrs' },
+  ];
+  for (const off of catalogOffers) {
+    await db.collection('catalog_offers').doc(off.id).set(off, { merge: true });
+  }
+
+  // 7c. Default Care Preferences (Recommendation Service)
+  const defaultPrefs = [
+    { id: 'bp_low_sodium', key: 'bp_low_sodium', label: 'BP / Low Sodium', description: 'Prefer low-sodium items and flag high-salt snacks.' },
+    { id: 'diabetic_friendly', key: 'diabetic_friendly', label: 'Diabetic Friendly', description: 'Swap refined sugar for low-GI or sugar-free picks.' },
+    { id: 'gluten_free', key: 'gluten_free', label: 'Gluten-Free', description: 'Swap regular wheat atta/snacks to gluten-free alternatives.' },
+    { id: 'no_curd', key: 'no_curd', label: 'No Curd', description: 'Skip curd/dahi requests or offer dairy-free alternatives.' },
+    { id: 'pure_veg', key: 'pure_veg', label: 'Pure Veg', description: 'Filter out non-vegetarian recommendations.' },
+    { id: 'jain_no_onion_garlic', key: 'jain_no_onion_garlic', label: 'Jain (No Onion/Garlic)', description: 'Exclude onion, garlic, and root vegetables.' },
+    { id: 'lactose_free', key: 'lactose_free', label: 'Lactose-Free', description: 'Prefer lactose-free or plant-based dairy alternatives.' },
+    { id: 'zero_added_sugar', key: 'zero_added_sugar', label: 'No Added Sugar', description: 'Flag and swap products containing added refined sugar.' },
+    { id: 'fresh_firstclub', key: 'fresh_firstclub', label: 'Fresh → FirstClub', description: 'Route fresh greens, veggies & dairy to FirstClub.' },
+  ];
+  for (const dp of defaultPrefs) {
+    await db.collection('default_preferences').doc(dp.id).set(dp, { merge: true });
+  }
+
+  // 7d. Voice Notes & Requests (AI Cart Service)
+  const voiceNotes = [
+    {
+      id: 'vn-1',
+      householdId: HOUSEHOLD_ID,
+      sender: 'Papa',
+      messageType: 'voice',
+      duration: '0:14',
+      receivedAt: '10 mins ago',
+      transcript: 'BP wali goli, dahi, normal atta, aur fresh palak mangwa do.',
+      parsed: false,
+      intent: 'cart',
+      items: [
+        { id: 'vni-1-bp', spokenPhrase: 'BP wali goli', category: 'Medicine', baseName: 'Telma 40 Tablet', packLabel: 'Strip of 30', defaultStore: 'tata_1mg', basePrice: 476, baseMrp: 530, whySuggested: "Matched Papa's active BP Rx" },
+        { id: 'vni-1-curd', spokenPhrase: 'dahi', category: 'Grocery', baseName: 'Fresh Curd / Dahi (400g)', packLabel: '400 g Cup', defaultStore: 'firstclub', basePrice: 48, baseMrp: 52, whySuggested: 'Flagged by No Curd preference' },
+        { id: 'vni-1-atta', spokenPhrase: 'normal atta', category: 'Grocery', baseName: 'Regular Wheat Atta (2 kg)', packLabel: '2 kg Bag', defaultStore: 'amazon_pharmacy', basePrice: 138, baseMrp: 155, whySuggested: 'Gluten-free swap available' },
+        { id: 'vni-1-palak', spokenPhrase: 'fresh palak', category: 'Grocery', baseName: 'Fresh Palak Bunch (500g)', packLabel: '500 g', defaultStore: 'firstclub', basePrice: 45, baseMrp: 55, whySuggested: 'Routed to FirstClub fresh' },
+      ],
+    },
+    {
+      id: 'vn-2',
+      householdId: HOUSEHOLD_ID,
+      sender: 'Amma',
+      messageType: 'text',
+      duration: 'Text',
+      receivedAt: '25 mins ago',
+      transcript: 'Shelcal aur sugar test strips bhej dena, aur ek Ecosprin bhi.',
+      parsed: false,
+      intent: 'cart',
+      items: [
+        { id: 'vni-2-shelcal', spokenPhrase: 'Shelcal', category: 'Medicine', baseName: 'Shelcal 500mg', packLabel: 'Strip of 15', defaultStore: 'amazon_pharmacy', basePrice: 132, baseMrp: 155, whySuggested: "Matched Amma's Vitamin D Rx" },
+        { id: 'vni-2-strips', spokenPhrase: 'sugar test strips', category: 'Medicine', baseName: 'Accu-Chek Active 50 Strips', packLabel: 'Box of 50 strips', defaultStore: 'amazon_pharmacy', basePrice: 986, baseMrp: 1115, whySuggested: 'Matches weekly fasting glucose monitoring' },
+        { id: 'vni-2-eco', spokenPhrase: 'Ecosprin', category: 'Medicine', baseName: 'Ecosprin 75 Tablet', packLabel: 'Strip of 14', defaultStore: 'tata_1mg', basePrice: 6, baseMrp: 7, whySuggested: "Matched Papa's cardiac Rx" },
+      ],
+    },
+    {
+      id: 'vn-3',
+      householdId: HOUSEHOLD_ID,
+      sender: 'Papa',
+      messageType: 'voice',
+      duration: '0:09',
+      receivedAt: 'Yesterday',
+      transcript: 'Namkeen biscuits aur fresh methi la dena shaam tak.',
+      parsed: true,
+      intent: 'cart',
+      items: [
+        { id: 'vni-3-bisc', spokenPhrase: 'namkeen biscuits', category: 'Grocery', baseName: 'Salted Namkeen Biscuits', packLabel: '200 g Pack', defaultStore: 'firstclub', basePrice: 60, baseMrp: 95, whySuggested: 'Lower-sodium swap available' },
+        { id: 'vni-3-methi', spokenPhrase: 'fresh methi', category: 'Grocery', baseName: 'Fresh Methi Leaves (250g)', packLabel: '250 g', defaultStore: 'firstclub', basePrice: 38, baseMrp: 45, whySuggested: 'Same-day harvest on FirstClub' },
+      ],
+    },
+  ];
+  for (const vn of voiceNotes) {
+    await hhRef.collection('voice_notes').doc(vn.id).set(vn, { merge: true });
+  }
+
+  // 7e. Order History (AI Cart Service)
+  const orders = [
+    { id: 'ord-dec-1', householdId: HOUSEHOLD_ID, title: 'Monthly BP Refill & Essentials', stores: ['Tata 1mg', 'FirstClub'], total: 1240, saved: 420, itemCount: 5, date: '18 Dec', monthKey: 'Dec', createdAt: '2026-12-18T10:00:00.000Z' },
+    { id: 'ord-dec-2', householdId: HOUSEHOLD_ID, title: 'Diabetes Strips & Pantry', stores: ['Amazon · Pharmacy', 'FirstClub'], total: 1890, saved: 560, itemCount: 4, date: '04 Dec', monthKey: 'Dec', createdAt: '2026-12-04T10:00:00.000Z' },
+    { id: 'ord-nov-1', householdId: HOUSEHOLD_ID, title: 'Amma & Papa Monthly Care Pack', stores: ['Tata 1mg', 'Amazon · Pharmacy'], total: 2310, saved: 740, itemCount: 6, date: '15 Nov', monthKey: 'Nov', createdAt: '2026-11-15T10:00:00.000Z' },
+  ];
+  for (const ord of orders) {
+    await hhRef.collection('orders').doc(ord.id).set(ord, { merge: true });
+  }
+
+  // 8. Generic Same-Salt Alternatives (Comparison Service)
+  const genericAlternatives = [
+    {
+      id: 'gen_telma40',
+      brandedName: 'Telma 40 Tablet',
+      brandedStore: 'tata_1mg',
+      saltComposition: 'Telmisartan 40mg',
+      genericName: 'Telmisartan 40mg Generic (Monthly 60 tabs)',
+      genericManufacturer: 'Zeelab / Jan Aushadhi',
+      brandedPriceInr: 476,
+      genericPriceInr: 136,
+      savingsInr: 340,
+      packLabel: 'Monthly Pack (60 tabs)',
+      inStock: true,
+      requiresDoctorConfirm: true,
+    },
+    {
+      id: 'gen_ecosprin75',
+      brandedName: 'Ecosprin 75 Tablet',
+      brandedStore: 'tata_1mg',
+      saltComposition: 'Aspirin 75mg (Gastro-resistant)',
+      genericName: 'Aspirin 75mg EC Generic',
+      genericManufacturer: 'Jan Aushadhi',
+      brandedPriceInr: 36,
+      genericPriceInr: 14,
+      savingsInr: 22,
+      packLabel: 'Pack of 4 strips (56 tabs)',
+      inStock: true,
+      requiresDoctorConfirm: true,
+    },
+    {
+      id: 'gen_shelcal500',
+      brandedName: 'Shelcal 500mg',
+      brandedStore: 'amazon_pharmacy',
+      saltComposition: 'Calcium 500mg + Vitamin D3 250 IU',
+      genericName: 'Calcium + Vit D3 Generic',
+      genericManufacturer: 'Cipla / Generic',
+      brandedPriceInr: 264,
+      genericPriceInr: 118,
+      savingsInr: 146,
+      packLabel: 'Pack of 2 strips (30 tabs)',
+      inStock: true,
+      requiresDoctorConfirm: true,
+    },
+  ];
+  for (const g of genericAlternatives) {
+    await db.collection('generic_alternatives').doc(g.id).set(g, { merge: true });
+  }
+
+  // 9. Pantry-to-Health Auto-Guardrails (Recommendation Service)
+  const guardrails = [
+    {
+      id: 'gr_low_iron_amma',
+      householdId: HOUSEHOLD_ID,
+      memberId: 'fam_amma',
+      memberCallName: 'Amma',
+      labFinding: 'Low Iron (Ferritin 18 ng/mL)',
+      sourceLabDate: '2026-11-28',
+      message: "Based on Low Iron in last month's lab report: Add fresh spinach & flaxseeds to your FirstClub basket?",
+      suggestedItemName: 'Fresh Spinach & Flaxseeds Combo',
+      suggestedPackLabel: '500g spinach + 200g flaxseeds',
+      suggestedPriceInr: 145,
+      suggestedMrpInr: 185,
+      store: 'firstclub',
+      dismissed: false,
+    },
+  ];
+  for (const gr of guardrails) {
+    await hhRef.collection('pantry_guardrails').doc(gr.id).set(gr, { merge: true });
+  }
+
+  // 10. Voice-Note Symptom Log (Medical Service)
+  const symptoms = [
+    {
+      id: 'sym_1',
+      householdId: HOUSEHOLD_ID,
+      memberId: 'fam_papa',
+      memberCallName: 'Papa',
+      symptomTag: 'Morning Dizziness',
+      originalMessage: 'Beta, subah se thoda chakkar aa raha hai',
+      source: 'whatsapp_voice',
+      severity: 'moderate',
+      loggedAt: '2026-12-26T08:15:00.000Z',
+      displayTime: 'Yesterday, 8:15 AM',
+    },
+    {
+      id: 'sym_2',
+      householdId: HOUSEHOLD_ID,
+      memberId: 'fam_papa',
+      memberCallName: 'Papa',
+      symptomTag: 'Morning Dizziness',
+      originalMessage: 'Aaj phir uthte waqt halka chakkar laga',
+      source: 'whatsapp_voice',
+      severity: 'mild',
+      loggedAt: '2026-12-21T07:50:00.000Z',
+      displayTime: '21 Dec, 7:50 AM',
+    },
+    {
+      id: 'sym_3',
+      householdId: HOUSEHOLD_ID,
+      memberId: 'fam_papa',
+      memberCallName: 'Papa',
+      symptomTag: 'Morning Dizziness',
+      originalMessage: 'Subah BP goli ke baad thoda halka chakkar tha',
+      source: 'whatsapp_text',
+      severity: 'mild',
+      loggedAt: '2026-12-15T09:10:00.000Z',
+      displayTime: '15 Dec, 9:10 AM',
+    },
+  ];
+  for (const s of symptoms) {
+    await hhRef.collection('symptoms').doc(s.id).set(s, { merge: true });
+  }
+
+  // 11. Emergency Profiles (ER Handover Mode — Medical Service)
+  const emergencyProfiles = [
+    {
+      id: 'fam_papa',
+      householdId: HOUSEHOLD_ID,
+      memberId: 'fam_papa',
+      memberName: 'Ramesh Deshmukh (Papa)',
+      age: '68 yrs',
+      bloodGroup: 'O+',
+      allergies: 'Penicillin allergy · Avoid NSAIDs',
+      conditions: 'Hypertension (BP), Mild Diabetes (HbA1c 7.1%)',
+      preferredHospital: 'Manipal Hospital, Old Airport Road, Bengaluru',
+      insurancePolicy: 'HDFC ERGO Optima Secure • #HD-8841-2093',
+      insuranceTpa: 'Medi Assist TPA • Toll-free 1800-425-9449',
+      erShareLink: 'https://famly.app/er/ramesh-d-8x9k',
+      vitalsSnapshot30d: {
+        avgBp: '128/82 mmHg',
+        bpRange: '118/76 – 142/88',
+        avgFastingSugar: '134 mg/dL',
+        hba1c: '7.1%',
+        readingsCount: 24,
+      },
+      emergencyContacts: [
+        { name: 'Arjun Deshmukh', relation: 'Son (Primary)', phone: '+91 98200 11223' },
+        { name: 'Kavya Deshmukh', relation: 'Sister (Sibling Group)', phone: '+91 98450 77889' },
+        { name: 'Manipal ER Desk', relation: 'Preferred Hospital', phone: '+91 80 2502 4444' },
+      ],
+    },
+    {
+      id: 'fam_amma',
+      householdId: HOUSEHOLD_ID,
+      memberId: 'fam_amma',
+      memberName: 'Sunita Deshmukh (Amma)',
+      age: '64 yrs',
+      bloodGroup: 'B+',
+      allergies: 'None known',
+      conditions: 'Low Iron (Ferritin 18 ng/mL), Mild Osteopenia',
+      preferredHospital: 'Manipal Hospital, Old Airport Road, Bengaluru',
+      insurancePolicy: 'HDFC ERGO Optima Secure • #HD-8841-2094',
+      insuranceTpa: 'Medi Assist TPA • Toll-free 1800-425-9449',
+      erShareLink: 'https://famly.app/er/sunita-d-4m2p',
+      vitalsSnapshot30d: {
+        avgBp: '122/78 mmHg',
+        bpRange: '116/74 – 130/82',
+        avgFastingSugar: '104 mg/dL',
+        hba1c: '5.8%',
+        readingsCount: 16,
+      },
+      emergencyContacts: [
+        { name: 'Arjun Deshmukh', relation: 'Son (Primary)', phone: '+91 98200 11223' },
+        { name: 'Kavya Deshmukh', relation: 'Daughter (Sibling Group)', phone: '+91 98450 77889' },
+        { name: 'Manipal ER Desk', relation: 'Preferred Hospital', phone: '+91 80 2502 4444' },
+      ],
+    },
+  ];
+  for (const ep of emergencyProfiles) {
+    await hhRef.collection('emergency_profiles').doc(ep.id).set(ep, { merge: true });
+  }
+
+  // 11. Canonical Search Catalog (Phase 2 — used by catalog-search-service)
+  const catalogItems = [
+    {
+      id: 'med-telma-40',
+      type: 'medicine',
+      canonicalName: 'Telma 40',
+      aliases: ['telma 40', 'telma40', 'telma', 'telmisartan 40', 'bp wali goli', 'bp tablet', 'bp tablets'],
+      saltComposition: 'Telmisartan 40mg',
+      packSize: 'Strip of 30',
+      category: 'medicine',
+      clinicalCategory: 'Cardiology / BP',
+      isOtc: false,
+      storeRefs: {
+        tata1mg: { sku: '1mg-telma-40-30', url: 'https://www.1mg.com/drugs/telma-40-tablet-69630', priceInr: 476, mrpInr: 530 },
+        amazon_pharmacy: { sku: 'amz-telma-40-30', url: 'https://www.amazon.in/s?k=Telma+40+Strip+of+30', priceInr: 468, mrpInr: 530 },
+      },
+      genericAlternative: {
+        name: 'Telmisartan 40mg Generic',
+        saltComposition: 'Telmisartan 40mg',
+        manufacturer: 'Zeelab / Jan Aushadhi',
+        priceInr: 136,
+        packSize: 'Strip of 30',
+        savingsEstimateInr: 340,
+        inStock: true,
+      },
+    },
+    {
+      id: 'med-ecosprin-75',
+      type: 'medicine',
+      canonicalName: 'Ecosprin 75',
+      aliases: ['ecosprin 75', 'ecosprin75', 'ecosprin', 'aspirin 75', 'blood thinner'],
+      saltComposition: 'Aspirin 75mg',
+      packSize: 'Strip of 14',
+      category: 'medicine',
+      clinicalCategory: 'Cardiology / Chronic Care',
+      isOtc: false,
+      storeRefs: {
+        tata1mg: { sku: '1mg-ecosprin-75-14', url: 'https://www.1mg.com/drugs/ecosprin-75-tablet-25894', priceInr: 6, mrpInr: 7 },
+        amazon_pharmacy: { sku: 'amz-ecosprin-75-14', url: 'https://www.amazon.in/s?k=Ecosprin+75+Tablet', priceInr: 6, mrpInr: 7 },
+      },
+    },
+    {
+      id: 'med-dolo-650',
+      type: 'medicine',
+      canonicalName: 'Dolo 650',
+      aliases: ['dolo 650', 'dolo650', 'dolo', 'paracetamol 650', 'fever tablet', 'bukhar ki goli'],
+      saltComposition: 'Paracetamol 650mg',
+      packSize: 'Strip of 15',
+      category: 'medicine',
+      clinicalCategory: 'OTC / Fever & Pain',
+      isOtc: true,
+      storeRefs: {
+        tata1mg: { sku: '1mg-dolo-650-15', url: 'https://www.1mg.com/drugs/dolo-650-tablet-74467', priceInr: 30, mrpInr: 34 },
+        amazon_pharmacy: { sku: 'amz-dolo-650-15', url: 'https://www.amazon.in/s?k=Dolo+650+Tablet', priceInr: 29, mrpInr: 34 },
+      },
+    },
+    {
+      id: 'med-glycomet-gp1',
+      type: 'medicine',
+      canonicalName: 'Glycomet-GP 1',
+      aliases: ['glycomet-gp 1', 'glycomet gp 1', 'glycomet gp1', 'glycomet', 'sugar wali goli', 'diabetes tablet'],
+      saltComposition: 'Glimepiride 1mg + Metformin 500mg',
+      packSize: 'Strip of 15',
+      category: 'medicine',
+      clinicalCategory: 'Diabetes Care',
+      isOtc: false,
+      storeRefs: {
+        tata1mg: { sku: '1mg-glycomet-gp1-15', url: 'https://www.1mg.com/drugs/glycomet-gp-1-tablet-pr-133015', priceInr: 132, mrpInr: 152 },
+        amazon_pharmacy: { sku: 'amz-glycomet-gp1-15', url: 'https://www.amazon.in/s?k=Glycomet+GP+1', priceInr: 129, mrpInr: 152 },
+      },
+    },
+    {
+      id: 'med-shelcal-500',
+      type: 'medicine',
+      canonicalName: 'Shelcal 500',
+      aliases: ['shelcal 500', 'shelcal500', 'shelcal', 'calcium tablet', 'vitamin d3'],
+      saltComposition: 'Elemental Calcium 500mg + Vitamin D3',
+      packSize: 'Strip of 15',
+      category: 'medicine',
+      clinicalCategory: 'Supplement / Bone Care',
+      isOtc: true,
+      storeRefs: {
+        tata1mg: { sku: '1mg-shelcal-500-15', url: 'https://www.1mg.com/otc/shelcal-500-tablet-otc101500', priceInr: 138, mrpInr: 155 },
+        amazon_pharmacy: { sku: 'amz-shelcal-500-15', url: 'https://www.amazon.in/s?k=Shelcal+500+Tablet', priceInr: 132, mrpInr: 155 },
+      },
+    },
+    {
+      id: 'groc-spinach',
+      type: 'grocery',
+      category: 'grocery',
+      canonicalName: 'Fresh Spinach (Palak)',
+      aliases: ['fresh spinach', 'spinach', 'palak', 'paalak', 'hara palak'],
+      unit: '250g / 500g',
+      dietaryTags: ['iron_rich', 'low_sodium', 'diabetic_friendly'],
+      storeRefs: {
+        blinkit: { sku: 'blk-palak-500', url: 'https://blinkit.com/s/?q=fresh+spinach+palak', priceInr: 42, mrpInr: 55 },
+        zepto: { sku: 'zpt-palak-500', url: 'https://www.zeptonow.com/search?query=fresh+spinach+palak', priceInr: 44, mrpInr: 55 },
+        firstclub: { sku: 'fc-palak-500', url: 'https://www.firstclub.co.in/search?q=spinach', priceInr: 48, mrpInr: 55 },
+      },
+    },
+    {
+      id: 'groc-flaxseeds',
+      type: 'grocery',
+      category: 'grocery',
+      canonicalName: 'Flaxseeds (Alsi)',
+      aliases: ['flaxseeds', 'flaxseed', 'flax seeds', 'alsi', 'alsi seeds'],
+      unit: '200g',
+      dietaryTags: ['omega_3', 'heart_friendly', 'diabetic_friendly'],
+      storeRefs: {
+        blinkit: { sku: 'blk-flax-200', url: 'https://blinkit.com/s/?q=flaxseeds+200g', priceInr: 95, mrpInr: 120 },
+        zepto: { sku: 'zpt-flax-200', url: 'https://www.zeptonow.com/search?query=flaxseeds+200g', priceInr: 99, mrpInr: 120 },
+        firstclub: { sku: 'fc-flax-200', url: 'https://www.firstclub.co.in/search?q=flaxseeds', priceInr: 92, mrpInr: 120 },
+      },
+    },
+    {
+      id: 'groc-amul-milk',
+      type: 'grocery',
+      category: 'grocery',
+      canonicalName: 'Amul Taaza Toned Milk',
+      aliases: ['amul taaza', 'amul milk', 'toned milk', 'milk', 'doodh', 'dudh'],
+      unit: '1L',
+      dietaryTags: ['everyday_staple'],
+      storeRefs: {
+        blinkit: { sku: 'blk-amul-taaza-1l', url: 'https://blinkit.com/s/?q=Amul+Taaza+Toned+Milk+1L', priceInr: 56, mrpInr: 58 },
+        zepto: { sku: 'zpt-amul-taaza-1l', url: 'https://www.zeptonow.com/search?query=Amul+Taaza+Toned+Milk+1L', priceInr: 57, mrpInr: 58 },
+        firstclub: { sku: 'fc-amul-taaza-1l', url: 'https://www.firstclub.co.in/search?q=Amul+Taaza+Milk', priceInr: 56, mrpInr: 58 },
+      },
+    },
+    {
+      id: 'groc-rolled-oats',
+      type: 'grocery',
+      category: 'grocery',
+      canonicalName: 'Rolled Oats',
+      aliases: ['rolled oats', 'oats', 'plain oats'],
+      unit: '500g',
+      dietaryTags: ['high_fiber', 'cholesterol_friendly'],
+      storeRefs: {
+        blinkit: { sku: 'blk-oats-500', url: 'https://blinkit.com/s/?q=rolled+oats+500g', priceInr: 165, mrpInr: 199 },
+        zepto: { sku: 'zpt-oats-500', url: 'https://www.zeptonow.com/search?query=rolled+oats+500g', priceInr: 169, mrpInr: 199 },
+        firstclub: { sku: 'fc-oats-500', url: 'https://www.firstclub.co.in/search?q=rolled+oats', priceInr: 158, mrpInr: 199 },
+      },
+    },
+    {
+      id: 'groc-lite-salt',
+      type: 'grocery',
+      category: 'grocery',
+      canonicalName: 'Low-Sodium Lite Salt (Tata Salt Lite)',
+      aliases: ['tata salt lite', 'lite salt', 'low sodium salt', 'low-sodium lite salt', 'bp salt', 'namak', 'salt'],
+      unit: '1kg',
+      dietaryTags: ['low_sodium', 'bp_friendly'],
+      storeRefs: {
+        blinkit: { sku: 'blk-salt-lite-1kg', url: 'https://blinkit.com/s/?q=Tata+Salt+Lite+1kg', priceInr: 45, mrpInr: 52 },
+        zepto: { sku: 'zpt-salt-lite-1kg', url: 'https://www.zeptonow.com/search?query=Tata+Salt+Lite+1kg', priceInr: 46, mrpInr: 52 },
+        firstclub: { sku: 'fc-salt-lite-1kg', url: 'https://www.firstclub.co.in/search?q=Tata+Salt+Lite', priceInr: 44, mrpInr: 52 },
+      },
+    },
+  ];
+  for (const ci of catalogItems) {
+    await db.collection('catalog_items').doc(ci.id).set({ ...ci, updatedAt: now }, { merge: true });
+  }
+
+  // Update Mom & Dad PIN codes to Udupi validation cluster (576107)
+  await hhRef.collection('members').doc('fam_papa').set({ pinCode: '576107' }, { merge: true });
+  await hhRef.collection('members').doc('fam_amma').set({ pinCode: '576107' }, { merge: true });
 
   console.log('Seed complete:');
   console.log(`  - households/${HOUSEHOLD_ID} (root)`);
@@ -231,6 +676,11 @@ async function seed() {
   console.log(`  - 1 smart cart`);
   console.log(`  - ${notifications.length} notifications`);
   console.log(`  - ${platforms.length} global platforms`);
+  console.log(`  - ${genericAlternatives.length} generic alternatives`);
+  console.log(`  - ${guardrails.length} pantry guardrails`);
+  console.log(`  - ${symptoms.length} symptom log entries`);
+  console.log(`  - ${emergencyProfiles.length} emergency profiles`);
+  console.log(`  - ${catalogItems.length} canonical catalog items (catalog_items)`);
 }
 
 seed().catch((err) => {

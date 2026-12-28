@@ -131,7 +131,67 @@ export interface EmergencySummary {
     specialty: RecordSpecialty;
     date: string;
   }>;
+  vitalsSnapshot30d?: {
+    avgBp: string;
+    bpRange: string;
+    avgFastingSugar: string;
+    hba1c: string;
+    readingsCount: number;
+  };
+  insurancePolicy?: string;
+  insuranceTpa?: string;
+  preferredHospital?: string;
+  erShareLink?: string;
+  emergencyContacts?: Array<{
+    name: string;
+    relation: string;
+    phone: string;
+  }>;
   generatedAt: string;
+}
+
+export interface GenericSaltAlternative {
+  id: string;
+  brandedName: string;
+  brandedStore: Exclude<StoreKey, 'firstclub'>;
+  saltComposition: string;
+  genericName: string;
+  genericManufacturer: string;
+  brandedPriceInr: number;
+  genericPriceInr: number;
+  savingsInr: number;
+  packLabel: string;
+  inStock: boolean;
+  requiresDoctorConfirm: boolean;
+}
+
+export interface PantryGuardrail {
+  id: string;
+  householdId: string;
+  memberId: string;
+  memberCallName: string;
+  labFinding: string;
+  sourceLabDate: string;
+  message: string;
+  suggestedItemName: string;
+  suggestedPackLabel: string;
+  suggestedPriceInr: number;
+  suggestedMrpInr: number;
+  store: StoreKey;
+  dismissed?: boolean;
+}
+
+export interface SymptomLogEntry {
+  id: string;
+  householdId: string;
+  memberId: string;
+  memberCallName: string;
+  symptomTag: string;
+  originalMessage: string;
+  source: 'whatsapp_voice' | 'whatsapp_text';
+  severity: 'mild' | 'moderate' | 'urgent';
+  loggedAt: string;
+  displayTime: string;
 }
 
 export interface CareRule {

@@ -10,6 +10,11 @@ export const PLATFORM_LOGOS: Record<
     logoUrl: 'https://www.google.com/s2/favicons?domain=1mg.com&sz=128',
     logoBg: '#FF6F61',
   },
+  tata1mg: {
+    logoText: '1mg',
+    logoUrl: 'https://www.google.com/s2/favicons?domain=1mg.com&sz=128',
+    logoBg: '#FF6F61',
+  },
   amazon: {
     logoText: 'a',
     logoUrl: 'https://www.google.com/s2/favicons?domain=amazon.in&sz=128',
@@ -17,6 +22,11 @@ export const PLATFORM_LOGOS: Record<
   },
   amazon_pharmacy: {
     logoText: 'a+',
+    logoUrl: 'https://www.google.com/s2/favicons?domain=amazon.in&sz=128',
+    logoBg: '#232F3E',
+  },
+  amazon_now: {
+    logoText: 'aN',
     logoUrl: 'https://www.google.com/s2/favicons?domain=amazon.in&sz=128',
     logoBg: '#232F3E',
   },
@@ -34,6 +44,11 @@ export const PLATFORM_LOGOS: Record<
     logoText: 'Z',
     logoUrl: 'https://www.google.com/s2/favicons?domain=zeptonow.com&sz=128',
     logoBg: '#3C006B',
+  },
+  flipkart: {
+    logoText: 'FK',
+    logoUrl: 'https://www.google.com/s2/favicons?domain=flipkart.com&sz=128',
+    logoBg: '#2874F0',
   },
 };
 

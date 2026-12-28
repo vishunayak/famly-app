@@ -2,13 +2,17 @@ import React, { useEffect, useState } from 'react';
 import type { EmergencySummary } from '@famly/shared';
 import { apiClient } from '../../services/apiClient';
 import {
+  Linking,
+  Modal,
   Pressable,
+  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../../context/AppContext';
@@ -37,6 +41,7 @@ export const EmergencyWalletScreen: React.FC = () => {
     familyMembers[0]?.id || 'fam_papa'
   );
   const [editing, setEditing] = useState(false);
+  const [erModeOpen, setErModeOpen] = useState(false);
   const [apiSummary, setApiSummary] = useState<EmergencySummary | null>(null);
   const [apiLive, setApiLive] = useState(false);
 
@@ -231,10 +236,31 @@ export const EmergencyWalletScreen: React.FC = () => {
           </View>
         </LinearGradient>
 
+        {/* Feature 4: Prominent High-Contrast "Activate ER Mode" CTA */}
+        <Pressable
+          onPress={() => setErModeOpen(true)}
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 8,
+            backgroundColor: '#B91C1C',
+            borderRadius: 16,
+            paddingVertical: 15,
+            borderWidth: 2,
+            borderColor: '#FEE2E2',
+          }}
+        >
+          <Ionicons name="alert-circle" size={20} color="#FFFFFF" />
+          <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '900', letterSpacing: 0.4 }}>
+            Activate ER Mode
+          </Text>
+        </Pressable>
+
         <Button
           label={`Share ${member.callName}'s Card on WhatsApp`}
           icon="logo-whatsapp"
-          variant="danger"
+          variant="secondary"
           fullWidth
           onPress={handleShare}
         />
@@ -323,6 +349,157 @@ export const EmergencyWalletScreen: React.FC = () => {
           </Card>
         ) : null}
       </ScrollView>
+
+      {/* Feature 4: Distraction-Free Full-Screen ER Handover Mode */}
+      <Modal
+        visible={erModeOpen}
+        animationType="slide"
+        onRequestClose={() => setErModeOpen(false)}
+      >
+        <SafeAreaView style={{ flex: 1, backgroundColor: '#0F172A' }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.12)' }}>
+            <View>
+              <Text style={{ color: '#FCA5A5', fontSize: 11, fontWeight: '800', letterSpacing: 0.8 }}>
+                FAMLY • ER HANDOVER MODE
+              </Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '900', marginTop: 2 }}>
+                {apiSummary?.memberName || `${member.fullName} (${member.callName})`}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => setErModeOpen(false)}
+              style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.14)' }}
+            >
+              <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>Close</Text>
+            </Pressable>
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: 18, gap: 12 }}>
+            {/* Top Critical Row: Blood Group + Allergies */}
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <View style={{ width: 92, backgroundColor: '#991B1B', borderRadius: 16, padding: 14, alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: '#FECACA', fontSize: 10, fontWeight: '800' }}>BLOOD</Text>
+                <Text style={{ color: '#FFFFFF', fontSize: 30, fontWeight: '900' }}>
+                  {apiSummary?.bloodGroup || member.bloodGroup || 'O+'}
+                </Text>
+              </View>
+              <View style={{ flex: 1, backgroundColor: '#1E293B', borderRadius: 16, padding: 14, justifyContent: 'center' }}>
+                <Text style={{ color: '#FCA5A5', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 }}>
+                  ALLERGIES &amp; CONDITIONS
+                </Text>
+                <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700', marginTop: 4 }}>
+                  {apiSummary?.allergies || member.allergies || 'Penicillin allergy · Avoid NSAIDs'}
+                </Text>
+                <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 3 }}>
+                  {apiSummary?.conditions || member.conditions}
+                </Text>
+              </View>
+            </View>
+
+            {/* Active Meds (Synced with Health / medical-service) */}
+            <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 14, gap: 6 }}>
+              <Text style={{ color: '#6EE7B7', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
+                ACTIVE MEDICATIONS ({effectiveMeds.length})
+              </Text>
+              {effectiveMeds.map((m) => (
+                <Text key={m.id} style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '600' }}>
+                  • {m.name} — {m.dosage} ({m.timing})
+                </Text>
+              ))}
+            </View>
+
+            {/* Last 30 Days BP / Sugar Snapshot */}
+            <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 14, gap: 8 }}>
+              <Text style={{ color: '#93C5FD', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
+                LAST 30 DAYS BP / SUGAR SNAPSHOT
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 10 }}>
+                <View style={{ flex: 1, backgroundColor: '#0F172A', borderRadius: 12, padding: 10 }}>
+                  <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '700' }}>AVG BP</Text>
+                  <Text style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '900', marginTop: 2 }}>
+                    {apiSummary?.vitalsSnapshot30d?.avgBp || '128/82 mmHg'}
+                  </Text>
+                  <Text style={{ color: '#64748B', fontSize: 10.5 }}>
+                    Range: {apiSummary?.vitalsSnapshot30d?.bpRange || '118/76 – 142/88'}
+                  </Text>
+                </View>
+                <View style={{ flex: 1, backgroundColor: '#0F172A', borderRadius: 12, padding: 10 }}>
+                  <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '700' }}>FASTING SUGAR</Text>
+                  <Text style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '900', marginTop: 2 }}>
+                    {apiSummary?.vitalsSnapshot30d?.avgFastingSugar || '134 mg/dL'}
+                  </Text>
+                  <Text style={{ color: '#64748B', fontSize: 10.5 }}>
+                    HbA1c: {apiSummary?.vitalsSnapshot30d?.hba1c || '7.1%'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+
+            {/* Insurance & TPA + Preferred Hospital */}
+            <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 14, gap: 6 }}>
+              <Text style={{ color: '#FDE68A', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
+                INSURANCE / TPA &amp; HOSPITAL
+              </Text>
+              <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' }}>
+                {apiSummary?.insurancePolicy || emergencyProfile.insurancePolicy}
+              </Text>
+              <Text style={{ color: '#CBD5E1', fontSize: 12 }}>
+                {apiSummary?.insuranceTpa || 'Medi Assist TPA • Toll-free 1800-425-9449'}
+              </Text>
+              <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 4 }}>
+                🏥 {apiSummary?.preferredHospital || 'Manipal Hospital, Old Airport Road, Bengaluru'}
+              </Text>
+            </View>
+
+            {/* Shareable No-Login ER Link */}
+            <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '800' }}>NO-LOGIN SHAREABLE ER LINK</Text>
+                <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700', marginTop: 2 }} numberOfLines={1}>
+                  {apiSummary?.erShareLink || `https://famly.app/er/${member.id}-live`}
+                </Text>
+              </View>
+              <Pressable
+                onPress={async () => {
+                  const link = apiSummary?.erShareLink || `https://famly.app/er/${member.id}-live`;
+                  await Clipboard.setStringAsync(link).catch(() => undefined);
+                  showToast('No-login ER link copied!', 'success');
+                }}
+                style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: '#334155' }}
+              >
+                <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>Copy</Text>
+              </Pressable>
+            </View>
+
+            {/* Notify Family on WhatsApp CTA */}
+            <Pressable
+              onPress={async () => {
+                const hospital = apiSummary?.preferredHospital || 'Manipal Hospital, Old Airport Road, Bengaluru';
+                const link = apiSummary?.erShareLink || `https://famly.app/er/${member.id}-live`;
+                const draft = `Taking ${member.callName} to ${hospital} — live ER card & insurance details here (via Famly): ${link}`;
+                await Clipboard.setStringAsync(draft).catch(() => undefined);
+                Linking.openURL(`https://wa.me/?text=${encodeURIComponent(draft)}`).catch(() => undefined);
+                showToast('ER alert copied & WhatsApp draft opened!', 'success');
+              }}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+                backgroundColor: '#16A34A',
+                borderRadius: 16,
+                paddingVertical: 15,
+                marginTop: 4,
+              }}
+            >
+              <Ionicons name="logo-whatsapp" size={18} color="#FFFFFF" />
+              <Text style={{ color: '#FFFFFF', fontSize: 15, fontWeight: '900' }}>
+                Notify Family on WhatsApp
+              </Text>
+            </Pressable>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
     </ScreenContainer>
   );
 };

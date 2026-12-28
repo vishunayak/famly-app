@@ -1,0 +1,23 @@
+{
+  "name": "catalog-search-service",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone, brand-agnostic catalog search microservice with isolated platform adapters, bulkhead timeouts, and per-adapter circuit breakers.",
+  "main": "dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "test:validate": "node dist/validate.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.13.0",
+    "tsx": "^4.19.3",
+    "typescript": "~5.8.0"
+  }
+}

@@ -13,9 +13,6 @@ import { Header } from '../../components/Header';
 import { Card } from '../../components/Card';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
 
-const HISTORICAL_OCT_SAVINGS = 820;
-const PRIOR_MONTHS_SAVINGS = 5910; // Pre-Oct baseline so Total Till Date > trailing 3 months
-
 export const HomeV1Screen: React.FC = () => {
   const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList>>();
   const { showToast } = useApp();
@@ -149,31 +146,36 @@ export const HomeV1Screen: React.FC = () => {
     [rules]
   );
 
-  // Single source of truth from real orderHistory
+  // 100% real savings computed strictly from persisted Firestore orders (zero hardcoded baselines!)
   const savingsMetrics = useMemo(() => {
-    const dec = orderHistory
-      .filter((o) => o.monthKey === 'Dec')
-      .reduce((sum, o) => sum + o.saved, 0);
-    const nov = orderHistory
-      .filter((o) => o.monthKey === 'Nov')
-      .reduce((sum, o) => sum + o.saved, 0);
-    const oct =
-      HISTORICAL_OCT_SAVINGS +
-      orderHistory.filter((o) => o.monthKey === 'Oct').reduce((sum, o) => sum + o.saved, 0);
-    const trailing3 = dec + nov + oct;
-    const tillDate = PRIOR_MONTHS_SAVINGS + trailing3;
-    const momPct = nov > 0 ? Math.round(((dec - nov) / nov) * 100) : 0;
-    const maxMonth = Math.max(dec, nov, oct, 1);
+    const now = new Date();
+    const months: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      months.push(d.toLocaleString('en-US', { month: 'short' }));
+    }
+    const totalsByMonth = months.map((m) =>
+      orderHistory.filter((o) => o.monthKey === m).reduce((sum, o) => sum + o.saved, 0)
+    );
+    const tillDate = orderHistory.reduce((sum, o) => sum + o.saved, 0);
+    const trailing3 = totalsByMonth.reduce((sum, v) => sum + v, 0);
+    const momPct =
+      totalsByMonth[1] > 0
+        ? Math.round(((totalsByMonth[0] - totalsByMonth[1]) / totalsByMonth[1]) * 100)
+        : 0;
+    const maxMonth = Math.max(...totalsByMonth, 1);
+    const shades = ['#0F766E', '#14B8A6', '#5EEAD4'];
 
     return {
       tillDate,
       trailing3,
       momPct,
-      rows: [
-        { label: 'Dec', value: dec, pct: Math.round((dec / maxMonth) * 100), color: '#0F766E' },
-        { label: 'Nov', value: nov, pct: Math.round((nov / maxMonth) * 100), color: '#14B8A6' },
-        { label: 'Oct', value: oct, pct: Math.round((oct / maxMonth) * 100), color: '#5EEAD4' },
-      ],
+      rows: months.map((label, idx) => ({
+        label,
+        value: totalsByMonth[idx],
+        pct: totalsByMonth[idx] > 0 ? Math.max(8, Math.round((totalsByMonth[idx] / maxMonth) * 100)) : 0,
+        color: shades[idx],
+      })),
     };
   }, [orderHistory]);
 
@@ -313,16 +315,18 @@ export const HomeV1Screen: React.FC = () => {
             </View>
             <Pressable
               onPress={() => {
-                parseVoiceNoteToCart(activeVoiceNote.id);
-                showToast(
-                  `Added ${activeVoiceNote.items.length} items from ${activeVoiceNote.sender} to Active Cart`,
-                  'success'
-                );
-                navigation.navigate('CartTab', { initialTab: 'active' });
+                // Route straight into real catalog search + Famly Live Agent (zero fake prices!)
+                navigation.navigate('CartTab', {
+                  initialTab: 'active',
+                  pendingTranscript: activeVoiceNote.transcript,
+                  pendingNoteId: activeVoiceNote.id,
+                  targetMember: activeVoiceNote.sender,
+                  autoOpenCreateCart: true,
+                });
               }}
               style={styles.ctaBtn}
             >
-              <Text style={styles.ctaBtnText}>Create Smart Cart →</Text>
+              <Text style={styles.ctaBtnText}>Build Smart List →</Text>
             </Pressable>
           </Card>
         ) : (
@@ -360,7 +364,9 @@ export const HomeV1Screen: React.FC = () => {
             </View>
             <View style={styles.trendBadge}>
               <Text style={styles.trendBadgeText}>
-                {savingsMetrics.momPct >= 0 ? '↑' : '↓'} {Math.abs(savingsMetrics.momPct)}% MoM
+                {orderHistory.length === 0
+                  ? 'No orders yet'
+                  : `${savingsMetrics.momPct >= 0 ? '↑' : '↓'} ${Math.abs(savingsMetrics.momPct)}% MoM`}
               </Text>
             </View>
           </View>

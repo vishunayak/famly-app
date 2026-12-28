@@ -21,6 +21,7 @@ services:
       - RECOMMENDATION_SERVICE_URL=http://recommendation-service:8086
       - COMPARISON_SERVICE_URL=http://comparison-service:8087
       - NOTIFICATION_SERVICE_URL=http://notification-service:8088
+      - CATALOG_SEARCH_SERVICE_URL=http://catalog-search-service:8092
     depends_on:
       - family-service
       - medical-service
@@ -30,6 +31,7 @@ services:
       - recommendation-service
       - comparison-service
       - notification-service
+      - catalog-search-service
 
   family-service:
     build:
@@ -41,38 +43,6 @@ services:
       - PORT=8081
       - DATA_MODE=memory
       - AUTH_MODE=dev
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-
-  recommendation-service:
-    build:
-      context: ..
-      dockerfile: services/recommendation-service/Dockerfile
-    ports:
-      - "8086:8086"
-    environment:
-      - PORT=8086
-      - AUTH_MODE=dev
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-
-  comparison-service:
-    build:
-      context: ..
-      dockerfile: services/comparison-service/Dockerfile
-    ports:
-      - "8087:8087"
-    environment:
-      - PORT=8087
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-
-  notification-service:
-    build:
-      context: ..
-      dockerfile: services/notification-service/Dockerfile
-    ports:
-      - "8088:8088"
-    environment:
-      - PORT=8088
-      - ENABLE_SEED_DATA=${ENABLE_SEED_DATA:-true}
       - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
 
   medical-service:
@@ -87,38 +57,6 @@ services:
       - AUTH_MODE=dev
       - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
 
-  recommendation-service:
-    build:
-      context: ..
-      dockerfile: services/recommendation-service/Dockerfile
-    ports:
-      - "8086:8086"
-    environment:
-      - PORT=8086
-      - AUTH_MODE=dev
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-
-  comparison-service:
-    build:
-      context: ..
-      dockerfile: services/comparison-service/Dockerfile
-    ports:
-      - "8087:8087"
-    environment:
-      - PORT=8087
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-
-  notification-service:
-    build:
-      context: ..
-      dockerfile: services/notification-service/Dockerfile
-    ports:
-      - "8088:8088"
-    environment:
-      - PORT=8088
-      - ENABLE_SEED_DATA=${ENABLE_SEED_DATA:-true}
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-
   ai-cart-service:
     build:
       context: ..
@@ -130,39 +68,6 @@ services:
       - DATA_MODE=memory
       - AUTH_MODE=dev
       - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-
-  recommendation-service:
-    build:
-      context: ..
-      dockerfile: services/recommendation-service/Dockerfile
-    ports:
-      - "8086:8086"
-    environment:
-      - PORT=8086
-      - AUTH_MODE=dev
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-
-  comparison-service:
-    build:
-      context: ..
-      dockerfile: services/comparison-service/Dockerfile
-    ports:
-      - "8087:8087"
-    environment:
-      - PORT=8087
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-
-  notification-service:
-    build:
-      context: ..
-      dockerfile: services/notification-service/Dockerfile
-    ports:
-      - "8088:8088"
-    environment:
-      - PORT=8088
-      - ENABLE_SEED_DATA=${ENABLE_SEED_DATA:-true}
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-      - WHATSAPP_VERIFY_TOKEN=${WHATSAPP_VERIFY_TOKEN:-famly-dev-verify}
 
   catalog-service:
     build:
@@ -219,3 +124,15 @@ services:
       - PORT=8088
       - ENABLE_SEED_DATA=${ENABLE_SEED_DATA:-true}
       - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - WHATSAPP_VERIFY_TOKEN=${WHATSAPP_VERIFY_TOKEN:-famly-dev-verify}
+
+  catalog-search-service:
+    build:
+      context: ../services/catalog-search-service
+      dockerfile: Dockerfile
+    ports:
+      - "8092:8092"
+    environment:
+      - PORT=8092
+      - ADAPTER_MODE=${ADAPTER_MODE:-mock}
+      - SIMULATE_FAILURE=${SIMULATE_FAILURE:-}

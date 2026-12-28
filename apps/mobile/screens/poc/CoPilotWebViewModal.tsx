@@ -21,7 +21,11 @@ import type {
   ShouldStartLoadRequest,
 } from 'react-native-webview/lib/WebViewTypes';
 import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme/colors';
-import { buildAutoAddScript, buildOrderConfirmScript } from './autoAddScript';
+import {
+  buildAutoAddScript,
+  buildManualAddObserverScript,
+  buildOrderConfirmScript,
+} from './autoAddScript';
 import {
   AMAZON_PHARMACY_STOREFRONT_URL,
   CoPilotStatus,
@@ -156,10 +160,14 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
   const isActiveAdded = addedIds.includes(activeItem.id);
   const basketProgressPct =
     items.length > 0 ? Math.round((addedIds.length / items.length) * 100) : 0;
-  const [autoRunOnLoad, setAutoRunOnLoad] = useState(false);
+  const [autoRunOnLoad, setAutoRunOnLoad] = useState(true);
+  const autoAdvanceTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const autoTriggeredForUrlRef = useRef<string | null>(null);
   const autoAddedItemIdsRef = useRef<Set<string>>(new Set());
+  const isAutoAddingRef = useRef(false);
+  const unitsAddedByItemRef = useRef<Record<string, number>>({});
   const confirmCheckedForUrlRef = useRef<string | null>(null);
+  const [webViewNonce, setWebViewNonce] = useState(0);
 
   const clearRedirectTimer = () => {
     if (redirectTimerRef.current) {
@@ -240,6 +248,10 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
         clearTimeout(autoAddTimeoutRef.current);
         autoAddTimeoutRef.current = null;
       }
+      if (autoAdvanceTimeoutRef.current) {
+        clearTimeout(autoAdvanceTimeoutRef.current);
+        autoAdvanceTimeoutRef.current = null;
+      }
       clearRedirectTimer();
       awaitingUpiReturnRef.current = false;
       return;
@@ -255,6 +267,9 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
     setOrderConfirmedState(null);
     autoTriggeredForUrlRef.current = null;
     autoAddedItemIdsRef.current = new Set();
+    isAutoAddingRef.current = false;
+    unitsAddedByItemRef.current = {};
+    setWebViewNonce(0);
     confirmCheckedForUrlRef.current = null;
     awaitingUpiReturnRef.current = false;
     clearRedirectTimer();
@@ -370,19 +385,31 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
 
     setPriceMismatch(null);
     setGuardNotice(null);
+    isAutoAddingRef.current = true;
     setIsAutoAdding(true);
     autoAddStartedAtRef.current = Date.now();
+    const targetQty = Math.max(1, quantities[activeItem.id] || 1);
+    const alreadyUnits = unitsAddedByItemRef.current[activeItem.id] || 0;
+    const remainingQty = Math.max(1, targetQty - alreadyUnits);
     setStatus('Adding...');
-    setLastLog(`Checking price & adding ${activeItem.shortLabel} — please wait...`);
+    setLastLog(
+      remainingQty > 1
+        ? `Checking price & adding ${remainingQty}× ${activeItem.shortLabel} — please wait...`
+        : alreadyUnits > 0
+        ? `Adding unit ${alreadyUnits + 1} of ${targetQty} (${activeItem.shortLabel})…`
+        : `Checking price & adding ${activeItem.shortLabel} — please wait...`
+    );
     const script = buildAutoAddScript(
       platformConfig.key,
       activeItem.expectedPrice,
       activeItem.matchSpec,
-      bypassPriceGuard
+      bypassPriceGuard,
+      remainingQty
     );
     webViewRef.current.injectJavaScript(script);
 
     autoAddTimeoutRef.current = setTimeout(() => {
+      isAutoAddingRef.current = false;
       setIsAutoAdding(false);
       setStatus('Manual Tap Needed');
       setGuardNotice({
@@ -393,7 +420,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
       });
       setLastLog('No response from page script — tap Add manually or Mark Added.');
       onAutoAddAttempt(platformConfig.key, false, 'timeout_no_postmessage');
-    }, 4000);
+    }, 4500 + Math.max(0, remainingQty - 1) * 900);
   };
 
   const handleAdvanceToNextItem = () => {
@@ -414,6 +441,9 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
         expectedPrice?: number;
         pageTitle?: string;
         matchScore?: number;
+        appliedQty?: number;
+        requestedQty?: number;
+        qtyStrategy?: 'select' | 'stepper' | 'single';
         blockedKeywords?: string[];
         matchChecks?: Array<{ key: string; label: string; ok: boolean }>;
         confirmed?: boolean;
@@ -423,6 +453,37 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
         reason?: string;
         url?: string;
       };
+
+      if (payload.type === 'MANUAL_ADD_DETECTED') {
+        // Never race with active auto-add (e.g., while clicking '+' stepper for qty > 1!)
+        if (isAutoAddingRef.current || inCartView || autoAddedItemIdsRef.current.has(activeItem.id) || addedIds.includes(activeItem.id)) {
+          return;
+        }
+        if (autoAddTimeoutRef.current) {
+          clearTimeout(autoAddTimeoutRef.current);
+          autoAddTimeoutRef.current = null;
+        }
+        setIsAutoAdding(false);
+        setPriceMismatch(null);
+        setGuardNotice(null);
+        autoAddedItemIdsRef.current.add(activeItem.id);
+        setStatus('Added');
+        setAddedIds((prev) => (prev.includes(activeItem.id) ? prev : [...prev, activeItem.id]));
+        onManualMarkAdded(platformConfig.key, activeItem.shortLabel);
+        const isLastItem = itemIndex >= items.length - 1;
+        setLastLog(
+          `Detected "${activeItem.shortLabel}" in cart${isLastItem ? ' — opening cart…' : ` — moving to item ${itemIndex + 2}…`}`
+        );
+        if (autoAdvanceTimeoutRef.current) clearTimeout(autoAdvanceTimeoutRef.current);
+        autoAdvanceTimeoutRef.current = setTimeout(() => {
+          if (isLastItem) {
+            handleGoToCart();
+          } else {
+            navigateToItem(itemIndex + 1, Platform.OS === 'web');
+          }
+        }, 1200);
+        return;
+      }
 
       if (payload.type === 'ORDER_CONFIRM_RESULT') {
         const cleanId = payload.orderId ? String(payload.orderId).trim() : null;
@@ -436,6 +497,10 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
         clearTimeout(autoAddTimeoutRef.current);
         autoAddTimeoutRef.current = null;
       }
+      if (autoAdvanceTimeoutRef.current) {
+        clearTimeout(autoAdvanceTimeoutRef.current);
+        autoAdvanceTimeoutRef.current = null;
+      }
 
       // Ensure the calming Auto-Add loader/progress bar stays visible at least ~950ms
       // so the user always sees it working instead of a jarring instant flicker.
@@ -443,6 +508,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
       const waitMs = Math.max(0, 950 - elapsedSinceStart);
 
       const applyResult = () => {
+        isAutoAddingRef.current = false;
         setIsAutoAdding(false);
 
         if (payload.url) {
@@ -473,6 +539,37 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
         if (payload.matched) {
           setPriceMismatch(null);
           setGuardNotice(null);
+          const targetQty = Math.max(1, quantities[activeItem.id] || 1);
+          const appliedQty =
+            typeof payload.appliedQty === 'number' && payload.appliedQty > 0
+              ? payload.appliedQty
+              : 1;
+          const prevUnits = unitsAddedByItemRef.current[activeItem.id] || 0;
+          const nextUnits = Math.min(targetQty, prevUnits + appliedQty);
+          unitsAddedByItemRef.current[activeItem.id] = nextUnits;
+
+          // If store had NO qty dropdown/stepper (qtyStrategy === 'single') and we still need more units,
+          // safely reload this PDP once more so Amazon/store adds the remaining unit additively (capped at targetQty!).
+          const needsExtraPass =
+            autoRunOnLoad &&
+            !inCartView &&
+            nextUnits < targetQty &&
+            payload.qtyStrategy === 'single' &&
+            targetQty <= 5;
+
+          if (needsExtraPass) {
+            setStatus('Adding...');
+            setLastLog(
+              `Added ${nextUnits}/${targetQty}× "${activeItem.shortLabel}" — adding unit ${nextUnits + 1}…`
+            );
+            if (autoAdvanceTimeoutRef.current) clearTimeout(autoAdvanceTimeoutRef.current);
+            autoAdvanceTimeoutRef.current = setTimeout(() => {
+              autoTriggeredForUrlRef.current = null;
+              setWebViewNonce((n) => n + 1);
+            }, 1600);
+            return;
+          }
+
           autoAddedItemIdsRef.current.add(activeItem.id);
           setStatus('Added');
           setAddedIds((prev) =>
@@ -482,9 +579,28 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
             typeof payload.matchScore === 'number'
               ? ` • Match ${payload.matchScore}/100`
               : '';
-          const detail = `Verified & added "${payload.label || activeItem.shortLabel}"${scoreTag}`;
+          const qtyNote =
+            targetQty > 1 && nextUnits < targetQty
+              ? ` (added ${nextUnits} of ${targetQty} — adjust in cart)`
+              : '';
+          const qtyPrefix = nextUnits > 1 ? `${nextUnits}× ` : '';
+          const isLastItem = itemIndex >= items.length - 1;
+          const detail = `Added ${qtyPrefix}"${activeItem.shortLabel}"${qtyNote}${scoreTag}${
+            autoRunOnLoad ? (isLastItem ? ' — opening cart…' : ' — next item…') : ''
+          }`;
           setLastLog(detail);
           onAutoAddAttempt(platformConfig.key, true, detail);
+          if (autoRunOnLoad && !inCartView) {
+            if (autoAdvanceTimeoutRef.current) clearTimeout(autoAdvanceTimeoutRef.current);
+            // Wait ~1.8s so the store's real Add-to-Cart request finishes before navigating
+            autoAdvanceTimeoutRef.current = setTimeout(() => {
+              if (isLastItem) {
+                handleGoToCart();
+              } else {
+                navigateToItem(itemIndex + 1, Platform.OS === 'web');
+              }
+            }, 1800);
+          }
         } else {
           setStatus('Manual Tap Needed');
           const detail = payload.reason || 'Button not matched — tap manually.';
@@ -514,6 +630,10 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
       if (autoAddTimeoutRef.current) {
         clearTimeout(autoAddTimeoutRef.current);
         autoAddTimeoutRef.current = null;
+      }
+      if (autoAdvanceTimeoutRef.current) {
+        clearTimeout(autoAdvanceTimeoutRef.current);
+        autoAdvanceTimeoutRef.current = null;
       }
       setIsAutoAdding(false);
       setStatus('Manual Tap Needed');
@@ -846,6 +966,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
             </ScrollView>
           ) : (
             <PlatformWebView
+              key={`${platformConfig.key}-${activeItem.id}-${webViewNonce}`}
               ref={webViewRef as unknown as React.Ref<WebView>}
               source={{ uri: currentUrl }}
               javaScriptEnabled={true}
@@ -886,6 +1007,45 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
                   return;
                 }
 
+                const loadedLower = (loadedUrl || '').toLowerCase();
+                const isAddedInterstitial =
+                  loadedLower.includes('/huc/view') ||
+                  loadedLower.includes('/smart-wagon') ||
+                  loadedLower.includes('/handle-buy-box');
+                const pendingExtraAutoUnits =
+                  (unitsAddedByItemRef.current[activeItem.id] || 0) > 0 &&
+                  (unitsAddedByItemRef.current[activeItem.id] || 0) < Math.max(1, quantities[activeItem.id] || 1);
+                if (
+                  !inCartView &&
+                  isAddedInterstitial &&
+                  !isAutoAddingRef.current &&
+                  !pendingExtraAutoUnits &&
+                  !autoAddedItemIdsRef.current.has(activeItem.id) &&
+                  !addedIds.includes(activeItem.id)
+                ) {
+                  autoAddedItemIdsRef.current.add(activeItem.id);
+                  setStatus('Added');
+                  setIsAutoAdding(false);
+                  setPriceMismatch(null);
+                  setGuardNotice(null);
+                  setAddedIds((prev) =>
+                    prev.includes(activeItem.id) ? prev : [...prev, activeItem.id]
+                  );
+                  onManualMarkAdded(platformConfig.key, activeItem.shortLabel);
+                  const isLastItem = itemIndex >= items.length - 1;
+                  setLastLog(
+                    `Detected "${activeItem.shortLabel}" in cart${
+                      isLastItem ? ' — opening cart…' : ` — moving to item ${itemIndex + 2}…`
+                    }`
+                  );
+                  if (autoAdvanceTimeoutRef.current) clearTimeout(autoAdvanceTimeoutRef.current);
+                  autoAdvanceTimeoutRef.current = setTimeout(() => {
+                    if (isLastItem) handleGoToCart();
+                    else navigateToItem(itemIndex + 1, Platform.OS === 'web');
+                  }, 1300);
+                  return;
+                }
+
                 const alreadyAdded =
                   addedIds.includes(activeItem.id) ||
                   autoAddedItemIdsRef.current.has(activeItem.id);
@@ -893,6 +1053,10 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
                   platformConfig.key,
                   loadedUrl
                 );
+                if (!inCartView && !alreadyAdded) {
+                  // Always watch passively so a manual tap on the store's Add to Cart auto-advances!
+                  webViewRef.current?.injectJavaScript(buildManualAddObserverScript());
+                }
                 setStatus(alreadyAdded ? 'Added' : 'Ready to Add');
                 if (
                   !inCartView &&

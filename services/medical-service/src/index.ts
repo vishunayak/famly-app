@@ -4,7 +4,6 @@ import {
   createDatabaseAdapter,
   createServiceApp,
   generateId,
-  isSeedDataEnabled,
   listAuditEvents,
   okResponse,
   recordAuditEvent,
@@ -19,118 +18,24 @@ import type {
   RecordParseRequest,
   RecordParseResponse,
   SignedUploadResponse,
+  SymptomLogEntry,
 } from '@famly/shared';
 
 const SERVICE_NAME = 'famly-medical-service';
 const PORT = Number(process.env.PORT || 8082);
 const PROJECT_ID = process.env.GCP_PROJECT_ID || 'famly-app-2026';
 
-// Cloud-agnostic repository (set DB_PROVIDER=firestore for emulator or GCP Firestore)
 const db = createDatabaseAdapter<MedicalRecord>();
-const seededHouseholds = new Set<string>();
+const symptomDb = createDatabaseAdapter<SymptomLogEntry>();
+const emergencyDb = createDatabaseAdapter<EmergencySummary & { id: string }>();
 
-function collectionPath(householdId: string): string {
-  return `households/${householdId}/records`;
-}
-
-async function ensureSeeded(householdId: string): Promise<void> {
-  if (seededHouseholds.has(householdId)) return;
-  seededHouseholds.add(householdId);
-  if (!isSeedDataEnabled()) return;
-
-  const col = collectionPath(householdId);
-  const now = new Date().toISOString();
-
-  const seedRecords: MedicalRecord[] = [
-    {
-      id: 'rec_seed_cardio_v2',
-      householdId,
-      memberId: 'fam_papa',
-      category: 'Prescription',
-      title: 'BP & Cardiac Follow-up Rx',
-      doctor: 'Dr. S. Kulkarni',
-      specialty: 'Cardiology',
-      date: '2026-12-10',
-      version: 2,
-      status: 'active',
-      supersedesId: 'rec_seed_cardio_v1',
-      overrideNote: 'Follow-up visit: upgraded Telma 20 (evening) to Telma 40 (morning after breakfast) and continued Ecosprin 75.',
-      files: [{ id: 'f_c2', name: 'Kulkarni_Cardio_Dec.pdf', pages: 2, type: 'PDF' }],
-      extractedMeds: [
-        { name: 'Telma 40 Tablet', dosage: '40 mg • 1 tab', timing: 'Morning after breakfast', condition: 'BP / Hypertension', store: 'tata_1mg', change: 'updated', previousDosage: '20 mg • 1 tab (Evening)' },
-        { name: 'Ecosprin 75 Tablet', dosage: '75 mg • 1 tab', timing: 'Afternoon after lunch', condition: 'Cardiac care', store: 'tata_1mg', change: 'kept' },
-      ],
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'rec_seed_cardio_v1',
-      householdId,
-      memberId: 'fam_papa',
-      category: 'Prescription',
-      title: 'Initial BP Consultation Rx',
-      doctor: 'Dr. S. Kulkarni',
-      specialty: 'Cardiology',
-      date: '2026-08-14',
-      version: 1,
-      status: 'superseded',
-      supersededById: 'rec_seed_cardio_v2',
-      files: [{ id: 'f_c1', name: 'Kulkarni_Cardio_Aug.pdf', pages: 1, type: 'PDF' }],
-      extractedMeds: [
-        { name: 'Telma 20 Tablet', dosage: '20 mg • 1 tab', timing: 'Evening', condition: 'BP / Hypertension', store: 'tata_1mg', change: 'stopped' },
-        { name: 'Ecosprin 75 Tablet', dosage: '75 mg • 1 tab', timing: 'Afternoon after lunch', condition: 'Cardiac care', store: 'tata_1mg', change: 'kept' },
-      ],
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'rec_seed_diabetes',
-      householdId,
-      memberId: 'fam_papa',
-      category: 'Lab Report',
-      title: 'HbA1c & Fasting Glucose Panel',
-      doctor: 'Dr. Meera Joshi',
-      specialty: 'Diabetes',
-      date: '2026-11-28',
-      version: 1,
-      status: 'active',
-      overrideNote: 'HbA1c at 7.1% — continue weekly fasting checks.',
-      files: [{ id: 'f_d1', name: 'Lab_HbA1c_Nov.pdf', pages: 3, type: 'PDF' }],
-      extractedMeds: [
-        { name: 'Accu-Chek Active 50 Strips', dosage: '3x / week fasting', timing: 'Before breakfast', condition: 'Diabetes care', store: 'amazon_pharmacy', change: 'kept' },
-      ],
-      createdAt: now,
-      updatedAt: now,
-    },
-    {
-      id: 'rec_seed_ortho',
-      householdId,
-      memberId: 'fam_amma',
-      category: 'Prescription',
-      title: 'Bone Density & Vitamin D Review',
-      doctor: 'Dr. Meera Joshi',
-      specialty: 'Ortho & Bone',
-      date: '2026-11-12',
-      version: 1,
-      status: 'active',
-      files: [{ id: 'f_o1', name: 'Amma_Ortho_Nov.jpg', pages: 1, type: 'Photo' }],
-      extractedMeds: [
-        { name: 'Shelcal 500mg', dosage: '500 mg + Vit D3', timing: 'Night after dinner', condition: 'Bone & Vitamin D', store: 'amazon_pharmacy', change: 'kept' },
-      ],
-      createdAt: now,
-      updatedAt: now,
-    },
-  ];
-
-  for (const rec of seedRecords) {
-    await db.put(col, rec);
-  }
-}
+const collectionPath = (householdId: string) => `households/${householdId}/records`;
+const symptomsCol = (householdId: string) => `households/${householdId}/symptoms`;
+const emergencyCol = (householdId: string) => `households/${householdId}/emergency_profiles`;
 
 function extractMedsHeuristic(text: string): ExtractedMedicine[] {
   const lower = text.toLowerCase();
   const meds: ExtractedMedicine[] = [];
-
   if (lower.includes('telma') || lower.includes('telmisartan')) {
     meds.push({ name: 'Telma 40 Tablet', dosage: '40 mg • 1 tab', timing: 'Morning after breakfast', condition: 'BP / Hypertension', store: 'tata_1mg', change: 'kept' });
   }
@@ -143,7 +48,6 @@ function extractMedsHeuristic(text: string): ExtractedMedicine[] {
   if (lower.includes('dolo') || lower.includes('paracetamol')) {
     meds.push({ name: 'Paracetamol 650mg', dosage: '650 mg • 1 tab', timing: 'SOS for fever', condition: 'General / Viral', store: 'tata_1mg', change: 'new' });
   }
-
   return meds;
 }
 
@@ -151,7 +55,6 @@ const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId:
 
 app.get('/v1/records', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
-  await ensureSeeded(householdId);
   const memberId = typeof req.query.memberId === 'string' ? req.query.memberId : undefined;
   const records = await db.list(collectionPath(householdId), memberId ? { memberId } : undefined);
   okResponse(res, SERVICE_NAME, { householdId, records });
@@ -186,7 +89,6 @@ app.post('/v1/records/signed-upload', requireHouseholdAuth, (req: AuthedRequest,
 
 app.post('/v1/records/parse', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
-  await ensureSeeded(householdId);
   const col = collectionPath(householdId);
   const body = (req.body || {}) as Partial<RecordParseRequest>;
   const existing = await db.list(col);
@@ -250,24 +152,9 @@ app.post('/v1/records/parse', requireHouseholdAuth, async (req: AuthedRequest, r
     aiProvider: process.env.GEMINI_API_KEY ? 'gemini' : 'heuristic-fallback',
   };
 
-  recordAuditEvent({
-    householdId,
-    actorId: req.userId || householdId,
-    service: SERVICE_NAME,
-    action: 'record.parsed',
-    resourceType: 'medical_record',
-    resourceId: record.id,
-  });
-
+  recordAuditEvent({ householdId, actorId: req.userId || householdId, service: SERVICE_NAME, action: 'record.parsed', resourceType: 'medical_record', resourceId: record.id });
   if (conflicting) {
-    recordAuditEvent({
-      householdId,
-      actorId: req.userId || householdId,
-      service: SERVICE_NAME,
-      action: 'record.superseded',
-      resourceType: 'medical_record',
-      resourceId: conflicting.id,
-    });
+    recordAuditEvent({ householdId, actorId: req.userId || householdId, service: SERVICE_NAME, action: 'record.superseded', resourceType: 'medical_record', resourceId: conflicting.id });
   }
 
   okResponse(res, SERVICE_NAME, response, 201);
@@ -275,27 +162,19 @@ app.post('/v1/records/parse', requireHouseholdAuth, async (req: AuthedRequest, r
 
 app.patch('/v1/records/:recordId', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
-  await ensureSeeded(householdId);
   const col = collectionPath(householdId);
   const existing = await db.getById(col, String(req.params.recordId));
   if (!existing) {
     res.status(404).json({ ok: false, service: SERVICE_NAME, error: 'Record not found' });
     return;
   }
-  const updated: MedicalRecord = {
-    ...existing,
-    ...req.body,
-    id: existing.id,
-    householdId,
-    updatedAt: new Date().toISOString(),
-  };
+  const updated: MedicalRecord = { ...existing, ...req.body, id: existing.id, householdId, updatedAt: new Date().toISOString() };
   await db.put(col, updated);
   okResponse(res, SERVICE_NAME, updated);
 });
 
 app.delete('/v1/records/:recordId', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
-  await ensureSeeded(householdId);
   const deleted = await db.delete(collectionPath(householdId), String(req.params.recordId));
   if (!deleted) {
     res.status(404).json({ ok: false, service: SERVICE_NAME, error: 'Record not found' });
@@ -304,49 +183,76 @@ app.delete('/v1/records/:recordId', requireHouseholdAuth, async (req: AuthedRequ
   okResponse(res, SERVICE_NAME, { deleted: true, recordId: req.params.recordId });
 });
 
+app.get('/v1/records/symptoms', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const memberId = typeof req.query.memberId === 'string' && req.query.memberId !== 'all' ? req.query.memberId : undefined;
+  const entries = (await symptomDb.list(symptomsCol(householdId), memberId ? { memberId } : undefined)).sort((a, b) =>
+    b.loggedAt.localeCompare(a.loggedAt)
+  );
+  const dizzinessCount = entries.filter((e) => e.symptomTag.toLowerCase().includes('dizz')).length;
+  const summary =
+    dizzinessCount > 0
+      ? `${dizzinessCount} mention${dizzinessCount === 1 ? '' : 's'} of morning dizziness in the last 14 days`
+      : entries.length > 0
+      ? `${entries.length} symptom note${entries.length === 1 ? '' : 's'} logged from WhatsApp`
+      : 'No symptom complaints logged in the last 14 days';
+  okResponse(res, SERVICE_NAME, { householdId, summary, entries });
+});
+
+app.post('/v1/records/symptoms', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const entry: SymptomLogEntry = {
+    id: generateId('sym'),
+    householdId,
+    memberId: String(req.body?.memberId || 'fam_papa'),
+    memberCallName: String(req.body?.memberCallName || 'Papa'),
+    symptomTag: String(req.body?.symptomTag || 'Morning Dizziness'),
+    originalMessage: String(req.body?.originalMessage || ''),
+    source: req.body?.source === 'whatsapp_text' ? 'whatsapp_text' : 'whatsapp_voice',
+    severity: req.body?.severity || 'mild',
+    loggedAt: new Date().toISOString(),
+    displayTime: 'Just now',
+  };
+  await symptomDb.put(symptomsCol(householdId), entry);
+  okResponse(res, SERVICE_NAME, entry, 201);
+});
+
 app.get('/v1/records/emergency/:memberId', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
-  await ensureSeeded(householdId);
   const memberId = String(req.params.memberId);
-  const activeRecords = (await db.list(collectionPath(householdId), { memberId })).filter(
-    (r) => r.status === 'active'
-  );
+  const activeRecords = (await db.list(collectionPath(householdId), { memberId })).filter((r) => r.status === 'active');
+  const storedProfile = await emergencyDb.getById(emergencyCol(householdId), memberId);
+
+  if (!storedProfile) {
+    res.status(404).json({ ok: false, service: SERVICE_NAME, error: `Emergency profile not found for ${memberId}` });
+    return;
+  }
 
   const summary: EmergencySummary = {
     householdId,
     memberId,
-    memberName: String(req.query.name || 'Family Member'),
-    age: String(req.query.age || ''),
-    bloodGroup: String(req.query.bloodGroup || 'Unknown'),
-    allergies: String(req.query.allergies || 'None recorded'),
-    conditions: String(req.query.conditions || 'None recorded'),
+    memberName: storedProfile.memberName,
+    age: storedProfile.age,
+    bloodGroup: storedProfile.bloodGroup,
+    allergies: storedProfile.allergies,
+    conditions: storedProfile.conditions,
     activeMedications: activeRecords.flatMap((r) => r.extractedMeds),
-    recentVisits: activeRecords.slice(0, 5).map((r) => ({
-      title: r.title,
-      doctor: r.doctor,
-      specialty: r.specialty,
-      date: r.date,
-    })),
+    recentVisits: activeRecords.slice(0, 5).map((r) => ({ title: r.title, doctor: r.doctor, specialty: r.specialty, date: r.date })),
+    vitalsSnapshot30d: storedProfile.vitalsSnapshot30d,
+    insurancePolicy: storedProfile.insurancePolicy,
+    insuranceTpa: storedProfile.insuranceTpa,
+    preferredHospital: storedProfile.preferredHospital,
+    erShareLink: storedProfile.erShareLink,
+    emergencyContacts: storedProfile.emergencyContacts,
     generatedAt: new Date().toISOString(),
   };
 
-  recordAuditEvent({
-    householdId,
-    actorId: req.userId || householdId,
-    service: SERVICE_NAME,
-    action: 'emergency_summary.viewed',
-    resourceType: 'member',
-    resourceId: memberId,
-  });
-
+  recordAuditEvent({ householdId, actorId: req.userId || householdId, service: SERVICE_NAME, action: 'emergency_summary.viewed', resourceType: 'member', resourceId: memberId });
   okResponse(res, SERVICE_NAME, summary);
 });
 
 app.get('/v1/records/audit', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
-  okResponse(res, SERVICE_NAME, {
-    householdId: req.householdId,
-    events: listAuditEvents(req.householdId!),
-  });
+  okResponse(res, SERVICE_NAME, { householdId: req.householdId, events: listAuditEvents(req.householdId!) });
 });
 
 startService(app, { serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });

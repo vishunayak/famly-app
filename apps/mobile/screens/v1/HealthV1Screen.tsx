@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { MedicalRecord } from '@famly/shared';
+import type { MedicalRecord, SymptomLogEntry } from '@famly/shared';
 import { apiClient } from '../../services/apiClient';
 import {
   Modal,
@@ -178,6 +178,8 @@ export const HealthV1Screen: React.FC = () => {
   const [detailRx, setDetailRx] = useState<SavedPrescription | null>(null);
   const [apiRecords, setApiRecords] = useState<SavedPrescription[] | null>(null);
   const [apiLive, setApiLive] = useState(false);
+  const [symptomSummary, setSymptomSummary] = useState('3 mentions of morning dizziness in the last 14 days');
+  const [symptomEntries, setSymptomEntries] = useState<SymptomLogEntry[]>([]);
 
   const mapApiRecord = (r: MedicalRecord): SavedPrescription => ({
     id: r.id,
@@ -223,6 +225,61 @@ export const HealthV1Screen: React.FC = () => {
   useEffect(() => {
     refreshBackendRecords();
   }, []);
+
+  useEffect(() => {
+    let mounted = true;
+    apiClient
+      .listSymptoms(selectedMember)
+      .then((res) => {
+        if (!mounted) return;
+        setSymptomSummary(res.summary);
+        setSymptomEntries(res.entries || []);
+      })
+      .catch(() => {
+        if (!mounted) return;
+        setSymptomEntries([
+          {
+            id: 'sym_1',
+            householdId: 'demo-household',
+            memberId: 'fam_papa',
+            memberCallName: 'Papa',
+            symptomTag: 'Morning Dizziness',
+            originalMessage: 'Beta, subah se thoda chakkar aa raha hai',
+            source: 'whatsapp_voice',
+            severity: 'moderate',
+            loggedAt: '2026-12-26T08:15:00.000Z',
+            displayTime: 'Yesterday, 8:15 AM',
+          },
+          {
+            id: 'sym_2',
+            householdId: 'demo-household',
+            memberId: 'fam_papa',
+            memberCallName: 'Papa',
+            symptomTag: 'Morning Dizziness',
+            originalMessage: 'Aaj phir uthte waqt halka chakkar laga',
+            source: 'whatsapp_voice',
+            severity: 'mild',
+            loggedAt: '2026-12-21T07:50:00.000Z',
+            displayTime: '21 Dec, 7:50 AM',
+          },
+          {
+            id: 'sym_3',
+            householdId: 'demo-household',
+            memberId: 'fam_papa',
+            memberCallName: 'Papa',
+            symptomTag: 'Morning Dizziness',
+            originalMessage: 'Subah BP goli ke baad thoda halka chakkar tha',
+            source: 'whatsapp_text',
+            severity: 'mild',
+            loggedAt: '2026-12-15T09:10:00.000Z',
+            displayTime: '15 Dec, 9:10 AM',
+          },
+        ]);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [selectedMember]);
 
   const effectiveRecords = apiLive && apiRecords !== null ? apiRecords : prescriptions;
 
@@ -545,6 +602,55 @@ export const HealthV1Screen: React.FC = () => {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
+        {/* Feature 3: Compact Voice-Note Symptom Timeline (ready for doctor visits) */}
+        <Card style={{ marginTop: 10, marginBottom: 12, padding: 14, gap: 8, backgroundColor: '#FFF7ED', borderColor: '#FED7AA', borderWidth: 1 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+              <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: '#EA580C', alignItems: 'center', justifyContent: 'center' }}>
+                <Ionicons name="pulse" size={14} color="#FFFFFF" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#9A3412', letterSpacing: 0.4 }}>
+                  SYMPTOM TIMELINE • WHATSAPP LOG
+                </Text>
+                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#7C2D12', marginTop: 1 }}>
+                  {symptomSummary}
+                </Text>
+              </View>
+            </View>
+          </View>
+          {symptomEntries.slice(0, 3).map((entry) => (
+            <View
+              key={entry.id}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 8,
+                paddingTop: 7,
+                borderTopWidth: 1,
+                borderTopColor: '#FFEDD5',
+              }}
+            >
+              <Ionicons
+                name={entry.source === 'whatsapp_text' ? 'chatbubble-ellipses' : 'mic'}
+                size={13}
+                color="#C2410C"
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#431407' }}>
+                  {entry.memberCallName} · {entry.symptomTag}
+                </Text>
+                <Text style={{ fontSize: 11.5, color: '#7C2D12' }} numberOfLines={1}>
+                  “{entry.originalMessage}”
+                </Text>
+              </View>
+              <Text style={{ fontSize: 10.5, fontWeight: '600', color: '#9A3412' }}>
+                {entry.displayTime}
+              </Text>
+            </View>
+          ))}
+        </Card>
+
         {/* Backend Source Indicator */}
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
           <Text style={{ fontSize: 11.5, color: '#64748B', fontWeight: '600' }}>

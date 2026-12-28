@@ -17,7 +17,8 @@ import { ProfileSheetModal } from '../components/ProfileSheetModal';
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 export const AppNavigator: React.FC = () => {
-  const { onboardingCompleted } = useFamlyV1();
+  const { onboardingCompleted, cartBasket } = useFamlyV1();
+  const cartCount = cartBasket.filter((i) => i.status !== 'skipped').length;
   if (!onboardingCompleted) {
     return <OnboardingV1Screen />;
   }
@@ -77,7 +78,16 @@ export const AppNavigator: React.FC = () => {
     <Tab.Screen
       name="CartTab"
       component={CartV1Screen}
-      options={{ title: 'Cart' }}
+      options={{
+        title: 'Cart',
+        tabBarBadge: cartCount > 0 ? (cartCount > 99 ? '99+' : cartCount) : undefined,
+        tabBarBadgeStyle: {
+          backgroundColor: '#10B981',
+          color: '#FFFFFF',
+          fontSize: 10,
+          fontWeight: '800',
+        },
+      }}
     />
     <Tab.Screen
       name="HealthTab"

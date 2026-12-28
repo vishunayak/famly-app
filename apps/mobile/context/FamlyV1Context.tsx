@@ -1,7 +1,8 @@
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { PoCPlatformKey, PoCMatchSpec } from '../screens/poc/types';
+import { catalogApi, type PersistedCartItemPayload } from '../services/catalogApi';
 
 export type RuleKey =
   | 'bp_low_sodium'
@@ -131,7 +132,7 @@ export interface VoiceNoteItemSpec {
   linkedHealthMedId?: string;
   baseName: string;
   packLabel: string;
-  defaultStore: 'tata_1mg' | 'amazon_pharmacy' | 'firstclub';
+  defaultStore: 'tata_1mg' | 'amazon_pharmacy' | 'amazon_now' | 'firstclub';
   basePrice: number;
   baseMrp: number;
   conflictRule?: RuleKey;
@@ -158,15 +159,19 @@ export interface VoiceNote {
 
 export interface CartBasketItem {
   id: string;
+  canonicalId?: string;
   sourceNoteId?: string;
   category: 'Medicine' | 'Grocery';
   name: string;
   shortLabel: string;
   originalSpoken?: string;
   packLabel: string;
-  store: 'tata_1mg' | 'amazon_pharmacy' | 'firstclub';
+  store: 'tata_1mg' | 'amazon_pharmacy' | 'amazon_now' | 'firstclub';
+  subStoreLabel?: string | null;
+  confirmedPin?: string | null;
   price: number;
   mrp: number;
+  priceVerified?: boolean;
   qty: number;
   whySuggested: string;
   routingBadge?: string;
@@ -178,6 +183,7 @@ export interface CartBasketItem {
   swapOptionPrice?: number;
   linkedHealthMedId?: string;
   url: string;
+  verifiedAt?: string | null;
   matchSpec?: PoCMatchSpec;
 }
 
@@ -254,7 +260,7 @@ const INITIAL_FAMILY: FamilyMember[] = [
     phone: '+91 98201 44121',
     age: '68 yrs',
     bloodGroup: '',
-    pinCode: '560001',
+    pinCode: '576107',
     conditions: 'Hypertension (BP), Mild Diabetes (HbA1c 7.1%)',
     allergies: 'Penicillin, Avoid NSAIDs',
     whatsappLinked: true,
@@ -267,7 +273,7 @@ const INITIAL_FAMILY: FamilyMember[] = [
     phone: '+91 98201 44120',
     age: '64 yrs',
     bloodGroup: 'O+',
-    pinCode: '560001',
+    pinCode: '576107',
     conditions: 'Mild Osteopenia, Vitamin D deficiency',
     allergies: 'None known',
     whatsappLinked: true,
@@ -285,10 +291,10 @@ const INITIAL_MEDS: HealthMedicine[] = [
     condition: 'BP / Hypertension',
     store: 'tata_1mg',
     defaultUrl: HARDCODED_LIVE_URLS.med_telma40,
-    price: 238,
-    mrp: 265,
+    price: 476,
+    mrp: 530,
     refillInDays: 4,
-    packLabel: 'Strip of 15',
+    packLabel: 'Strip of 30',
     sourceRxId: 'rx-1',
     sourceDoctor: 'Dr. S. Kulkarni',
     matchSpec: {
@@ -515,10 +521,10 @@ const VOICE_NOTE_POOL: VoiceNote[] = [
         category: 'Medicine',
         linkedHealthMedId: 'med_telma40',
         baseName: 'Telma 40 Tablet',
-        packLabel: 'Strip of 15',
+        packLabel: 'Strip of 30',
         defaultStore: 'tata_1mg',
-        basePrice: 238,
-        baseMrp: 265,
+        basePrice: 476,
+        baseMrp: 530,
         whySuggested: "Matched Papa's active BP med in Health (Telma 40)",
       },
       {
@@ -679,9 +685,36 @@ export interface OrderRecord {
   total: number;
   saved: number;
   itemCount: number;
+  externalOrderId?: string | null;
+  confirmedVia?: string | null;
+  pincode?: string | null;
   date: string;
-  monthKey: 'Oct' | 'Nov' | 'Dec';
+  monthKey: 'Oct' | 'Nov' | 'Dec' | string;
   items: CartBasketItem[];
+}
+
+function normalizeCartKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\b(tablets?|tabs?|capsules?|caps?|strips?|pack|fresh|bunch|of|\d+\s*(?:g|kg|ml|l|tabs?|strips?))\b/g, ' ')
+    .replace(/\bpalak\b/g, 'spinach')
+    .replace(/\balsi\b/g, 'flaxseeds')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function isSameCartItem(
+  existing: { name: string; category: 'Medicine' | 'Grocery'; linkedHealthMedId?: string },
+  incoming: { name: string; category: 'Medicine' | 'Grocery'; linkedHealthMedId?: string }
+): boolean {
+  if (incoming.linkedHealthMedId && existing.linkedHealthMedId === incoming.linkedHealthMedId) {
+    return true;
+  }
+  if (existing.category !== incoming.category) return false;
+  const a = normalizeCartKey(existing.name);
+  const b = normalizeCartKey(incoming.name);
+  return Boolean(a && b && a === b);
 }
 
 const INITIAL_CART_BASKET: CartBasketItem[] = [
@@ -692,10 +725,10 @@ const INITIAL_CART_BASKET: CartBasketItem[] = [
     name: 'Telma 40 Tablet',
     shortLabel: 'Telma 40 Tablet',
     originalSpoken: 'BP wali goli',
-    packLabel: 'Strip of 15',
+    packLabel: 'Strip of 30',
     store: 'tata_1mg',
-    price: 238,
-    mrp: 265,
+    price: 476,
+    mrp: 530,
     qty: 1,
     whySuggested: "Matched Papa's active BP Rx (refill due in 4 days)",
     status: 'active',
@@ -856,13 +889,42 @@ interface FamlyV1ContextValue {
   voiceNotes: VoiceNote[];
   simulateIncomingVoiceNote: () => VoiceNote;
   parseVoiceNoteToCart: (noteId: string) => void;
+  markVoiceNoteParsed: (noteId: string) => void;
   cartBasket: CartBasketItem[];
   orderHistory: OrderRecord[];
-  completeStoreOrder: (store: 'tata_1mg' | 'amazon_pharmacy' | 'firstclub') => OrderRecord | null;
+  completeStoreOrder: (
+    store: 'tata_1mg' | 'amazon_pharmacy' | 'amazon_now' | 'firstclub',
+    meta?: { externalOrderId?: string | null; confirmedVia?: string | null; pincode?: string | null }
+  ) => OrderRecord | null;
   reorderPastOrder: (orderId: string) => number;
   addCustomRequestToCart: (forWhom: string, text: string) => number;
+  addResolvedCartItem: (item: {
+    canonicalId?: string;
+    sourceNoteId?: string;
+    category: 'Medicine' | 'Grocery';
+    name: string;
+    packLabel: string;
+    store: 'tata_1mg' | 'amazon_pharmacy' | 'amazon_now' | 'firstclub';
+    subStoreLabel?: string | null;
+    confirmedPin?: string | null;
+    price: number;
+    mrp: number;
+    priceVerified?: boolean;
+    qty?: number;
+    replaceQty?: boolean;
+    url: string;
+    whySuggested: string;
+    originalSpoken?: string;
+    verifiedAt?: string | null;
+  }) => void;
   rebuildBaseCart: () => number;
   toggleBasketSwap: (itemId: string) => void;
+  applyCareSwapToCartItem: (
+    itemId: string,
+    newName: string,
+    searchQuery: string,
+    reason: string
+  ) => void;
   restoreSkippedItem: (itemId: string) => void;
   updateBasketQty: (itemId: string, delta: number) => void;
   removeBasketItem: (itemId: string) => void;
@@ -890,7 +952,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
   const [childName, setChildName] = useState('');
   const [childPhone, setChildPhone] = useState('');
   const [parentPhone, setParentPhone] = useState('');
-  const [parentPinCode, setParentPinCode] = useState('');
+  const [parentPinCode, setParentPinCode] = useState('560066');
   const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>(INITIAL_FAMILY);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const openProfileSheet = useCallback(() => setProfileSheetOpen(true), []);
@@ -913,8 +975,93 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     { ...VOICE_NOTE_POOL[2], receivedAt: 'Yesterday', parsed: true },
   ]);
   const [nextPoolIdx, setNextPoolIdx] = useState(0);
-  const [cartBasket, setCartBasket] = useState<CartBasketItem[]>(INITIAL_CART_BASKET);
-  const [orderHistory, setOrderHistory] = useState<OrderRecord[]>(INITIAL_ORDERS);
+  // Zero mock carts or fake historical orders — hydrate strictly from Firestore!
+  const [cartBasket, setCartBasket] = useState<CartBasketItem[]>([]);
+  const [orderHistory, setOrderHistory] = useState<OrderRecord[]>([]);
+  const cartHydratedRef = useRef(false);
+
+  useEffect(() => {
+    let active = true;
+    catalogApi.getCart().then((items) => {
+      if (!active) return;
+      if (items) {
+        setCartBasket(
+          items.map((it) => ({
+            ...it,
+            store: (it.store === 'amazon_now' || it.store === 'amazon_pharmacy' || it.store === 'tata_1mg' || it.store === 'firstclub'
+              ? it.store
+              : 'firstclub') as CartBasketItem['store'],
+            conflictRule: it.conflictRule as RuleKey | undefined,
+          }))
+        );
+      }
+      cartHydratedRef.current = true;
+    });
+    catalogApi.listOrders().then((orders) => {
+      if (!active || !orders) return;
+      setOrderHistory(
+        orders.map((o) => ({
+          id: o.id,
+          title: o.title,
+          stores: o.stores,
+          total: o.total,
+          saved: o.saved,
+          itemCount: o.item_count,
+          externalOrderId: o.external_order_id ?? null,
+          confirmedVia: o.confirmed_via ?? null,
+          pincode: o.pincode ?? null,
+          date: o.date,
+          monthKey: o.month_key || 'Dec',
+          items: (o.items || []).map((it) => ({
+            ...it,
+            store: (it.store === 'amazon_now' || it.store === 'amazon_pharmacy' || it.store === 'tata_1mg' || it.store === 'firstclub'
+              ? it.store
+              : 'firstclub') as CartBasketItem['store'],
+            conflictRule: it.conflictRule as RuleKey | undefined,
+          })),
+        }))
+      );
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!cartHydratedRef.current) return;
+    const timer = setTimeout(() => {
+      const payload: PersistedCartItemPayload[] = cartBasket.map((b) => ({
+        id: b.id,
+        canonicalId: b.canonicalId,
+        sourceNoteId: b.sourceNoteId,
+        category: b.category,
+        name: b.name,
+        shortLabel: b.shortLabel,
+        originalSpoken: b.originalSpoken,
+        packLabel: b.packLabel,
+        store: b.store,
+        subStoreLabel: b.subStoreLabel ?? null,
+        confirmedPin: b.confirmedPin ?? null,
+        price: b.price,
+        mrp: b.mrp,
+        priceVerified: Boolean(b.priceVerified),
+        qty: b.qty,
+        whySuggested: b.whySuggested,
+        routingBadge: b.routingBadge,
+        status: b.status,
+        conflictRule: b.conflictRule,
+        conflictMessage: b.conflictMessage,
+        swapApplied: b.swapApplied,
+        swapOptionName: b.swapOptionName,
+        swapOptionPrice: b.swapOptionPrice,
+        linkedHealthMedId: b.linkedHealthMedId,
+        url: b.url,
+        verifiedAt: b.verifiedAt ?? null,
+      }));
+      void catalogApi.saveCart(payload);
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [cartBasket]);
   const [liveUrls, setLiveUrls] = useState<Record<string, string>>({
     ...HARDCODED_LIVE_URLS,
   });
@@ -1319,11 +1466,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         const toPrepend: CartBasketItem[] = [];
 
         for (const incoming of newItems) {
-          const existingIdx = next.findIndex(
-            (e) =>
-              (incoming.linkedHealthMedId && e.linkedHealthMedId === incoming.linkedHealthMedId) ||
-              e.name.trim().toLowerCase() === incoming.name.trim().toLowerCase()
-          );
+          const existingIdx = next.findIndex((e) => e.status !== 'skipped' && isSameCartItem(e, incoming));
           if (existingIdx >= 0) {
             next[existingIdx] = {
               ...next[existingIdx],
@@ -1366,6 +1509,39 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     );
   }, []);
 
+  const applyCareSwapToCartItem = useCallback(
+    (itemId: string, newName: string, searchQuery: string, reason: string) => {
+      const q = encodeURIComponent(searchQuery || newName);
+      setCartBasket((prev) =>
+        prev.map((item) => {
+          if (item.id !== itemId) return item;
+          const nextUrl =
+            item.store === 'amazon_now'
+              ? `https://www.amazon.in/s?k=${q}&i=nowstore`
+              : item.store === 'tata_1mg'
+              ? `https://www.1mg.com/search/all?name=${q}`
+              : `https://www.amazon.in/s?k=${q}`;
+          return {
+            ...item,
+            canonicalId: undefined,
+            name: newName,
+            shortLabel: newName,
+            price: 0,
+            mrp: 0,
+            priceVerified: false,
+            swapOptionName: undefined,
+            swapOptionPrice: undefined,
+            swapApplied: false,
+            status: 'active',
+            url: nextUrl,
+            whySuggested: reason,
+          };
+        })
+      );
+    },
+    []
+  );
+
   const restoreSkippedItem = useCallback((itemId: string) => {
     setCartBasket((prev) =>
       prev.map((item) =>
@@ -1388,20 +1564,36 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     setCartBasket((prev) => prev.filter((item) => item.id !== itemId));
   }, []);
 
+  const markVoiceNoteParsed = useCallback((noteId: string) => {
+    setVoiceNotes((prev) => prev.map((n) => (n.id === noteId ? { ...n, parsed: true } : n)));
+  }, []);
+
   const completeStoreOrder = useCallback(
-    (store: 'tata_1mg' | 'amazon_pharmacy' | 'firstclub'): OrderRecord | null => {
+    (
+      store: 'tata_1mg' | 'amazon_pharmacy' | 'amazon_now' | 'firstclub',
+      meta?: { externalOrderId?: string | null; confirmedVia?: string | null; pincode?: string | null }
+    ): OrderRecord | null => {
       const storeItems = cartBasket.filter((i) => i.store === store && i.status !== 'skipped');
       if (storeItems.length === 0) return null;
       const storeLabel =
-        store === 'tata_1mg' ? 'Tata 1mg' : store === 'amazon_pharmacy' ? 'Amazon Pharmacy' : 'FirstClub';
-      const total = storeItems.reduce((sum, i) => {
+        store === 'tata_1mg'
+          ? 'Tata 1mg'
+          : store === 'amazon_pharmacy'
+          ? 'Amazon Pharmacy'
+          : store === 'amazon_now'
+          ? 'Amazon Now'
+          : 'FirstClub';
+      const verifiedItems = storeItems.filter((i) => i.priceVerified !== false && i.price > 0);
+      const total = verifiedItems.reduce((sum, i) => {
         const unit = i.swapApplied && i.swapOptionPrice ? i.swapOptionPrice : i.price;
         return sum + unit * i.qty;
       }, 0);
-      const saved = storeItems.reduce((sum, i) => {
+      const saved = verifiedItems.reduce((sum, i) => {
         const unit = i.swapApplied && i.swapOptionPrice ? i.swapOptionPrice : i.price;
         return sum + Math.max(0, i.mrp - unit) * i.qty;
       }, 0);
+      const now = new Date();
+      const monthKey = now.toLocaleString('en-US', { month: 'short' });
       const created: OrderRecord = {
         id: `ord-${Date.now()}`,
         title: `${storeLabel} Order (${storeItems.length} item${storeItems.length === 1 ? '' : 's'})`,
@@ -1409,13 +1601,52 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         total,
         saved,
         itemCount: storeItems.reduce((sum, i) => sum + i.qty, 0),
-        date: 'Today',
-        monthKey: 'Dec',
+        externalOrderId: meta?.externalOrderId ?? null,
+        confirmedVia: meta?.confirmedVia ?? 'webview_confirm',
+        pincode: meta?.pincode ?? null,
+        date: now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
+        monthKey,
         items: storeItems,
       };
       setOrderHistory((prev) => [created, ...prev]);
       setCartBasket((prev) => prev.filter((i) => !(i.store === store && i.status !== 'skipped')));
-      logApproval('Order Placed', `${storeLabel} • ₹${total} (Saved ₹${saved})`, 'emerald');
+      void catalogApi.createOrder({
+        id: created.id,
+        title: created.title,
+        store_key: store,
+        stores: created.stores,
+        total: created.total,
+        saved: created.saved,
+        item_count: created.itemCount,
+        external_order_id: created.externalOrderId,
+        confirmed_via: created.confirmedVia,
+        pincode: created.pincode,
+        date: created.date,
+        month_key: created.monthKey,
+        items: storeItems.map((b) => ({
+          id: b.id,
+          canonicalId: b.canonicalId,
+          sourceNoteId: b.sourceNoteId,
+          category: b.category,
+          name: b.name,
+          shortLabel: b.shortLabel,
+          originalSpoken: b.originalSpoken,
+          packLabel: b.packLabel,
+          store: b.store,
+          subStoreLabel: b.subStoreLabel ?? null,
+          confirmedPin: b.confirmedPin ?? null,
+          price: b.price,
+          mrp: b.mrp,
+          priceVerified: Boolean(b.priceVerified),
+          qty: b.qty,
+          whySuggested: b.whySuggested,
+          status: b.status,
+          url: b.url,
+          verifiedAt: b.verifiedAt ?? null,
+        })),
+        created_at: now.toISOString(),
+      });
+      logApproval('Order Placed', `${storeLabel} • ₹${total}${saved > 0 ? ` (Saved ₹${saved})` : ''}`, 'emerald');
       return created;
     },
     [cartBasket, logApproval]
@@ -1459,10 +1690,10 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
             name: med?.name || 'Telma 40 Tablet',
             shortLabel: med?.shortLabel || 'Telma 40',
             originalSpoken: tok,
-            packLabel: med?.packLabel || 'Strip of 15',
+            packLabel: med?.packLabel || 'Strip of 30',
             store: 'tata_1mg',
-            price: med?.price ?? 238,
-            mrp: med?.mrp ?? 265,
+            price: med?.price ?? 476,
+            mrp: med?.mrp ?? 530,
             qty: 1,
             whySuggested: `For ${forWhom} · Matched active BP prescription`,
             status: 'active',
@@ -1574,7 +1805,22 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         };
       });
 
-      setCartBasket((prev) => [...built, ...prev]);
+      setCartBasket((prev) => {
+        const next = prev.map((item) => ({ ...item }));
+        const toPrepend: CartBasketItem[] = [];
+        for (const incoming of built) {
+          const existingIdx = next.findIndex((e) => e.status !== 'skipped' && isSameCartItem(e, incoming));
+          if (existingIdx >= 0) {
+            next[existingIdx] = {
+              ...next[existingIdx],
+              qty: next[existingIdx].qty + incoming.qty,
+            };
+          } else {
+            toPrepend.push(incoming);
+          }
+        }
+        return [...toPrepend, ...next];
+      });
       setVoiceNotes((prev) => [
         {
           id: noteId,
@@ -1603,6 +1849,87 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     [rules, medicines, logApproval]
   );
 
+  const addResolvedCartItem = useCallback(
+    (input: {
+      canonicalId?: string;
+      sourceNoteId?: string;
+      category: 'Medicine' | 'Grocery';
+      name: string;
+      packLabel: string;
+      store: 'tata_1mg' | 'amazon_pharmacy' | 'amazon_now' | 'firstclub';
+      subStoreLabel?: string | null;
+      confirmedPin?: string | null;
+      price: number;
+      mrp: number;
+      priceVerified?: boolean;
+      qty?: number;
+      replaceQty?: boolean;
+      url: string;
+      whySuggested: string;
+      originalSpoken?: string;
+      verifiedAt?: string | null;
+    }) => {
+      const addQty = Math.max(1, input.qty ?? 1);
+      const id = `srch-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const isVerified = input.priceVerified ?? input.price > 0;
+      setCartBasket((prev) => {
+        const existing = prev.find(
+          (b) =>
+            b.status !== 'skipped' &&
+            isSameCartItem(b, {
+              name: input.name,
+              category: input.category,
+            })
+        );
+        if (existing) {
+          return prev.map((b) =>
+            b.id === existing.id
+              ? {
+                  ...b,
+                  canonicalId: input.canonicalId || b.canonicalId,
+                  sourceNoteId: input.sourceNoteId || b.sourceNoteId,
+                  store: input.store,
+                  subStoreLabel: input.subStoreLabel ?? b.subStoreLabel ?? null,
+                  confirmedPin: input.confirmedPin ?? b.confirmedPin ?? null,
+                  packLabel: input.packLabel || b.packLabel,
+                  url: input.url || b.url,
+                  qty: input.replaceQty ? addQty : b.qty + addQty,
+                  price: isVerified && input.price > 0 ? input.price : b.price,
+                  mrp: isVerified && input.mrp > 0 ? Math.max(input.price, input.mrp) : b.mrp,
+                  priceVerified: isVerified || Boolean(b.priceVerified),
+                  verifiedAt: input.verifiedAt ?? (isVerified ? new Date().toISOString() : b.verifiedAt ?? null),
+                  whySuggested: input.whySuggested || b.whySuggested,
+                }
+              : b
+          );
+        }
+        const next: CartBasketItem = {
+          id,
+          canonicalId: input.canonicalId,
+          sourceNoteId: input.sourceNoteId,
+          category: input.category,
+          name: input.name,
+          shortLabel: input.name.length > 26 ? `${input.name.slice(0, 24)}…` : input.name,
+          originalSpoken: input.originalSpoken || input.name,
+          packLabel: input.packLabel || '1 unit',
+          store: input.store,
+          subStoreLabel: input.subStoreLabel ?? null,
+          confirmedPin: input.confirmedPin ?? null,
+          price: isVerified ? input.price : 0,
+          mrp: isVerified ? Math.max(input.price, input.mrp) : 0,
+          priceVerified: isVerified,
+          qty: addQty,
+          whySuggested: input.whySuggested,
+          status: 'active',
+          url: input.url,
+          verifiedAt: input.verifiedAt ?? (isVerified ? new Date().toISOString() : null),
+        };
+        return [next, ...prev];
+      });
+    },
+    []
+  );
+
   const rebuildBaseCart = useCallback((): number => {
     let addedCount = 0;
     setCartBasket((prev) => {
@@ -1617,10 +1944,11 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
           shortLabel: m.shortLabel,
           packLabel: m.packLabel,
           store: m.store,
-          price: m.price,
-          mrp: m.mrp,
+          price: 0,
+          mrp: 0,
+          priceVerified: false,
           qty: 1,
-          whySuggested: `Refill due in ${m.refillInDays} days (${m.condition})`,
+          whySuggested: `Refill due in ${m.refillInDays} days (${m.condition}) — run Live Check`,
           status: 'active',
           linkedHealthMedId: m.id,
           url: liveUrls[m.id] || m.defaultUrl,
@@ -1652,10 +1980,11 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
             shortLabel: med.shortLabel,
             packLabel: med.packLabel,
             store: med.store,
-            price: med.price,
-            mrp: med.mrp,
+            price: 0,
+            mrp: 0,
+            priceVerified: false,
             qty: 1,
-            whySuggested: `Refill from Health (${med.condition})`,
+            whySuggested: `Refill from Health (${med.condition}) — check live price`,
             status: 'active',
             linkedHealthMedId: med.id,
             url: liveUrls[med.id] || med.defaultUrl,
@@ -1853,13 +2182,16 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       voiceNotes,
       simulateIncomingVoiceNote,
       parseVoiceNoteToCart,
+      markVoiceNoteParsed,
       cartBasket,
       orderHistory,
       completeStoreOrder,
       reorderPastOrder,
       addCustomRequestToCart,
+      addResolvedCartItem,
       rebuildBaseCart,
       toggleBasketSwap,
+      applyCareSwapToCartItem,
       restoreSkippedItem,
       updateBasketQty,
       removeBasketItem,
@@ -1907,13 +2239,16 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       voiceNotes,
       simulateIncomingVoiceNote,
       parseVoiceNoteToCart,
+      markVoiceNoteParsed,
       cartBasket,
       orderHistory,
       completeStoreOrder,
       reorderPastOrder,
       addCustomRequestToCart,
+      addResolvedCartItem,
       rebuildBaseCart,
       toggleBasketSwap,
+      applyCareSwapToCartItem,
       restoreSkippedItem,
       updateBasketQty,
       removeBasketItem,

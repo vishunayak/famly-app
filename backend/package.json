@@ -1,0 +1,26 @@
+{
+  "name": "catalog-platform-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone, brand-agnostic catalog sync worker and multi-platform search API backed by Firestore Emulator.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "seed": "node dist/shared/src/seed.js",
+    "sync:once": "node dist/catalog-sync-worker/src/syncOnce.js",
+    "sync:start": "node dist/catalog-sync-worker/src/server.js",
+    "search:start": "node dist/catalog-search-service/src/server.js",
+    "test:validate": "node dist/catalog-search-service/src/validate.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "firebase-admin": "^13.2.0",
+    "node-cron": "^3.0.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.1",
+    "@types/node": "^22.13.0",
+    "@types/node-cron": "^3.0.11",
+    "typescript": "~5.8.3"
+  }
+}

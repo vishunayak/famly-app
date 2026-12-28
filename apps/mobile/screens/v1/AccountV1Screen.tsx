@@ -13,6 +13,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import type { CareRule, FamilyMember, RelationTag } from '@famly/shared';
 import { APP_CONFIG, apiClient } from '../../services/apiClient';
 import { PlatformLogo } from '../../components/PlatformLogo';
+import { HeaderCartButton } from '../../components/HeaderCartButton';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
 
 const RELATION_TAGS: RelationTag[] = ['Mom', 'Dad', 'Spouse', 'Sibling', 'Grandparent', 'Child'];
@@ -156,8 +157,11 @@ export const AccountV1Screen: React.FC = () => {
             <Text style={styles.title}>Account & Family</Text>
             <Text style={styles.subtitle}>{APP_CONFIG.appName} Coordinator Settings</Text>
           </View>
-          <View style={[styles.badge, apiConnected ? styles.badgeLive : styles.badgeOffline]}>
-            <Text style={styles.badgeText}>{apiConnected ? 'API Live' : 'Local Mode'}</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View style={[styles.badge, apiConnected ? styles.badgeLive : styles.badgeOffline]}>
+              <Text style={styles.badgeText}>{apiConnected ? 'API Live' : 'Local Mode'}</Text>
+            </View>
+            <HeaderCartButton />
           </View>
         </View>
 

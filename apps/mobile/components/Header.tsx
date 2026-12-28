@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, RADIUS, SPACING, scaleFont } from '../theme/colors';
 import { FamlyLogo } from './FamlyLogo';
+import { HeaderCartButton } from './HeaderCartButton';
 import { useApp, WhatsAppThreadKey } from '../context/AppContext';
 import { useFamlyV1 } from '../context/FamlyV1Context';
 
@@ -15,6 +16,7 @@ interface HeaderProps {
   whatsAppThread?: WhatsAppThreadKey;
   showBrand?: boolean;
   showProfile?: boolean;
+  showCart?: boolean;
   rightElement?: React.ReactNode;
 }
 
@@ -27,6 +29,7 @@ export const Header: React.FC<HeaderProps> = ({
   whatsAppThread,
   showBrand = false,
   showProfile = true,
+  showCart = true,
   rightElement,
 }) => {
   const { openWhatsAppPreview } = useApp();
@@ -76,6 +79,7 @@ export const Header: React.FC<HeaderProps> = ({
 
       <View style={styles.right}>
         {rightElement}
+        {showCart ? <HeaderCartButton /> : null}
         {showModeSwitcher || whatsAppThread ? (
           <Pressable
             onPress={() => openWhatsAppPreview(whatsAppThread ?? 'care')}

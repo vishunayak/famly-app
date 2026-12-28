@@ -3,11 +3,14 @@ import type {
   CareRule,
   EmergencySummary,
   FamilyMember,
+  GenericSaltAlternative,
   MedicalRecord,
+  PantryGuardrail,
   RecordParseRequest,
   RecordParseResponse,
   SignedUploadResponse,
   SmartCart,
+  SymptomLogEntry,
   VoiceParseRequest,
 } from '@famly/shared';
 
@@ -16,6 +19,108 @@ export const APP_CONFIG = {
   appSlug: process.env.EXPO_PUBLIC_APP_SLUG || 'famly',
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8080',
 };
+
+export type CatalogSearchPlatformKey =
+  | 'tata1mg'
+  | 'amazon_pharmacy'
+  | 'blinkit'
+  | 'zepto'
+  | 'firstclub';
+
+export interface CatalogSearchPlatformMatch {
+  platform: CatalogSearchPlatformKey;
+  title: string;
+  packSize: string;
+  priceInr: number;
+  mrpInr: number;
+  inStock: boolean;
+  eta: string;
+  url: string;
+  saltComposition?: string;
+  dietaryTags?: string[];
+  confidence: number;
+}
+
+export interface CatalogSearchAdapterResult {
+  platform: CatalogSearchPlatformKey;
+  status: 'ok' | 'empty' | 'unavailable';
+  items: CatalogSearchPlatformMatch[];
+  latencyMs: number;
+  fallbackSearchUrl?: string;
+  circuitState: 'closed' | 'open' | 'degraded';
+  error?: string;
+}
+
+export interface CatalogSearchItemGroup {
+  intent: {
+    raw: string;
+    type: 'medicine' | 'grocery';
+    canonicalQuery: string;
+    qty: string;
+  };
+  catalogMatch: {
+    found: boolean;
+    id?: string;
+    canonicalName?: string;
+    saltComposition?: string;
+    packOrUnit?: string;
+    dietaryTags?: string[];
+  };
+  smartSwapSuggestion?: {
+    name: string;
+    saltComposition: string;
+    manufacturer: string;
+    priceInr: number;
+    packSize: string;
+    savingsEstimateInr: number;
+    inStock: boolean;
+  };
+  healthAndRuleFlags: string[];
+  platformResults: CatalogSearchAdapterResult[];
+  fallbackSearchUrls: Record<string, string>;
+  cacheStatus?: 'hit' | 'miss' | 'bypass';
+  cacheAgeSeconds?: number;
+}
+
+export interface CatalogSearchResponse {
+  request: {
+    rawQuery: string;
+    pincode: string;
+    householdRules: string[];
+    activeConditions: string[];
+    adapterMode: 'mock' | 'live';
+  };
+  results: CatalogSearchItemGroup[];
+  summary: {
+    totalIntents: number;
+    catalogHits: number;
+    catalogMisses: number;
+    cacheHits?: number;
+    cacheMisses?: number;
+    dataSource?: 'firestore' | 'memory';
+    cacheTtlSeconds?: number;
+    degradedPlatforms: CatalogSearchPlatformKey[];
+    totalLatencyMs: number;
+  };
+}
+
+export interface CatalogSearchHealthResponse {
+  ok: boolean;
+  service: string;
+  adapterMode: 'mock' | 'live';
+  storeMode?: 'firestore' | 'memory';
+  catalogCollection?: string;
+  cacheCollection?: string;
+  cacheTtlSeconds?: number;
+  adapters: Array<{
+    platform: CatalogSearchPlatformKey;
+    supportedTypes: Array<'medicine' | 'grocery'>;
+    state: 'closed' | 'open' | 'degraded';
+    consecutiveFailures: number;
+    degradedUntil: string | null;
+    lastError: string | null;
+  }>;
+}
 
 async function request<T>(
   path: string,
@@ -95,10 +200,29 @@ export const apiClient = {
     }),
   getEmergencySummary: (memberId: string, householdId?: string) =>
     request<EmergencySummary>(`/v1/records/emergency/${encodeURIComponent(memberId)}`, { householdId }),
+  listSymptoms: (memberId?: string, householdId?: string) =>
+    request<{ householdId: string; summary: string; entries: SymptomLogEntry[] }>(
+      memberId ? `/v1/records/symptoms?memberId=${encodeURIComponent(memberId)}` : '/v1/records/symptoms',
+      { householdId }
+    ),
+  addSymptom: (payload: Partial<SymptomLogEntry>, householdId?: string) =>
+    request<SymptomLogEntry>('/v1/records/symptoms', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      householdId,
+    }),
 
   // AI Cart & Voice service
+  listVoiceNotes: (householdId?: string) =>
+    request<{ householdId: string; voiceNotes: unknown[] }>('/v1/voice-notes', { householdId }),
+  markVoiceNoteParsed: (noteId: string, householdId?: string) =>
+    request<unknown>(`/v1/voice-notes/${encodeURIComponent(noteId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ parsed: true }),
+      householdId,
+    }),
   parseVoiceNote: (payload: VoiceParseRequest, householdId?: string) =>
-    request<{ cart: SmartCart; aiProvider: string }>('/v1/voice-notes/parse', {
+    request<{ intent?: 'cart' | 'symptom'; symptomTag?: string; cart?: SmartCart; aiProvider: string }>('/v1/voice-notes/parse', {
       method: 'POST',
       body: JSON.stringify(payload),
       householdId,
@@ -106,6 +230,10 @@ export const apiClient = {
   listCarts: (householdId?: string) => request<{ householdId: string; carts: SmartCart[] }>('/v1/carts', { householdId }),
   approveCart: (cartId: string, householdId?: string) =>
     request<SmartCart>(`/v1/carts/${encodeURIComponent(cartId)}/approve`, { method: 'POST', householdId }),
+  listOrders: (householdId?: string) =>
+    request<{ householdId: string; orders: unknown[] }>('/v1/orders', { householdId }),
+  createOrder: (payload: Record<string, unknown>, householdId?: string) =>
+    request<unknown>('/v1/orders', { method: 'POST', body: JSON.stringify(payload), householdId }),
 
   // Catalog & Platform Capabilities service
   listPlatforms: () =>
@@ -122,6 +250,33 @@ export const apiClient = {
     request<{ query: string; count: number; results: unknown[] }>(
       `/v1/catalog/search?q=${encodeURIComponent(q)}${platform ? `&platform=${encodeURIComponent(platform)}` : ''}`
     ),
+
+  // Isolated Catalog Search Service (multi-platform parallel adapters + circuit breaker)
+  catalogSearch: (payload: {
+    rawQuery: string;
+    pincode: string;
+    householdRules?: string[];
+    activeConditions?: string[];
+    bypassCache?: boolean;
+  }) =>
+    request<CatalogSearchResponse>('/v1/catalog-search', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      timeoutMs: 4500,
+    }),
+  getCatalogSearchHealth: async (): Promise<CatalogSearchHealthResponse> => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 2500);
+    try {
+      const res = await fetch(`${APP_CONFIG.apiBaseUrl}/v1/catalog-search/health`, {
+        signal: controller.signal,
+      });
+      if (!res.ok) throw new Error(`API ${res.status}`);
+      return (await res.json()) as CatalogSearchHealthResponse;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
 
   // Recommendation service
   getDefaultPreferences: () =>
@@ -140,8 +295,20 @@ export const apiClient = {
       '/v1/recommendations/onboarding-refinements',
       { method: 'POST', body: JSON.stringify({ conditions }) }
     ),
+  listPantryGuardrails: (householdId?: string) =>
+    request<{ householdId: string; guardrails: PantryGuardrail[] }>(
+      '/v1/recommendations/pantry-guardrails',
+      { householdId }
+    ),
+  dismissPantryGuardrail: (id: string, householdId?: string) =>
+    request<PantryGuardrail>(
+      `/v1/recommendations/pantry-guardrails/${encodeURIComponent(id)}/dismiss`,
+      { method: 'POST', householdId }
+    ),
 
   // Comparison service
+  listGenericSwaps: () =>
+    request<{ alternatives: GenericSaltAlternative[] }>('/v1/compare/generic-swaps'),
   compareProduct: (query: string) =>
     request<{ query: string; bestOffer: unknown; offers: unknown[] }>('/v1/compare/product', {
       method: 'POST',

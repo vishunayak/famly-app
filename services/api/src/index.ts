@@ -21,6 +21,7 @@ const UPSTREAMS = {
   recommendation: process.env.RECOMMENDATION_SERVICE_URL || 'http://localhost:8086',
   comparison: process.env.COMPARISON_SERVICE_URL || 'http://localhost:8087',
   notification: process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:8088',
+  catalogSearch: process.env.CATALOG_SEARCH_SERVICE_URL || 'http://localhost:8092',
 };
 
 const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
@@ -33,8 +34,8 @@ app.get('/v1/config', (_req: Request, res: Response) => {
   });
 });
 
-async function proxyRequest(targetBase: string, req: Request, res: Response) {
-  const url = `${targetBase}${req.originalUrl}`;
+async function proxyRequest(targetBase: string, req: Request, res: Response, overridePath?: string) {
+  const url = `${targetBase}${overridePath ?? req.originalUrl}`;
   const headers: Record<string, string> = {
     'content-type': 'application/json',
   };
@@ -69,6 +70,16 @@ app.use('/v1/rules', (req: Request, res: Response) => void proxyRequest(UPSTREAM
 app.use('/v1/records', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.medical, req, res));
 app.use('/v1/voice-notes', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.aiCart, req, res));
 app.use('/v1/carts', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.aiCart, req, res));
+app.use('/v1/orders', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.aiCart, req, res));
+app.get('/v1/catalog-search/health', (req: Request, res: Response) =>
+  void proxyRequest(UPSTREAMS.catalogSearch, req, res, '/api/v1/health')
+);
+app.post('/v1/catalog-search', (req: Request, res: Response) =>
+  void proxyRequest(UPSTREAMS.catalogSearch, req, res, '/api/v1/search')
+);
+app.delete('/v1/catalog-search/cache', (req: Request, res: Response) =>
+  void proxyRequest(UPSTREAMS.catalogSearch, req, res, '/api/v1/cache')
+);
 app.use('/v1/catalog', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.catalog, req, res));
 app.use('/v1/onboarding', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.onboarding, req, res));
 app.use('/v1/recommendations', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.recommendation, req, res));

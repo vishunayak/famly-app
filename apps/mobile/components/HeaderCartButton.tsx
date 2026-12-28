@@ -1,0 +1,63 @@
+import React from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { useNavigation } from '@react-navigation/native';
+import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import type { MainTabParamList } from '../types';
+import { useFamlyV1 } from '../context/FamlyV1Context';
+import { COLORS } from '../theme/colors';
+
+export const HeaderCartButton: React.FC = () => {
+  const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList>>();
+  const { cartBasket } = useFamlyV1();
+  const count = cartBasket.filter((i) => i.status !== 'skipped').length;
+
+  return (
+    <Pressable
+      onPress={() => navigation.navigate('CartTab', { initialTab: 'active' })}
+      style={({ pressed }) => [styles.btn, pressed && { opacity: 0.72 }]}
+      hitSlop={8}
+      accessibilityRole="button"
+      accessibilityLabel={`Open cart with ${count} items`}
+    >
+      <Ionicons name="cart-outline" size={20} color={COLORS.obsidian} />
+      {count > 0 ? (
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>{count > 99 ? '99+' : count}</Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+};
+
+const styles = StyleSheet.create({
+  btn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  badge: {
+    position: 'absolute',
+    top: -3,
+    right: -3,
+    minWidth: 17,
+    height: 17,
+    paddingHorizontal: 4,
+    borderRadius: 9,
+    backgroundColor: '#0F766E',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  badgeText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+});
