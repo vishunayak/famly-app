@@ -913,7 +913,9 @@ interface FamlyV1ContextValue {
   updateFamilyMember: (id: string, patch: Partial<FamilyMember>) => void;
   removeFamilyMember: (id: string) => void;
   profileSheetOpen: boolean;
+  profileStartAdding: boolean;
   openProfileSheet: () => void;
+  openAddMemberSheet: () => void;
   closeProfileSheet: () => void;
   preferredStores: Record<'tata_1mg' | 'amazon_pharmacy' | 'firstclub', boolean>;
   togglePreferredStore: (store: 'tata_1mg' | 'amazon_pharmacy' | 'firstclub') => void;
@@ -1002,8 +1004,19 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
   const [parentPinCode, setParentPinCode] = useState('560066');
   const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>(INITIAL_FAMILY);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
-  const openProfileSheet = useCallback(() => setProfileSheetOpen(true), []);
-  const closeProfileSheet = useCallback(() => setProfileSheetOpen(false), []);
+  const [profileStartAdding, setProfileStartAdding] = useState(false);
+  const openProfileSheet = useCallback(() => {
+    setProfileStartAdding(false);
+    setProfileSheetOpen(true);
+  }, []);
+  const openAddMemberSheet = useCallback(() => {
+    setProfileStartAdding(true);
+    setProfileSheetOpen(true);
+  }, []);
+  const closeProfileSheet = useCallback(() => {
+    setProfileSheetOpen(false);
+    setProfileStartAdding(false);
+  }, []);
   const [preferredStores, setPreferredStores] = useState<
     Record<'tata_1mg' | 'amazon_pharmacy' | 'firstclub', boolean>
   >({
@@ -2256,7 +2269,9 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       updateFamilyMember,
       removeFamilyMember,
       profileSheetOpen,
+      profileStartAdding,
       openProfileSheet,
+      openAddMemberSheet,
       closeProfileSheet,
       preferredStores,
       togglePreferredStore,
@@ -2315,7 +2330,9 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       updateFamilyMember,
       removeFamilyMember,
       profileSheetOpen,
+      profileStartAdding,
       openProfileSheet,
+      openAddMemberSheet,
       closeProfileSheet,
       preferredStores,
       togglePreferredStore,

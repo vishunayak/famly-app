@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
+import { apiClient } from '../services/apiClient';
 import {
   FamilyLanguage,
   RelationTag,
@@ -49,6 +50,7 @@ export const ProfileSheetModal: React.FC = () => {
   const { showToast } = useApp();
   const {
     profileSheetOpen,
+    profileStartAdding,
     closeProfileSheet,
     childName,
     childPhone,
@@ -66,6 +68,14 @@ export const ProfileSheetModal: React.FC = () => {
 
   const [editingMe, setEditingMe] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
+
+  useEffect(() => {
+    if (profileSheetOpen && profileStartAdding) {
+      setAddingMember(true);
+    } else if (!profileSheetOpen) {
+      setAddingMember(false);
+    }
+  }, [profileSheetOpen, profileStartAdding]);
 
   // Add Family Member form
   const [relationTag, setRelationTag] = useState<RelationTag>('Grandparent');
@@ -97,7 +107,7 @@ export const ProfileSheetModal: React.FC = () => {
       return;
     }
     const cleanPhone = phone.trim();
-    addFamilyMember({
+    const memberData = {
       callName: cleanCall,
       fullName: fullName.trim() || cleanCall,
       relationTag,
@@ -106,14 +116,16 @@ export const ProfileSheetModal: React.FC = () => {
           ? cleanPhone
           : `+91 ${cleanPhone}`
         : '+91 98200 00000',
-      age: age.trim() ? `${age.trim().replace(/\s*yrs?$/i, '')} yrs` : '—',
+      age: age.trim() ? `${age.trim().replace(/\s*(?:yrs?|y)$/i, '')} yrs` : '—',
       bloodGroup,
       pinCode: parentPinCode,
       conditions: conditions.trim() || 'General wellness',
       allergies: 'None known',
       whatsappLinked: true,
       preferredLanguage,
-    });
+    };
+    addFamilyMember(memberData);
+    void apiClient.createMember(memberData).catch(() => undefined);
     showToast(`${cleanCall} (${relationTag}) added to your circle!`, 'success');
     resetForm();
   };

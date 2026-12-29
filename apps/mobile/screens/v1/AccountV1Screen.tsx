@@ -5,18 +5,16 @@ import {
   StyleSheet,
   Switch,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { CareRule, FamilyMember, RelationTag } from '@famly/shared';
+import type { CareRule } from '@famly/shared';
 import { APP_CONFIG, apiClient } from '../../services/apiClient';
+import { useFamlyV1 } from '../../context/FamlyV1Context';
 import { PlatformLogo } from '../../components/PlatformLogo';
 import { HeaderCartButton } from '../../components/HeaderCartButton';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
-
-const RELATION_TAGS: RelationTag[] = ['Mom', 'Dad', 'Spouse', 'Sibling', 'Grandparent', 'Child'];
 
 const DEFAULT_REFINEMENTS = [
   { id: 'rule_low_sodium', label: 'Low Sodium', description: 'Prefer low-sodium staples for BP care', active: true },
@@ -34,7 +32,11 @@ const DEFAULT_PLATFORMS = [
 ];
 
 export const AccountV1Screen: React.FC = () => {
-  const [members, setMembers] = useState<FamilyMember[]>([]);
+  const {
+    familyMembers,
+    openAddMemberSheet,
+    removeFamilyMember,
+  } = useFamlyV1();
   const [rules, setRules] = useState<Array<{ id: string; label: string; description: string; active: boolean }>>(
     DEFAULT_REFINEMENTS
   );
@@ -43,25 +45,16 @@ export const AccountV1Screen: React.FC = () => {
   const [apiConnected, setApiConnected] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
 
-  // Add Member form state
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [fullName, setFullName] = useState('');
-  const [relationTag, setRelationTag] = useState<RelationTag>('Mom');
-  const [phone, setPhone] = useState('');
-  const [age, setAge] = useState('');
-  const [conditions, setConditions] = useState('');
-
   useEffect(() => {
     let mounted = true;
     (async () => {
       try {
-        const [famRes, ruleRes, platRes] = await Promise.all([
+        const [, ruleRes, platRes] = await Promise.all([
           apiClient.listFamily(),
           apiClient.listRules(),
           apiClient.listPlatforms(),
         ]);
         if (!mounted) return;
-        setMembers(famRes.members);
         if (ruleRes.rules.length > 0) {
           setRules(
             ruleRes.rules.map((r: CareRule) => ({
@@ -97,54 +90,6 @@ export const AccountV1Screen: React.FC = () => {
     };
   }, []);
 
-  const handleAddMember = async () => {
-    if (!fullName.trim()) {
-      setStatusMsg('Please enter a name.');
-      return;
-    }
-    const payload: Partial<FamilyMember> = {
-      callName: fullName.trim().split(' ')[0],
-      fullName: fullName.trim(),
-      relationTag,
-      phone: phone.trim() || '+91 ',
-      age: age.trim() || '',
-      conditions: conditions.trim() || '',
-      bloodGroup: '',
-      pinCode: '',
-      allergies: '',
-      whatsappLinked: false,
-    };
-
-    try {
-      const created = await apiClient.createMember(payload);
-      setMembers((prev) => [...prev, created]);
-      setApiConnected(true);
-      setStatusMsg(`Added ${created.fullName} to backend.`);
-    } catch {
-      const localMember: FamilyMember = {
-        id: `local_${Date.now()}`,
-        callName: payload.callName || 'Member',
-        fullName: payload.fullName || 'Family Member',
-        relationTag,
-        phone: payload.phone || '',
-        age: payload.age || '',
-        bloodGroup: '',
-        pinCode: '',
-        conditions: payload.conditions || '',
-        allergies: '',
-        whatsappLinked: false,
-      };
-      setMembers((prev) => [...prev, localMember]);
-      setStatusMsg(`Added ${localMember.fullName} locally (start API Gateway on :8080 to sync).`);
-    }
-
-    setFullName('');
-    setPhone('');
-    setAge('');
-    setConditions('');
-    setShowAddForm(false);
-  };
-
   const toggleRule = (id: string) => {
     setRules((prev) => prev.map((r) => (r.id === id ? { ...r, active: !r.active } : r)));
   };
@@ -174,83 +119,55 @@ export const AccountV1Screen: React.FC = () => {
         {/* Family Circle */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Family Circle ({members.length})</Text>
-            <Pressable style={styles.addBtn} onPress={() => setShowAddForm((v) => !v)}>
-              <Ionicons name={showAddForm ? 'close' : 'add'} size={16} color="#FFFFFF" />
-              <Text style={styles.addBtnText}>{showAddForm ? 'Cancel' : 'Add Member'}</Text>
+            <Text style={styles.cardTitle}>Family Circle ({familyMembers.length})</Text>
+            <Pressable style={styles.addBtn} onPress={openAddMemberSheet}>
+              <Ionicons name="add" size={16} color="#FFFFFF" />
+              <Text style={styles.addBtnText}>Add Member</Text>
             </Pressable>
           </View>
 
-          {showAddForm ? (
-            <View style={styles.form}>
-              <TextInput
-                style={styles.input}
-                placeholder="Full name (e.g. Sunita Nayak)"
-                placeholderTextColor="#94A3B8"
-                value={fullName}
-                onChangeText={setFullName}
-              />
-              <View style={styles.pillRow}>
-                {RELATION_TAGS.map((tag) => (
-                  <Pressable
-                    key={tag}
-                    style={[styles.pill, relationTag === tag && styles.pillActive]}
-                    onPress={() => setRelationTag(tag)}
-                  >
-                    <Text style={[styles.pillText, relationTag === tag && styles.pillTextActive]}>{tag}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <View style={styles.twoCol}>
-                <TextInput
-                  style={[styles.input, styles.half]}
-                  placeholder="Age"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="number-pad"
-                  value={age}
-                  onChangeText={setAge}
-                />
-                <TextInput
-                  style={[styles.input, styles.half]}
-                  placeholder="WhatsApp phone"
-                  placeholderTextColor="#94A3B8"
-                  keyboardType="phone-pad"
-                  value={phone}
-                  onChangeText={setPhone}
-                />
-              </View>
-              <TextInput
-                style={styles.input}
-                placeholder="Conditions (e.g. Hypertension, Diabetes)"
-                placeholderTextColor="#94A3B8"
-                value={conditions}
-                onChangeText={setConditions}
-              />
-              <Pressable style={styles.saveBtn} onPress={handleAddMember}>
-                <Text style={styles.saveBtnText}>Save Member</Text>
-              </Pressable>
-            </View>
-          ) : null}
-
-          {members.length === 0 ? (
+          {familyMembers.length === 0 ? (
             <Text style={styles.emptyText}>
-              No members loaded yet. Start the backend with ENABLE_SEED_DATA=true or add a member above.
+              No members added yet. Tap Add Member above to get started.
             </Text>
           ) : (
-            members.map((m) => (
+            familyMembers.map((m) => (
               <View key={m.id} style={styles.memberRow}>
                 <View style={styles.avatar}>
                   <Text style={styles.avatarText}>{m.callName.slice(0, 1).toUpperCase()}</Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.memberName}>
-                    {m.fullName} ({m.relationTag})
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    <Text style={styles.memberName}>
+                      {m.fullName} ({m.relationTag})
+                    </Text>
+                    {m.bloodGroup ? (
+                      <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, backgroundColor: '#FFF1F2', borderWidth: 1, borderColor: '#FECDD3' }}>
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: '#BE123C' }}>{m.bloodGroup}</Text>
+                      </View>
+                    ) : null}
+                    {m.preferredLanguage && m.preferredLanguage !== 'English' ? (
+                      <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' }}>
+                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#047857' }}>{m.preferredLanguage}</Text>
+                      </View>
+                    ) : null}
+                  </View>
                   <Text style={styles.memberMeta}>
-                    {m.age ? `${m.age}y · ` : ''}
+                    {m.age && m.age !== '—' ? `${m.age} · ` : ''}
                     {m.conditions || 'No conditions recorded'}
                   </Text>
                 </View>
+                {familyMembers.length > 1 ? (
+                  <Pressable
+                    onPress={() => {
+                      removeFamilyMember(m.id);
+                      setStatusMsg(`Removed ${m.callName} from your family circle.`);
+                    }}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                  </Pressable>
+                ) : null}
               </View>
             ))
           )}

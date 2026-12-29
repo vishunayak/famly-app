@@ -165,7 +165,7 @@ export const HealthV1Screen: React.FC = () => {
   const { showToast } = useApp();
   const {
     familyMembers,
-    openProfileSheet,
+    openAddMemberSheet,
     medicines,
     rules,
     orderHistory,
@@ -826,7 +826,7 @@ export const HealthV1Screen: React.FC = () => {
               All ({effectiveRecords.filter((r) => r.status === 'active').length})
             </Text>
           </Pressable>
-          <Pressable onPress={openProfileSheet} style={styles.addMemberPill}>
+          <Pressable onPress={openAddMemberSheet} style={styles.addMemberPill}>
             <Ionicons name="add" size={14} color={COLORS.primaryDark} />
             <Text style={styles.addMemberText}>Add</Text>
           </Pressable>
