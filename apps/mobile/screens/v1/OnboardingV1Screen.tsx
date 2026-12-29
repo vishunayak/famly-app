@@ -10,13 +10,15 @@ import {
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../../context/AppContext';
 import { useFamlyV1 } from '../../context/FamlyV1Context';
 import { authAdapter } from '../../services/authAdapter';
 import { apiClient } from '../../services/apiClient';
 import { ScreenContainer } from '../../components/ScreenContainer';
-import { FamlyLogo } from '../../components/FamlyLogo';
+import { FamlyEmblem } from '../../components/FamlyLogo';
 import { Button } from '../../components/Button';
 import { PlatformLogo } from '../../components/PlatformLogo';
 import { Card } from '../../components/Card';
@@ -59,6 +61,7 @@ export const OnboardingV1Screen: React.FC = () => {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
+  const [focusedField, setFocusedField] = useState<'name' | 'phone' | 'otp' | null>(null);
   const [parentLinked, setParentLinked] = useState(false);
   const [selectedRelation, setSelectedRelation] = useState('');
   const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
@@ -154,11 +157,10 @@ export const OnboardingV1Screen: React.FC = () => {
   const handleFinish = () => {
     apiClient.updateOnboardingModules(connectedApps).catch(() => undefined);
     completeOnboarding();
-    showToast('Setup complete! Welcome to Famly.', 'success');
+    showToast('Setup complete! Welcome to FamlyFriend.', 'success');
   };
 
-  return (
-    <ScreenContainer>
+  const content = (
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
@@ -197,128 +199,19 @@ export const OnboardingV1Screen: React.FC = () => {
             }}
             hitSlop={10}
           >
-            <Text style={styles.skipText}>Skip</Text>
+            <Text style={[styles.skipText, step === 1 && { color: '#0F766E' }]}>Skip</Text>
           </Pressable>
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scroll}
+          contentContainerStyle={[
+            styles.scroll,
+            step === 1 && { paddingTop: 12, flexGrow: 1, justifyContent: 'center' },
+          ]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
         >
-          {/* STEP 1: Welcome & Your Phone (+91 OTP) */}
-          {step === 1 ? (
-            <>
-              <LinearGradient
-                colors={GRADIENTS.heroDark}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.heroBanner}
-              >
-                <View style={styles.logoWrap}>
-                  <FamlyLogo size={46} />
-                </View>
-                <Text style={styles.heroWordmark}>
-                  famly<Text style={{ color: '#6EE7B7' }}>.</Text>
-                </Text>
-                <Text style={styles.heroTagline}>
-                  Family care, health, and essentials — all in one calm place.
-                </Text>
-                <View style={styles.pillarRow}>
-                  {['Smart Savings', 'Peace of Mind', 'Emergency Help'].map((p) => (
-                    <View key={p} style={styles.pillarPill}>
-                      <Text style={styles.pillarText}>{p}</Text>
-                    </View>
-                  ))}
-                </View>
-              </LinearGradient>
-
-              <Card style={styles.card}>
-                <Text style={styles.stepKicker}>STEP 1 OF 3 • YOUR PHONE</Text>
-                <Text style={styles.cardTitle}>Sign in as the family coordinator</Text>
-                <Text style={styles.cardSub}>
-                  We&apos;ll send a one-time SMS code to verify your number.
-                </Text>
-
-                <View style={styles.field}>
-                  <Text style={styles.label}>Your First Name</Text>
-                  <TextInput
-                    value={childName}
-                    onChangeText={(txt) => setChildInfo(txt, childPhone)}
-                    placeholder="Enter your first name"
-                    placeholderTextColor={COLORS.textMuted}
-                    style={styles.input}
-                  />
-                </View>
-
-                <View style={styles.field}>
-                  <Text style={styles.label}>Mobile Number</Text>
-                  <View style={styles.phoneRow}>
-                    <View style={styles.ccBox}>
-                      <Text style={styles.ccText}>IN +91</Text>
-                    </View>
-                    <TextInput
-                      value={childPhone}
-                      onChangeText={(txt) => setChildInfo(childName, txt)}
-                      keyboardType="phone-pad"
-                      placeholder="Enter mobile number"
-                      placeholderTextColor={COLORS.textMuted}
-                      style={[styles.input, { flex: 1 }]}
-                    />
-                  </View>
-                </View>
-
-                {otpSent ? (
-                  <>
-                    <View style={styles.field}>
-                      <Text style={styles.label}>Enter 4-Digit OTP</Text>
-                      <TextInput
-                        value={otpCode}
-                        onChangeText={(t) =>
-                          setOtpCode(t.replace(/[^0-9]/g, '').slice(0, 4))
-                        }
-                        keyboardType="number-pad"
-                        maxLength={4}
-                        placeholder="1234"
-                        placeholderTextColor={COLORS.textMuted}
-                        style={[styles.input, styles.otpInput]}
-                      />
-                    </View>
-                    <Button
-                      label="Verify & Continue →"
-                      icon="checkmark-circle-outline"
-                      fullWidth
-                      disabled={otpCode.length < 4}
-                      onPress={handleVerifyChildOtp}
-                    />
-                  </>
-                ) : (
-                  <Button
-                    label="Send OTP →"
-                    icon="arrow-forward"
-                    fullWidth
-                    disabled={childName.trim().length < 2 || childPhone.replace(/\D/g, '').length < 10}
-                    onPress={handleSendChildOtp}
-                  />
-                )}
-
-                {authAdapter.mode === 'mock' ? (
-                  <Pressable
-                    onPress={() => {
-                      setChildInfo('Arjun', '98200 11223');
-                      completeOnboarding();
-                      showToast('Loaded Mock Demo — welcome home!', 'info');
-                    }}
-                    style={{ alignItems: 'center', paddingVertical: 8 }}
-                  >
-                    <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#64748B' }}>
-                      Try Mock Demo (Skip Setup) →
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </Card>
-            </>
-          ) : null}
+          {/* Step 1 renders in the dedicated Wave Hero branch above */}
 
           {/* STEP 2: Add Parent & WhatsApp Link */}
           {step === 2 ? (
@@ -702,8 +595,265 @@ export const OnboardingV1Screen: React.FC = () => {
           ) : null}
         </ScrollView>
       </KeyboardAvoidingView>
-    </ScreenContainer>
   );
+
+  if (step === 1) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#F5F7F6' }}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1 }}
+        >
+          <ScrollView
+            contentContainerStyle={{ flexGrow: 1, paddingBottom: 32 }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            bounces={false}
+          >
+            {/* Option A: Seamless Deep-Teal to Emerald Curved Wave Hero */}
+            <LinearGradient
+              colors={['#074A45', '#0D8576', '#12B588']}
+              start={{ x: 0.05, y: 0 }}
+              end={{ x: 0.95, y: 1 }}
+              style={styles.waveHero}
+            >
+              <SafeAreaView edges={['top']}>
+                {/* Minimal translucent top bar (dots + Skip) */}
+                <View style={styles.waveTopBar}>
+                  <View style={{ width: 42 }} />
+                  <View style={styles.dotsRow}>
+                    {[1, 2, 3].map((d) => (
+                      <View
+                        key={d}
+                        style={[
+                          styles.dot,
+                          { backgroundColor: 'rgba(255,255,255,0.34)' },
+                          d === 1 && { width: 22, backgroundColor: '#FFFFFF' },
+                        ]}
+                      />
+                    ))}
+                  </View>
+                  <Pressable
+                    onPress={() => {
+                      completeOnboarding();
+                      showToast('Jumped straight into demo', 'info');
+                    }}
+                    hitSlop={10}
+                    style={{ width: 42, alignItems: 'flex-end' }}
+                  >
+                    <Text style={styles.waveSkipText}>Skip</Text>
+                  </Pressable>
+                </View>
+
+                {/* Pure floating Concept B emblem — zero box, zero ring */}
+                <View style={styles.waveBrandBlock}>
+                  <FamlyEmblem size={92} />
+                  <Text style={styles.waveWordmark}>
+                    Famly<Text style={{ color: '#A7F3D0', fontWeight: '600' }}>Friend</Text>
+                    <Text style={{ color: '#FCD34D' }}>.</Text>
+                  </Text>
+                  <Text style={styles.waveTagline}>
+                    Caring for family, made effortless.
+                  </Text>
+                </View>
+              </SafeAreaView>
+
+              {/* Soft organic curved wave transitioning into off-white */}
+              <Svg
+                width="100%"
+                height={52}
+                viewBox="0 0 390 52"
+                preserveAspectRatio="none"
+                style={styles.waveSvg}
+              >
+                <Path
+                  d="M0 24 Q95 52, 200 28 T390 16 L390 52 L0 52 Z"
+                  fill="rgba(255,255,255,0.28)"
+                />
+                <Path
+                  d="M0 30 Q105 56, 210 32 T390 22 L390 52 L0 52 Z"
+                  fill="#F5F7F6"
+                />
+              </Svg>
+            </LinearGradient>
+
+            {/* Clean Elevated White Login Card overlapping below the wave */}
+            <View style={styles.waveCardWrap}>
+              <View style={styles.loginCard}>
+                <View style={[styles.loginCardHeader, { alignItems: 'center' }]}>
+                  <Text style={styles.loginKicker}>
+                    {otpSent ? 'VERIFY NUMBER' : 'GET STARTED'}
+                  </Text>
+                  <Text style={styles.loginCardTitle}>
+                    {otpSent ? 'Enter the 4-digit code' : 'Welcome home'}
+                  </Text>
+                  {otpSent ? (
+                    <Text style={[styles.loginCardSub, { textAlign: 'center' }]}>
+                      Sent via SMS to +91 {childPhone.replace(/\D/g, '')}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {!otpSent ? (
+                  <>
+                    <View
+                      style={[
+                        styles.inputShell,
+                        focusedField === 'name' && styles.inputShellFocused,
+                      ]}
+                    >
+                      <Ionicons
+                        name="person-outline"
+                        size={17}
+                        color={focusedField === 'name' ? '#0F766E' : '#94A3B8'}
+                      />
+                      <TextInput
+                        value={childName}
+                        onChangeText={(txt) => setChildInfo(txt, childPhone)}
+                        onFocus={() => setFocusedField('name')}
+                        onBlur={() => setFocusedField(null)}
+                        placeholder="Your first name"
+                        placeholderTextColor={COLORS.textMuted}
+                        autoCapitalize="words"
+                        style={styles.shellInput}
+                      />
+                    </View>
+
+                    <View
+                      style={[
+                        styles.inputShell,
+                        focusedField === 'phone' && styles.inputShellFocused,
+                      ]}
+                    >
+                      <View style={styles.ccInline}>
+                        <Text style={styles.ccInlineText}>+91</Text>
+                      </View>
+                      <View style={styles.ccDivider} />
+                      <TextInput
+                        value={childPhone}
+                        onChangeText={(txt) => setChildInfo(childName, txt)}
+                        onFocus={() => setFocusedField('phone')}
+                        onBlur={() => setFocusedField(null)}
+                        keyboardType="phone-pad"
+                        maxLength={12}
+                        placeholder="Mobile number"
+                        placeholderTextColor={COLORS.textMuted}
+                        style={styles.shellInput}
+                      />
+                    </View>
+
+                    <Pressable
+                      onPress={handleSendChildOtp}
+                      disabled={
+                        childName.trim().length < 2 ||
+                        childPhone.replace(/\D/g, '').length < 10
+                      }
+                      style={({ pressed }) => [
+                        styles.loginPrimaryBtn,
+                        (childName.trim().length < 2 ||
+                          childPhone.replace(/\D/g, '').length < 10) &&
+                          styles.loginPrimaryBtnDisabled,
+                        pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
+                      ]}
+                    >
+                      <Text style={styles.loginPrimaryBtnText}>Send One-Time Code</Text>
+                      <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <View style={styles.field}>
+                      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <Text style={styles.label}>One-time code</Text>
+                        <Pressable
+                          onPress={() => {
+                            setOtpSent(false);
+                            setOtpCode('');
+                          }}
+                          hitSlop={8}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F766E' }}>
+                            Change number
+                          </Text>
+                        </Pressable>
+                      </View>
+                      <View
+                        style={[
+                          styles.inputShell,
+                          styles.otpShell,
+                          focusedField === 'otp' && styles.inputShellFocused,
+                        ]}
+                      >
+                        <TextInput
+                          value={otpCode}
+                          onChangeText={(t) =>
+                            setOtpCode(t.replace(/[^0-9]/g, '').slice(0, 4))
+                          }
+                          onFocus={() => setFocusedField('otp')}
+                          onBlur={() => setFocusedField(null)}
+                          keyboardType="number-pad"
+                          maxLength={4}
+                          placeholder="• • • •"
+                          placeholderTextColor="#94A3B8"
+                          style={styles.otpShellInput}
+                        />
+                      </View>
+                    </View>
+
+                    <Pressable
+                      onPress={handleVerifyChildOtp}
+                      disabled={otpCode.length < 4}
+                      style={({ pressed }) => [
+                        styles.loginPrimaryBtn,
+                        otpCode.length < 4 && styles.loginPrimaryBtnDisabled,
+                        pressed && { opacity: 0.9 },
+                      ]}
+                    >
+                      <Ionicons name="checkmark-circle-outline" size={18} color="#FFFFFF" />
+                      <Text style={styles.loginPrimaryBtnText}>Verify &amp; Continue</Text>
+                    </Pressable>
+
+                    <Pressable
+                      onPress={handleSendChildOtp}
+                      style={{ alignItems: 'center', paddingVertical: 4 }}
+                    >
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F766E' }}>
+                        Resend code
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
+
+                <View style={styles.waveTrustRow}>
+                  <Ionicons name="lock-closed" size={12} color="#64748B" />
+                  <Text style={styles.waveTrustText}>
+                    Family uses WhatsApp · You approve every order
+                  </Text>
+                </View>
+              </View>
+
+              {authAdapter.mode === 'mock' ? (
+                <Pressable
+                  onPress={() => {
+                    setChildInfo('Arjun', '98200 11223');
+                    completeOnboarding();
+                    showToast('Loaded Mock Demo — welcome home!', 'info');
+                  }}
+                  style={styles.demoLinkBtn}
+                >
+                  <Text style={styles.demoLinkText}>
+                    Preview Demo Mode (skip setup) →
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </View>
+    );
+  }
+
+  return <ScreenContainer>{content}</ScreenContainer>;
 };
 
 const styles = StyleSheet.create({
@@ -758,6 +908,201 @@ const styles = StyleSheet.create({
     padding: 22,
     alignItems: 'center',
     gap: 8,
+  },
+  waveHero: {
+    position: 'relative',
+    paddingBottom: 42,
+    overflow: 'hidden',
+  },
+  waveTopBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: SPACING.lg,
+    paddingTop: 8,
+    paddingBottom: 4,
+  },
+  waveSkipText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.86)',
+  },
+  waveBrandBlock: {
+    alignItems: 'center',
+    paddingTop: 22,
+    paddingBottom: 34,
+    paddingHorizontal: 24,
+  },
+  waveWordmark: {
+    fontSize: 34,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.9,
+    marginTop: 12,
+  },
+  waveTagline: {
+    fontSize: 14.5,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.88)',
+    textAlign: 'center',
+    marginTop: 5,
+  },
+  waveSvg: {
+    position: 'absolute',
+    bottom: -1,
+    left: 0,
+    right: 0,
+  },
+  waveCardWrap: {
+    paddingHorizontal: SPACING.lg,
+    marginTop: -6,
+    gap: 10,
+  },
+  waveTrustRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingTop: 4,
+  },
+  waveTrustText: {
+    fontSize: 11.5,
+    fontWeight: '500',
+    color: '#64748B',
+    textAlign: 'center',
+  },
+  loginCard: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 22,
+    gap: 14,
+    borderWidth: 1,
+    borderColor: '#DDF3EA',
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.08,
+    shadowRadius: 24,
+    elevation: 4,
+  },
+  loginCardHeader: {
+    gap: 3,
+    marginBottom: 2,
+  },
+  loginKicker: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#0F766E',
+    letterSpacing: 0.9,
+  },
+  loginCardTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.4,
+  },
+  loginCardSub: {
+    fontSize: 12.8,
+    color: '#64748B',
+    lineHeight: 18,
+    marginTop: 2,
+  },
+  inputShell: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: '#E2E8F0',
+    paddingHorizontal: 14,
+    height: 52,
+  },
+  inputShellFocused: {
+    borderColor: '#0F766E',
+    backgroundColor: '#FFFFFF',
+  },
+  shellInput: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#0F172A',
+    paddingVertical: 0,
+  },
+  ccInline: {
+    paddingHorizontal: 2,
+  },
+  ccInlineText: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#0F766E',
+  },
+  ccDivider: {
+    width: 1,
+    height: 22,
+    backgroundColor: '#CBD5E1',
+  },
+  otpShell: {
+    justifyContent: 'center',
+  },
+  otpShellInput: {
+    flex: 1,
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: 14,
+    textAlign: 'center',
+    color: '#0F172A',
+  },
+  loginPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    height: 52,
+    borderRadius: 14,
+    backgroundColor: '#0F766E',
+    marginTop: 4,
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.24,
+    shadowRadius: 12,
+    elevation: 4,
+  },
+  loginPrimaryBtnDisabled: {
+    backgroundColor: '#94A3B8',
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  loginPrimaryBtnText: {
+    fontSize: 15.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.1,
+  },
+  trustStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#F0FDFA',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+  },
+  trustStripText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#115E59',
+    flexShrink: 1,
+    textAlign: 'center',
+  },
+  demoLinkBtn: {
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  demoLinkText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#64748B',
   },
   logoWrap: {
     marginBottom: 2,

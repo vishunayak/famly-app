@@ -26,6 +26,31 @@ export type RelationTag =
   | 'Child'
   | 'Other';
 
+export type FamilyLanguage =
+  | 'English'
+  | 'Hindi'
+  | 'Hinglish'
+  | 'Marathi'
+  | 'Kannada'
+  | 'Tamil'
+  | 'Telugu'
+  | 'Malayalam'
+  | 'Gujarati'
+  | 'Bengali';
+
+export const SUPPORTED_FAMILY_LANGUAGES: FamilyLanguage[] = [
+  'English',
+  'Hindi',
+  'Hinglish',
+  'Marathi',
+  'Kannada',
+  'Tamil',
+  'Telugu',
+  'Malayalam',
+  'Gujarati',
+  'Bengali',
+];
+
 export interface FamilyMember {
   id: string;
   callName: string; // e.g., Amma, Papa, Dadi, Nanu
@@ -38,6 +63,7 @@ export interface FamilyMember {
   conditions: string;
   allergies: string;
   whatsappLinked: boolean;
+  preferredLanguage?: FamilyLanguage;
 }
 
 export type RecordCategory =
@@ -154,6 +180,7 @@ export interface VoiceNote {
   receivedAt: string;
   transcript: string;
   parsed: boolean;
+  handledBy?: string | null;
   items: VoiceNoteItemSpec[];
 }
 
@@ -181,6 +208,16 @@ export interface CartBasketItem {
   swapApplied?: boolean;
   swapOptionName?: string;
   swapOptionPrice?: number;
+  swappedFrom?: {
+    canonicalId?: string;
+    name: string;
+    shortLabel: string;
+    price: number;
+    mrp: number;
+    priceVerified?: boolean;
+    url: string;
+    whySuggested: string;
+  } | null;
   linkedHealthMedId?: string;
   url: string;
   verifiedAt?: string | null;
@@ -200,7 +237,9 @@ export interface EmergencyProfile {
   bloodGroup: string;
   allergiesConditions: string;
   preferredHospital: string;
+  preferredHospitalPhone?: string;
   insurancePolicy: string;
+  doctorPhonesByName?: Record<string, string>;
   contacts: EmergencyContact[];
 }
 
@@ -259,7 +298,7 @@ const INITIAL_FAMILY: FamilyMember[] = [
     relationTag: 'Dad',
     phone: '+91 98201 44121',
     age: '68 yrs',
-    bloodGroup: '',
+    bloodGroup: 'B+',
     pinCode: '576107',
     conditions: 'Hypertension (BP), Mild Diabetes (HbA1c 7.1%)',
     allergies: 'Penicillin, Avoid NSAIDs',
@@ -668,7 +707,7 @@ const VOICE_NOTE_POOL: VoiceNote[] = [
 const INITIAL_EMERGENCY: EmergencyProfile = {
   parentName: '',
   age: '68 yrs',
-  bloodGroup: '',
+  bloodGroup: 'B+',
   allergiesConditions: 'Hypertension (BP), Mild Diabetes (HbA1c 7.1%), Penicillin allergy, Avoid NSAIDs',
   preferredHospital: 'Deenanath Mangeshkar Hospital, Erandwane, Pune',
   insurancePolicy: 'HDFC ERGO Optima Secure • #HD-8841-2093',
@@ -688,6 +727,7 @@ export interface OrderRecord {
   externalOrderId?: string | null;
   confirmedVia?: string | null;
   pincode?: string | null;
+  handledBy?: string | null;
   date: string;
   monthKey: 'Oct' | 'Nov' | 'Dec' | string;
   items: CartBasketItem[];
@@ -890,11 +930,17 @@ interface FamlyV1ContextValue {
   simulateIncomingVoiceNote: () => VoiceNote;
   parseVoiceNoteToCart: (noteId: string) => void;
   markVoiceNoteParsed: (noteId: string) => void;
+  claimVoiceNote: (noteId: string, handlerName: string | null) => void;
   cartBasket: CartBasketItem[];
   orderHistory: OrderRecord[];
   completeStoreOrder: (
     store: 'tata_1mg' | 'amazon_pharmacy' | 'amazon_now' | 'firstclub',
-    meta?: { externalOrderId?: string | null; confirmedVia?: string | null; pincode?: string | null }
+    meta?: {
+      externalOrderId?: string | null;
+      confirmedVia?: string | null;
+      pincode?: string | null;
+      handledBy?: string | null;
+    }
   ) => OrderRecord | null;
   reorderPastOrder: (orderId: string) => number;
   addCustomRequestToCart: (forWhom: string, text: string) => number;
@@ -925,6 +971,7 @@ interface FamlyV1ContextValue {
     searchQuery: string,
     reason: string
   ) => void;
+  undoCareSwapOnCartItem: (itemId: string) => void;
   restoreSkippedItem: (itemId: string) => void;
   updateBasketQty: (itemId: string, delta: number) => void;
   removeBasketItem: (itemId: string) => void;
@@ -1010,6 +1057,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
           externalOrderId: o.external_order_id ?? null,
           confirmedVia: o.confirmed_via ?? null,
           pincode: o.pincode ?? null,
+          handledBy: (o as { handled_by?: string | null }).handled_by ?? null,
           date: o.date,
           monthKey: o.month_key || 'Dec',
           items: (o.items || []).map((it) => ({
@@ -1523,6 +1571,16 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
               : `https://www.amazon.in/s?k=${q}`;
           return {
             ...item,
+            swappedFrom: item.swappedFrom ?? {
+              canonicalId: item.canonicalId,
+              name: item.name,
+              shortLabel: item.shortLabel,
+              price: item.price,
+              mrp: item.mrp,
+              priceVerified: item.priceVerified,
+              url: item.url,
+              whySuggested: item.whySuggested,
+            },
             canonicalId: undefined,
             name: newName,
             shortLabel: newName,
@@ -1541,6 +1599,28 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     },
     []
   );
+
+  const undoCareSwapOnCartItem = useCallback((itemId: string) => {
+    setCartBasket((prev) =>
+      prev.map((item) => {
+        if (item.id !== itemId || !item.swappedFrom) return item;
+        const orig = item.swappedFrom;
+        return {
+          ...item,
+          canonicalId: orig.canonicalId,
+          name: orig.name,
+          shortLabel: orig.shortLabel,
+          price: orig.price,
+          mrp: orig.mrp,
+          priceVerified: orig.priceVerified,
+          url: orig.url,
+          whySuggested: orig.whySuggested,
+          swappedFrom: null,
+          status: 'active',
+        };
+      })
+    );
+  }, []);
 
   const restoreSkippedItem = useCallback((itemId: string) => {
     setCartBasket((prev) =>
@@ -1568,10 +1648,19 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     setVoiceNotes((prev) => prev.map((n) => (n.id === noteId ? { ...n, parsed: true } : n)));
   }, []);
 
+  const claimVoiceNote = useCallback((noteId: string, handlerName: string | null) => {
+    setVoiceNotes((prev) => prev.map((n) => (n.id === noteId ? { ...n, handledBy: handlerName } : n)));
+  }, []);
+
   const completeStoreOrder = useCallback(
     (
       store: 'tata_1mg' | 'amazon_pharmacy' | 'amazon_now' | 'firstclub',
-      meta?: { externalOrderId?: string | null; confirmedVia?: string | null; pincode?: string | null }
+      meta?: {
+        externalOrderId?: string | null;
+        confirmedVia?: string | null;
+        pincode?: string | null;
+        handledBy?: string | null;
+      }
     ): OrderRecord | null => {
       const storeItems = cartBasket.filter((i) => i.store === store && i.status !== 'skipped');
       if (storeItems.length === 0) return null;
@@ -1604,6 +1693,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         externalOrderId: meta?.externalOrderId ?? null,
         confirmedVia: meta?.confirmedVia ?? 'webview_confirm',
         pincode: meta?.pincode ?? null,
+        handledBy: meta?.handledBy || childName || 'You',
         date: now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
         monthKey,
         items: storeItems,
@@ -1649,7 +1739,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       logApproval('Order Placed', `${storeLabel} • ₹${total}${saved > 0 ? ` (Saved ₹${saved})` : ''}`, 'emerald');
       return created;
     },
-    [cartBasket, logApproval]
+    [cartBasket, childName, logApproval]
   );
 
   const reorderPastOrder = useCallback(
@@ -2038,7 +2128,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       .map((c) => `• ${c.name} (${c.relation}): ${c.phone}`)
       .join('\n');
     return [
-      '🚨 FAMLY EMERGENCY MEDICAL CARD',
+      '🚨 FAMLYFRIEND EMERGENCY MEDICAL CARD',
       `Patient: ${emergencyProfile.parentName} (${emergencyProfile.age})`,
       `Blood Group: ${emergencyProfile.bloodGroup}`,
       `Allergies / Conditions: ${emergencyProfile.allergiesConditions}`,
@@ -2183,6 +2273,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       simulateIncomingVoiceNote,
       parseVoiceNoteToCart,
       markVoiceNoteParsed,
+      claimVoiceNote,
       cartBasket,
       orderHistory,
       completeStoreOrder,
@@ -2192,6 +2283,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       rebuildBaseCart,
       toggleBasketSwap,
       applyCareSwapToCartItem,
+      undoCareSwapOnCartItem,
       restoreSkippedItem,
       updateBasketQty,
       removeBasketItem,
@@ -2240,6 +2332,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       simulateIncomingVoiceNote,
       parseVoiceNoteToCart,
       markVoiceNoteParsed,
+      claimVoiceNote,
       cartBasket,
       orderHistory,
       completeStoreOrder,
@@ -2249,6 +2342,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       rebuildBaseCart,
       toggleBasketSwap,
       applyCareSwapToCartItem,
+      undoCareSwapOnCartItem,
       restoreSkippedItem,
       updateBasketQty,
       removeBasketItem,

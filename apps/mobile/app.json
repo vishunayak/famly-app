@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "Famly",
-    "slug": "famly-app",
+    "name": "FamlyFriend",
+    "slug": "famlyfriend-app",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",

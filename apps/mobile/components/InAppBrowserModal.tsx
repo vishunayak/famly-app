@@ -231,7 +231,7 @@ export const InAppBrowserModal: React.FC<InAppBrowserModalProps> = ({
           <View style={styles.banner}>
             <Ionicons name="shield-checkmark-outline" size={13} color="#0F766E" />
             <Text style={styles.bannerText} numberOfLines={1}>
-              Browsing {title} inside Famly — tap Back to Cart anytime
+              Browsing {title} inside FamlyFriend — tap Back to Cart anytime
             </Text>
           </View>
         )}
@@ -278,7 +278,7 @@ export const InAppBrowserModal: React.FC<InAppBrowserModalProps> = ({
                   style={[styles.webPrimaryBtn, { backgroundColor: '#059669', marginTop: 8 }]}
                 >
                   <Ionicons name="checkmark-circle-outline" size={16} color="#FFFFFF" />
-                  <Text style={styles.webPrimaryBtnText}>Order Placed? Save to Famly</Text>
+                  <Text style={styles.webPrimaryBtnText}>Order Placed? Save to FamlyFriend</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -387,7 +387,7 @@ export const InAppBrowserModal: React.FC<InAppBrowserModalProps> = ({
               renderLoading={() => (
                 <View style={styles.loadingOverlay}>
                   <ActivityIndicator size="large" color="#0F766E" />
-                  <Text style={styles.loadingText}>Opening {title} in Famly…</Text>
+                  <Text style={styles.loadingText}>Opening {title} in FamlyFriend…</Text>
                 </View>
               )}
               style={{ flex: 1 }}

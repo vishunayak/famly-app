@@ -78,6 +78,134 @@ function memberNamesMatching(members: FamilyMember[], regex: RegExp, field: 'con
   return names.join(' & ');
 }
 
+export interface DrugPantryAlert {
+  id: string;
+  severity: 'caution' | 'timing';
+  badgeLabel: string;
+  itemLabel: string;
+  medName: string;
+  ownerName: string;
+  detail: string;
+}
+
+const ARB_ACE_RE = /telma|telmisartan|olmesartan|losartan|valsartan|ramipril|enalapril|lisinopril/i;
+const WARFARIN_RE = /warfarin|acitrom|nicoumalone|phenindione/i;
+const STATIN_RE = /atorva|atorvastatin|rosuvas|rosuvastatin|simva|simvastatin/i;
+const THYROID_RE = /thyronorm|eltroxin|levothyroxine|thyrox/i;
+const ASPIRIN_RE = /ecosprin|aspirin/i;
+const IRON_MED_RE = /autrin|orofer|dexorange|livogen|ferrous|\biron\b/i;
+const CALCIUM_MED_RE = /shelcal|cipcal|gemcal|calcium/i;
+const OTC_NSAID_RE = /ibuprofen|combiflam|brufen|diclofenac|aceclofenac|naproxen|meftal/i;
+
+function findScopedMed(
+  scopedMeds: HealthMedicine[],
+  familyMembers: FamilyMember[],
+  regex: RegExp
+): { med: HealthMedicine; ownerName: string } | null {
+  const med = scopedMeds.find((m) => regex.test(m.name.toLowerCase()));
+  if (!med) return null;
+  const owner = familyMembers.find((m) => m.id === med.memberId);
+  return { med, ownerName: owner?.callName || 'Member' };
+}
+
+/**
+ * Active Drug × Pantry interactions & timing reminders derived strictly from
+ * real medications on file (for Smart List, Cart, and Doctor-Visit Pack).
+ * Clinically honest: Ecosprin (low-dose aspirin) is NOT conflated with Warfarin.
+ */
+export function getActiveDrugPantryAlerts(ctx: CareContext): DrugPantryAlert[] {
+  const scope = getScopedMembers(ctx);
+  const scopedMeds =
+    scope.mode === 'everyone'
+      ? ctx.medicines
+      : scope.target
+      ? ctx.medicines.filter((m) => m.memberId === scope.target!.id)
+      : [];
+
+  const alerts: DrugPantryAlert[] = [];
+  const arbHit = findScopedMed(scopedMeds, ctx.familyMembers, ARB_ACE_RE);
+  if (arbHit) {
+    alerts.push({
+      id: `dp-kcl-${arbHit.med.id}`,
+      severity: 'caution',
+      badgeLabel: 'Ask doctor (potassium)',
+      itemLabel: 'Low-sodium salt (like Salt Lite)',
+      medName: arbHit.med.name,
+      ownerName: arbHit.ownerName,
+      detail: `Low-sodium salts replace salt with potassium, which can build up with ${arbHit.med.name}. Ask your doctor before switching from regular salt.`,
+    });
+  }
+
+  const warfarinHit = findScopedMed(scopedMeds, ctx.familyMembers, WARFARIN_RE);
+  if (warfarinHit) {
+    alerts.push({
+      id: `dp-vitk-${warfarinHit.med.id}`,
+      severity: 'caution',
+      badgeLabel: 'Ask doctor (leafy greens)',
+      itemLabel: 'Leafy greens (Spinach, Palak, Kale)',
+      medName: warfarinHit.med.name,
+      ownerName: warfarinHit.ownerName,
+      detail: `Sudden changes in leafy greens can affect how ${warfarinHit.med.name} works (Vitamin K). Keep eating them steadily and confirm with your doctor.`,
+    });
+  }
+
+  const statinHit = findScopedMed(scopedMeds, ctx.familyMembers, STATIN_RE);
+  if (statinHit) {
+    alerts.push({
+      id: `dp-gf-${statinHit.med.id}`,
+      severity: 'caution',
+      badgeLabel: 'Ask doctor (statin)',
+      itemLabel: 'Grapefruit / Pomelo',
+      medName: statinHit.med.name,
+      ownerName: statinHit.ownerName,
+      detail: `Grapefruit and pomelo can raise ${statinHit.med.name} levels in the body. Check with your doctor before adding them to the diet.`,
+    });
+  }
+
+  const thyroidHit = findScopedMed(scopedMeds, ctx.familyMembers, THYROID_RE);
+  if (thyroidHit) {
+    alerts.push({
+      id: `dp-thy-${thyroidHit.med.id}`,
+      severity: 'timing',
+      badgeLabel: 'Keep 4 hrs from thyroid med',
+      itemLabel: 'Calcium or Iron supplements',
+      medName: thyroidHit.med.name,
+      ownerName: thyroidHit.ownerName,
+      detail: `Calcium (like Shelcal) and iron tablets can block ${thyroidHit.med.name} from absorbing. Take them at least 4 hours apart.`,
+    });
+  }
+
+  const aspirinHit = findScopedMed(scopedMeds, ctx.familyMembers, ASPIRIN_RE);
+  if (aspirinHit || arbHit) {
+    const primary = aspirinHit || arbHit!;
+    const names = [aspirinHit?.med.name, arbHit?.med.name].filter(Boolean).join(' & ');
+    alerts.push({
+      id: `dp-nsaid-${primary.med.id}`,
+      severity: 'caution',
+      badgeLabel: 'Ask doctor (painkiller)',
+      itemLabel: 'Common painkillers (Ibuprofen, Combiflam, Diclofenac)',
+      medName: names,
+      ownerName: primary.ownerName,
+      detail: `Unprescribed painkillers with ${names} can irritate the stomach, cause bleeding, or make blood pressure harder to control. Ask your doctor before taking.`,
+    });
+  }
+
+  const ironHit = findScopedMed(scopedMeds, ctx.familyMembers, IRON_MED_RE);
+  if (ironHit) {
+    alerts.push({
+      id: `dp-iron-${ironHit.med.id}`,
+      severity: 'timing',
+      badgeLabel: 'Keep 2 hrs from iron med',
+      itemLabel: 'Milk, Curd & Paneer',
+      medName: ironHit.med.name,
+      ownerName: ironHit.ownerName,
+      detail: `Calcium in milk, curd, and paneer slows down iron absorption. Take ${ironHit.med.name} at least 2 hours apart from dairy.`,
+    });
+  }
+
+  return alerts;
+}
+
 export function buildCareProfileSummary(ctx: CareContext): CareProfileSummary {
   const scope = getScopedMembers(ctx);
   const relevantMeds =
@@ -192,10 +320,16 @@ export function evaluateItemCareFit(
       (scope.mode === 'everyone' || (scope.target && g.memberId === scope.target.id))
   );
   const hasVitD = /vitamin\s*d|osteopenia/.test(scopedConditions);
+  const arbHit = findScopedMed(scopedMeds, ctx.familyMembers, ARB_ACE_RE);
+  const warfarinHit = findScopedMed(scopedMeds, ctx.familyMembers, WARFARIN_RE);
+  const statinHit = findScopedMed(scopedMeds, ctx.familyMembers, STATIN_RE);
+  const thyroidHit = findScopedMed(scopedMeds, ctx.familyMembers, THYROID_RE);
+  const aspirinHit = findScopedMed(scopedMeds, ctx.familyMembers, ASPIRIN_RE);
+  const ironHit = findScopedMed(scopedMeds, ctx.familyMembers, IRON_MED_RE);
 
   if (isMed) {
     // Rank 1: Drug Allergy Safety Check (non-Rx OTC NSAIDs)
-    const isOtcNsaid = /ibuprofen|combiflam|brufen|diclofenac|aceclofenac|naproxen|meftal/.test(lower);
+    const isOtcNsaid = OTC_NSAID_RE.test(lower);
     if (isOtcNsaid && nsaidAllergyOwners) {
       priorityRank = 1;
       badges.push({ label: `Avoid · ${nsaidAllergyOwners}`, tone: 'rose', icon: 'alert-circle' });
@@ -204,6 +338,30 @@ export function evaluateItemCareFit(
         ? `Safety first (#1): blocked for ${nsaidAllergyOwners}'s NSAID allergy — consider Paracetamol after checking with doctor.`
         : null;
       return { badges, whyNote, swapSuggestion, priorityRank, collisionNote };
+    }
+
+    // Rank 2: Drug × Drug caution for OTC NSAIDs with Ecosprin / ARB / ACE
+    if (isOtcNsaid && (aspirinHit || arbHit)) {
+      priorityRank = 2;
+      const medPair = [aspirinHit?.med.name, arbHit?.med.name].filter(Boolean).join(' & ');
+      const ownerLabel = aspirinHit?.ownerName || arbHit?.ownerName || 'family';
+      badges.push({ label: 'Ask doctor (painkiller)', tone: 'amber', icon: 'warning' });
+      whyNote = aspirinHit && arbHit
+        ? `${ownerLabel} takes ${medPair}. Painkillers like this can irritate the stomach, cause bleeding, or make blood pressure harder to control. Ask your doctor before giving it.`
+        : aspirinHit
+        ? `${ownerLabel} takes ${aspirinHit.med.name}. This painkiller can raise stomach bleeding risk and weaken heart protection. Ask your doctor first.`
+        : `${ownerLabel} takes ${arbHit!.med.name}. This painkiller can make blood pressure harder to control and strain the kidneys. Ask your doctor first.`;
+      if (isEveryone) {
+        collisionNote = `Medicine check (#2): flagged alongside ${medPair} for ${ownerLabel}.`;
+      }
+    }
+
+    // Timing tip: Calcium or Iron supplement × Thyroid medication
+    if ((CALCIUM_MED_RE.test(lower) || IRON_MED_RE.test(lower)) && thyroidHit) {
+      priorityRank = priorityRank ?? 2;
+      badges.push({ label: 'Keep 4 hrs from thyroid med', tone: 'sky', icon: 'bulb-outline' });
+      const timingMsg = `Calcium and iron can block ${thyroidHit.med.name} (${thyroidHit.ownerName}) from absorbing properly. Take them at least 4 hours apart — confirm timing with your doctor.`;
+      whyNote = whyNote ? `${whyNote} · ${timingMsg}` : timingMsg;
     }
 
     const matchedMed = scopedMeds.find((m) => {
@@ -255,11 +413,30 @@ export function evaluateItemCareFit(
   }
 
   // Grocery care-fit evaluation (zero invented prices!)
-  if (lower.includes('spinach') || lower.includes('palak')) {
-    if (hasLowIron) {
+  if (lower.includes('grapefruit') || lower.includes('pomelo') || lower.includes('chakotra')) {
+    if (statinHit) {
       priorityRank = 2;
+      badges.push({ label: 'Ask doctor (statin)', tone: 'amber', icon: 'warning' });
+      whyNote = `${statinHit.ownerName} takes ${statinHit.med.name} for cholesterol. Grapefruit and pomelo can make this medicine build up too much in the body — ask your doctor before buying.`;
+      if (isEveryone) {
+        collisionNote = `Food & medicine check (#2): flagged for ${statinHit.ownerName}'s ${statinHit.med.name}.`;
+      }
+    }
+  } else if (lower.includes('spinach') || lower.includes('palak') || lower.includes('kale')) {
+    if (warfarinHit) {
+      priorityRank = 2;
+      badges.push({ label: 'Ask doctor (leafy greens)', tone: 'amber', icon: 'warning' });
+      whyNote = `${warfarinHit.ownerName} takes ${warfarinHit.med.name}. Leafy greens have Vitamin K, which can change how this blood thinner works — keep eating them in steady amounts and check with your doctor before big changes.`;
+      if (isEveryone) {
+        collisionNote = `Food & medicine check (#2): Vitamin K note for ${warfarinHit.ownerName}'s ${warfarinHit.med.name}.`;
+      }
+    }
+    if (hasLowIron) {
+      priorityRank = priorityRank ?? 2;
       badges.push({ label: 'Low Iron match', tone: 'emerald', icon: 'checkmark-circle' });
-      whyNote = 'Recommended from lab history (Low Iron) — rich in natural iron & folate.';
+      if (!whyNote) {
+        whyNote = 'Recommended from lab history (Low Iron) — rich in natural iron & folate.';
+      }
     }
     if (hasBp) badges.push({ label: 'BP-friendly', tone: 'emerald', icon: 'checkmark-circle' });
     if (hasDiabetes) badges.push({ label: 'Low GI', tone: 'emerald', icon: 'leaf-outline' });
@@ -281,6 +458,12 @@ export function evaluateItemCareFit(
   } else if (lower.includes('almond') && (lower.includes('yogurt') || lower.includes('curd'))) {
     badges.push({ label: 'No Curd safe', tone: 'emerald', icon: 'checkmark-circle' });
     whyNote = 'Dairy-free, unsweetened probiotic option matching your No Curd rule.';
+  } else if (lower.includes('milk') || lower.includes('doodh') || lower.includes('paneer')) {
+    if (ironHit) {
+      priorityRank = 4;
+      badges.push({ label: 'Keep 2 hrs from iron med', tone: 'sky', icon: 'bulb-outline' });
+      whyNote = `Calcium in milk and paneer slows iron absorption. Take ${ironHit.med.name} (${ironHit.ownerName}) at least 2 hours apart from dairy.`;
+    }
   } else if (lower.includes('dahi') || lower.includes('curd')) {
     if (isRuleOn('no_curd')) {
       priorityRank = 3;
@@ -305,6 +488,11 @@ export function evaluateItemCareFit(
       if (isEveryone) {
         collisionNote = `For Everyone: applied ${[bpOwners, diabOwners].filter(Boolean).join(' & ') || 'household'} care tip over regular sweetened curd.`;
       }
+    }
+    if (ironHit && !isRuleOn('no_curd')) {
+      badges.push({ label: 'Keep 2 hrs from iron med', tone: 'sky', icon: 'bulb-outline' });
+      const ironTip = `Calcium in curd slows iron absorption — take ${ironHit.med.name} (${ironHit.ownerName}) at least 2 hours apart.`;
+      whyNote = whyNote ? `${whyNote} · ${ironTip}` : ironTip;
     }
   } else if (lower.includes('gluten-free') && lower.includes('atta')) {
     badges.push({ label: 'Gluten-free match', tone: 'emerald', icon: 'checkmark-circle' });
@@ -346,27 +534,40 @@ export function evaluateItemCareFit(
         reason: 'Higher fiber and lower glycemic impact for mild diabetes management.',
       };
     }
-  } else if (lower.includes('salt') && !lower.includes('lite') && !lower.includes('low')) {
+  } else if (lower.includes('salt') && !lower.includes('lite') && !lower.includes('low') && !lower.includes('potassium') && !lower.includes('kcl')) {
     if (hasBp) {
       priorityRank = 2;
       badges.push({ label: 'High sodium', tone: 'amber', icon: 'warning' });
-      whyNote = 'Low-sodium salt is safer when managing BP / Hypertension.';
+      whyNote = arbHit
+        ? `Keep sodium intake modest for BP. Note: ${arbHit.ownerName} takes ${arbHit.med.name} — ask doctor before using potassium-based salt substitutes.`
+        : 'Low-sodium salt is safer when managing BP / Hypertension.';
       if (isEveryone) {
         collisionNote = `For Everyone: prioritized ${bpOwners || 'BP / Low Sodium'} care (#2) over regular table salt.`;
       }
       swapSuggestion = {
         kind: 'health_swap',
         tone: 'amber',
-        label: 'Swap → Tata Salt Lite',
+        label: arbHit ? 'Swap → Salt Lite (ask doctor)' : 'Swap → Tata Salt Lite',
         targetName: 'Tata Salt Lite Low Sodium Salt',
         searchQuery: 'tata salt lite low sodium',
-        filterLabel: 'BP / Hypertension',
-        reason: '~15% lower sodium than regular iodised salt.',
+        filterLabel: arbHit ? 'BP · Check KCl with doctor' : 'BP / Hypertension',
+        reason: arbHit
+          ? `~15% lower sodium, but contains potassium (KCl) — confirm with doctor alongside ${arbHit.med.name}.`
+          : '~15% lower sodium than regular iodised salt.',
       };
     }
-  } else if (lower.includes('salt lite') || lower.includes('low sodium')) {
-    badges.push({ label: 'BP-friendly', tone: 'emerald', icon: 'checkmark-circle' });
-    whyNote = 'Lower sodium choice aligned with BP management.';
+  } else if (lower.includes('salt lite') || lower.includes('low sodium') || lower.includes('potassium salt') || /\bkcl\b/.test(lower)) {
+    if (arbHit) {
+      priorityRank = 2;
+      badges.push({ label: 'Ask doctor (potassium)', tone: 'amber', icon: 'warning' });
+      whyNote = `${arbHit.ownerName} takes ${arbHit.med.name}. Low-sodium salts swap in potassium, which can build up in the blood with this BP medicine — ask your doctor before switching from regular salt.`;
+      if (isEveryone) {
+        collisionNote = `Food & medicine check (#2): potassium note overrides the BP-friendly tag for ${arbHit.ownerName}'s ${arbHit.med.name}.`;
+      }
+    } else {
+      badges.push({ label: 'BP-friendly', tone: 'emerald', icon: 'checkmark-circle' });
+      whyNote = 'Lower sodium choice aligned with BP management.';
+    }
   } else if (lower.includes('biscuit') || lower.includes('namkeen') || lower.includes('salted')) {
     if (hasBp || hasDiabetes) {
       priorityRank = 2;

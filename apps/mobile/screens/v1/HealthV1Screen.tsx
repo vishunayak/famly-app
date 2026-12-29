@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { MedicalRecord, SymptomLogEntry } from '@famly/shared';
-import { apiClient } from '../../services/apiClient';
+import type { GenericSaltAlternative, MedicalRecord, SymptomLogEntry } from '@famly/shared';
+import * as Clipboard from 'expo-clipboard';
+import { APP_CONFIG, apiClient } from '../../services/apiClient';
+import { getActiveDrugPantryAlerts } from '../../services/careIntelligence';
 import {
+  Linking,
   Modal,
   Pressable,
   ScrollView,
@@ -164,6 +167,8 @@ export const HealthV1Screen: React.FC = () => {
     familyMembers,
     openProfileSheet,
     medicines,
+    rules,
+    orderHistory,
     addMedicine,
     prescriptions,
     addOrOverridePrescription,
@@ -172,7 +177,9 @@ export const HealthV1Screen: React.FC = () => {
     addMedToCart,
   } = useFamlyV1();
 
-  const [selectedMember, setSelectedMember] = useState<string>('all');
+  const [selectedMember, setSelectedMember] = useState<string>(
+    () => familyMembers[0]?.id || 'all'
+  );
   const [section, setSection] = useState<MainSection>('records');
   const [recordFilter, setRecordFilter] = useState<RecordFilter>('active');
   const [detailRx, setDetailRx] = useState<SavedPrescription | null>(null);
@@ -180,6 +187,9 @@ export const HealthV1Screen: React.FC = () => {
   const [apiLive, setApiLive] = useState(false);
   const [symptomSummary, setSymptomSummary] = useState('3 mentions of morning dizziness in the last 14 days');
   const [symptomEntries, setSymptomEntries] = useState<SymptomLogEntry[]>([]);
+  const [doctorPackOpen, setDoctorPackOpen] = useState(false);
+  const [genericSwaps, setGenericSwaps] = useState<GenericSaltAlternative[]>([]);
+  const [briefCopied, setBriefCopied] = useState(false);
 
   const mapApiRecord = (r: MedicalRecord): SavedPrescription => ({
     id: r.id,
@@ -224,62 +234,219 @@ export const HealthV1Screen: React.FC = () => {
 
   useEffect(() => {
     refreshBackendRecords();
+    apiClient
+      .listGenericSwaps()
+      .then((res) => setGenericSwaps(res.alternatives || []))
+      .catch(() => setGenericSwaps([]));
   }, []);
+
+  const doctorPackMember = useMemo(() => {
+    if (selectedMember === 'all') return null;
+    return familyMembers.find((m) => m.id === selectedMember) || null;
+  }, [selectedMember, familyMembers]);
+
+  const doctorPackMeds = useMemo(() => {
+    return doctorPackMember
+      ? medicines.filter((m) => m.memberId === doctorPackMember.id)
+      : medicines;
+  }, [doctorPackMember, medicines]);
+
+  const doctorPackAlerts = useMemo(() => {
+    return getActiveDrugPantryAlerts({
+      targetName: doctorPackMember ? doctorPackMember.callName : 'Everyone',
+      familyMembers,
+      medicines,
+      rules,
+      guardrails: [],
+      genericAlts: genericSwaps,
+    });
+  }, [doctorPackMember, familyMembers, medicines, rules, genericSwaps]);
+
+  const doctorPackGenericQuestions = useMemo(() => {
+    return genericSwaps.filter((g) => {
+      const first = g.brandedName.toLowerCase().split(/\s+/)[0];
+      return first.length >= 3 && doctorPackMeds.some((m) => m.name.toLowerCase().includes(first));
+    });
+  }, [genericSwaps, doctorPackMeds]);
+
+  const doctorPackRecentOrders = useMemo(() => {
+    if (!doctorPackMember) return orderHistory.slice(0, 5);
+    const memberMedIds = new Set(doctorPackMeds.map((m) => m.id));
+    const memberMedKeywords = doctorPackMeds
+      .map((m) => m.name.toLowerCase().split(/\s+/)[0])
+      .filter((w) => w.length >= 4);
+    return orderHistory
+      .filter((ord) =>
+        (ord.items || []).some((it) => {
+          if (it.linkedHealthMedId && memberMedIds.has(it.linkedHealthMedId)) return true;
+          const nm = (it.name || '').toLowerCase();
+          return memberMedKeywords.some((kw) => nm.includes(kw));
+        })
+      )
+      .slice(0, 5);
+  }, [doctorPackMember, doctorPackMeds, orderHistory]);
+
+  const buildDoctorBriefText = () => {
+    const today = new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+    const header = doctorPackMember
+      ? `${doctorPackMember.fullName} (${doctorPackMember.callName}, ${doctorPackMember.relationTag}) · Age ${doctorPackMember.age} · Blood ${doctorPackMember.bloodGroup}`
+      : `Family Summary (${familyMembers.map((m) => m.callName).join(', ') || 'Household'})`;
+    const lines: string[] = [
+      `DOCTOR-VISIT BRIEF (${today})`,
+      `Prepared via ${APP_CONFIG.appName}`,
+      '',
+      `PATIENT: ${header}`,
+    ];
+    if (doctorPackMember) {
+      if (doctorPackMember.conditions) lines.push(`Conditions: ${doctorPackMember.conditions}`);
+      if (doctorPackMember.allergies) lines.push(`Allergies: ${doctorPackMember.allergies}`);
+    } else {
+      familyMembers.forEach((m) => {
+        lines.push(`- ${m.callName}: ${m.conditions || 'No conditions logged'}${m.allergies ? ` | Allergies: ${m.allergies}` : ''}`);
+      });
+    }
+
+    lines.push('', `ACTIVE MEDICINES (${doctorPackMeds.length}):`);
+    if (doctorPackMeds.length === 0) {
+      lines.push('- None on file');
+    } else {
+      doctorPackMeds.forEach((m) => {
+        lines.push(`- ${m.name} (${m.dosage}) · ${m.timing}${m.sourceDoctor ? ` [${m.sourceDoctor}]` : ''} · Refill in ${m.refillInDays}d`);
+      });
+    }
+
+    lines.push('', `RECENT SYMPTOMS (${symptomEntries.length}):`);
+    lines.push(symptomSummary);
+    symptomEntries.slice(0, 5).forEach((s) => {
+      lines.push(`- [${s.displayTime}] ${s.memberCallName} · ${s.symptomTag}: "${s.originalMessage}"`);
+    });
+
+    if (doctorPackAlerts.length > 0) {
+      lines.push('', `DRUG × PANTRY CHECKS TO CONFIRM (${doctorPackAlerts.length}):`);
+      doctorPackAlerts.forEach((a) => {
+        lines.push(`- ${a.itemLabel} × ${a.medName}: ${a.detail}`);
+      });
+    }
+
+    if (doctorPackGenericQuestions.length > 0) {
+      lines.push('', `SAME-SALT GENERIC QUESTIONS (CONFIRM WITH DOCTOR):`);
+      doctorPackGenericQuestions.forEach((g) => {
+        lines.push(`- Switch ${g.brandedName} (₹${g.brandedPriceInr}) → ${g.genericName} (${g.saltComposition}, ₹${g.genericPriceInr})?`);
+      });
+    }
+
+    if (doctorPackRecentOrders.length > 0) {
+      lines.push('', `RECENT ORDERS (${doctorPackRecentOrders.length}):`);
+      doctorPackRecentOrders.forEach((o) => {
+        lines.push(`- ${o.date}: ${o.title} · ₹${o.total}${o.stores.length ? ` (${o.stores.join(', ')})` : ''}`);
+      });
+    }
+
+    return lines.join('\n');
+  };
+
+  const handleCopyDoctorBrief = async () => {
+    await Clipboard.setStringAsync(buildDoctorBriefText()).catch(() => undefined);
+    setBriefCopied(true);
+    showToast('Doctor-Visit Brief copied', 'success');
+    setTimeout(() => setBriefCopied(false), 2200);
+  };
+
+  const handleShareDoctorBrief = async () => {
+    const text = buildDoctorBriefText();
+    await Clipboard.setStringAsync(text).catch(() => undefined);
+    Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => {
+      showToast('Copied brief — paste in WhatsApp', 'info');
+    });
+  };
 
   useEffect(() => {
     let mounted = true;
+    const FALLBACK_SYMPTOMS: SymptomLogEntry[] = [
+      {
+        id: 'sym_1',
+        householdId: 'demo-household',
+        memberId: 'fam_papa',
+        memberCallName: 'Papa',
+        symptomTag: 'Morning Dizziness',
+        originalMessage: 'Beta, subah se thoda chakkar aa raha hai',
+        source: 'whatsapp_voice',
+        severity: 'moderate',
+        loggedAt: '2026-12-26T08:15:00.000Z',
+        displayTime: 'Yesterday, 8:15 AM',
+      },
+      {
+        id: 'sym_2',
+        householdId: 'demo-household',
+        memberId: 'fam_papa',
+        memberCallName: 'Papa',
+        symptomTag: 'Morning Dizziness',
+        originalMessage: 'Aaj phir uthte waqt halka chakkar laga',
+        source: 'whatsapp_voice',
+        severity: 'mild',
+        loggedAt: '2026-12-21T07:50:00.000Z',
+        displayTime: '21 Dec, 7:50 AM',
+      },
+      {
+        id: 'sym_3',
+        householdId: 'demo-household',
+        memberId: 'fam_papa',
+        memberCallName: 'Papa',
+        symptomTag: 'Morning Dizziness',
+        originalMessage: 'Subah BP goli ke baad thoda halka chakkar tha',
+        source: 'whatsapp_text',
+        severity: 'mild',
+        loggedAt: '2026-12-15T09:10:00.000Z',
+        displayTime: '15 Dec, 9:10 AM',
+      },
+    ];
+
+    const buildSummary = (entries: SymptomLogEntry[], forMemberId: string) => {
+      const m = familyMembers.find((f) => f.id === forMemberId);
+      const who = m ? m.callName : 'family';
+      if (entries.length === 0) {
+        return forMemberId === 'all'
+          ? 'No symptoms logged yet'
+          : `No symptoms logged for ${who} yet`;
+      }
+      const tags = new Map<string, number>();
+      entries.forEach((e) => tags.set(e.symptomTag, (tags.get(e.symptomTag) || 0) + 1));
+      const top = Array.from(tags.entries()).sort((a, b) => b[1] - a[1])[0];
+      if (top && top[1] > 1) {
+        return `${top[1]} mentions of ${top[0].toLowerCase()} (${forMemberId === 'all' ? 'across family' : who})`;
+      }
+      return `${entries.length} logged symptom${entries.length === 1 ? '' : 's'} for ${who}`;
+    };
+
     apiClient
       .listSymptoms(selectedMember)
       .then((res) => {
         if (!mounted) return;
-        setSymptomSummary(res.summary);
-        setSymptomEntries(res.entries || []);
+        const raw = res.entries || [];
+        const scoped =
+          selectedMember === 'all'
+            ? raw
+            : raw.filter((e) => e.memberId === selectedMember);
+        setSymptomEntries(scoped);
+        setSymptomSummary(
+          scoped.length > 0 && res.summary && selectedMember === 'all'
+            ? res.summary
+            : buildSummary(scoped, selectedMember)
+        );
       })
       .catch(() => {
         if (!mounted) return;
-        setSymptomEntries([
-          {
-            id: 'sym_1',
-            householdId: 'demo-household',
-            memberId: 'fam_papa',
-            memberCallName: 'Papa',
-            symptomTag: 'Morning Dizziness',
-            originalMessage: 'Beta, subah se thoda chakkar aa raha hai',
-            source: 'whatsapp_voice',
-            severity: 'moderate',
-            loggedAt: '2026-12-26T08:15:00.000Z',
-            displayTime: 'Yesterday, 8:15 AM',
-          },
-          {
-            id: 'sym_2',
-            householdId: 'demo-household',
-            memberId: 'fam_papa',
-            memberCallName: 'Papa',
-            symptomTag: 'Morning Dizziness',
-            originalMessage: 'Aaj phir uthte waqt halka chakkar laga',
-            source: 'whatsapp_voice',
-            severity: 'mild',
-            loggedAt: '2026-12-21T07:50:00.000Z',
-            displayTime: '21 Dec, 7:50 AM',
-          },
-          {
-            id: 'sym_3',
-            householdId: 'demo-household',
-            memberId: 'fam_papa',
-            memberCallName: 'Papa',
-            symptomTag: 'Morning Dizziness',
-            originalMessage: 'Subah BP goli ke baad thoda halka chakkar tha',
-            source: 'whatsapp_text',
-            severity: 'mild',
-            loggedAt: '2026-12-15T09:10:00.000Z',
-            displayTime: '15 Dec, 9:10 AM',
-          },
-        ]);
+        const scoped =
+          selectedMember === 'all'
+            ? FALLBACK_SYMPTOMS
+            : FALLBACK_SYMPTOMS.filter((e) => e.memberId === selectedMember);
+        setSymptomEntries(scoped);
+        setSymptomSummary(buildSummary(scoped, selectedMember));
       });
     return () => {
       mounted = false;
     };
-  }, [selectedMember]);
+  }, [selectedMember, familyMembers]);
 
   const effectiveRecords = apiLive && apiRecords !== null ? apiRecords : prescriptions;
 
@@ -602,82 +769,47 @@ export const HealthV1Screen: React.FC = () => {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
-        {/* Feature 3: Compact Voice-Note Symptom Timeline (ready for doctor visits) */}
-        <Card style={{ marginTop: 10, marginBottom: 12, padding: 14, gap: 8, backgroundColor: '#FFF7ED', borderColor: '#FED7AA', borderWidth: 1 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
-              <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: '#EA580C', alignItems: 'center', justifyContent: 'center' }}>
-                <Ionicons name="pulse" size={14} color="#FFFFFF" />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#9A3412', letterSpacing: 0.4 }}>
-                  SYMPTOM TIMELINE • WHATSAPP LOG
-                </Text>
-                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#7C2D12', marginTop: 1 }}>
-                  {symptomSummary}
-                </Text>
-              </View>
-            </View>
-          </View>
-          {symptomEntries.slice(0, 3).map((entry) => (
-            <View
-              key={entry.id}
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 8,
-                paddingTop: 7,
-                borderTopWidth: 1,
-                borderTopColor: '#FFEDD5',
-              }}
-            >
-              <Ionicons
-                name={entry.source === 'whatsapp_text' ? 'chatbubble-ellipses' : 'mic'}
-                size={13}
-                color="#C2410C"
-              />
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 12, fontWeight: '700', color: '#431407' }}>
-                  {entry.memberCallName} · {entry.symptomTag}
-                </Text>
-                <Text style={{ fontSize: 11.5, color: '#7C2D12' }} numberOfLines={1}>
-                  “{entry.originalMessage}”
-                </Text>
-              </View>
-              <Text style={{ fontSize: 10.5, fontWeight: '600', color: '#9A3412' }}>
-                {entry.displayTime}
-              </Text>
-            </View>
-          ))}
-        </Card>
-
-        {/* Backend Source Indicator */}
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-          <Text style={{ fontSize: 11.5, color: '#64748B', fontWeight: '600' }}>
-            {apiLive
-              ? 'Synced with medical-service (ENABLE_SEED_DATA)'
-              : 'Showing local data (start API Gateway on :8080 to sync)'}
-          </Text>
-          <View
-            style={{
-              paddingHorizontal: 9,
-              paddingVertical: 3,
-              borderRadius: 999,
-              backgroundColor: apiLive ? '#DCFCE7' : '#FEF3C7',
-            }}
-          >
-            <Text style={{ fontSize: 10.5, fontWeight: '800', color: apiLive ? '#047857' : '#B45309' }}>
-              {apiLive ? 'API Live' : 'Local Mode'}
-            </Text>
-          </View>
-        </View>
-
-        {/* Family Member Switcher Pill Bar */}
+        {/* 1. Member Switcher at TOP so everything below clearly scopes to the selected person */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.memberRow}
+          contentContainerStyle={[styles.memberRow, { marginTop: 10, marginBottom: 10 }]}
         >
+          {familyMembers.map((m) => {
+            const active = selectedMember === m.id;
+            const initial = (m.callName || '?').slice(0, 1).toUpperCase();
+            return (
+              <Pressable
+                key={m.id}
+                onPress={() => setSelectedMember(m.id)}
+                style={[
+                  styles.memberPill,
+                  { flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 6 },
+                  active && styles.memberPillActive,
+                ]}
+              >
+                <View
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: 11,
+                    backgroundColor: active ? 'rgba(255,255,255,0.22)' : '#E2E8F0',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: '800', color: active ? '#FFFFFF' : '#334155' }}>
+                    {initial}
+                  </Text>
+                </View>
+                <Text
+                  style={[styles.memberPillText, active && { color: '#FFFFFF' }]}
+                >
+                  {m.callName}
+                </Text>
+              </Pressable>
+            );
+          })}
           <Pressable
             onPress={() => setSelectedMember('all')}
             style={[
@@ -691,30 +823,275 @@ export const HealthV1Screen: React.FC = () => {
                 selectedMember === 'all' && { color: '#FFFFFF' },
               ]}
             >
-              All ({prescriptions.filter((r) => r.status === 'active').length})
+              All ({effectiveRecords.filter((r) => r.status === 'active').length})
             </Text>
           </Pressable>
-          {familyMembers.map((m) => {
-            const active = selectedMember === m.id;
-            return (
-              <Pressable
-                key={m.id}
-                onPress={() => setSelectedMember(m.id)}
-                style={[styles.memberPill, active && styles.memberPillActive]}
-              >
-                <Text
-                  style={[styles.memberPillText, active && { color: '#FFFFFF' }]}
-                >
-                  {m.callName}
-                </Text>
-              </Pressable>
-            );
-          })}
           <Pressable onPress={openProfileSheet} style={styles.addMemberPill}>
             <Ionicons name="add" size={14} color={COLORS.primaryDark} />
             <Text style={styles.addMemberText}>Add</Text>
           </Pressable>
         </ScrollView>
+
+        {/* 2. Selected Member Health Overview + 1-Tap Doctor-Visit Pack */}
+        {doctorPackMember ? (
+          <Card style={{ marginBottom: 12, padding: 14, gap: 10, borderWidth: 1, borderColor: '#CCFBF1', backgroundColor: '#FFFFFF' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}>
+              <View
+                style={{
+                  width: 40,
+                  height: 40,
+                  borderRadius: 20,
+                  backgroundColor: '#0F766E',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Text style={{ fontSize: 16, fontWeight: '800', color: '#FFFFFF' }}>
+                  {(doctorPackMember.callName || '?').slice(0, 1).toUpperCase()}
+                </Text>
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.textPrimary }}>
+                  {doctorPackMember.fullName}
+                  <Text style={{ fontWeight: '600', color: COLORS.textSecondary }}> · {doctorPackMember.callName}</Text>
+                </Text>
+                <Text style={{ fontSize: 11.5, color: COLORS.textSecondary, fontWeight: '600' }}>
+                  {[
+                    doctorPackMember.relationTag,
+                    doctorPackMember.age,
+                    doctorPackMember.bloodGroup ? `Blood ${doctorPackMember.bloodGroup}` : null,
+                    doctorPackMember.preferredLanguage && doctorPackMember.preferredLanguage !== 'English'
+                      ? `WhatsApp: ${doctorPackMember.preferredLanguage}`
+                      : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              </View>
+              <View
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                  borderRadius: 999,
+                  backgroundColor: apiLive ? '#DCFCE7' : '#FEF3C7',
+                }}
+              >
+                <Text style={{ fontSize: 10, fontWeight: '800', color: apiLive ? '#047857' : '#B45309' }}>
+                  {apiLive ? 'Synced live' : 'Local mode'}
+                </Text>
+              </View>
+            </View>
+
+            {/* Condition & Allergy Chips */}
+            {(doctorPackMember.conditions || (doctorPackMember.allergies && !/^none/i.test(doctorPackMember.allergies.trim()))) ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {(doctorPackMember.conditions || '')
+                  .split(/[,;]+/)
+                  .map((c) => c.trim())
+                  .filter(Boolean)
+                  .map((cond) => (
+                    <View
+                      key={cond}
+                      style={{
+                        paddingHorizontal: 9,
+                        paddingVertical: 4,
+                        borderRadius: 999,
+                        backgroundColor: '#F1F5F9',
+                      }}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#334155' }}>{cond}</Text>
+                    </View>
+                  ))}
+                {doctorPackMember.allergies && !/^none/i.test(doctorPackMember.allergies.trim()) ? (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      paddingHorizontal: 9,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                      backgroundColor: '#FFF1F2',
+                      borderWidth: 1,
+                      borderColor: '#FECDD3',
+                    }}
+                  >
+                    <Ionicons name="alert-circle" size={11} color="#BE123C" />
+                    <Text style={{ fontSize: 11, fontWeight: '800', color: '#BE123C' }}>
+                      Allergy: {doctorPackMember.allergies}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {/* Scoped 1-Tap Doctor-Visit Pack CTA */}
+            <Pressable
+              onPress={() => setDoctorPackOpen(true)}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                padding: 11,
+                borderRadius: RADIUS.md,
+                backgroundColor: pressed ? '#CCFBF1' : '#F0FDFA',
+                borderWidth: 1,
+                borderColor: '#99F6E4',
+              })}
+            >
+              <Ionicons name="document-text" size={18} color="#0F766E" />
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F766E' }}>
+                  {doctorPackMember.callName}&apos;s Doctor-Visit Pack
+                </Text>
+                <Text style={{ fontSize: 11, color: '#115E59', marginTop: 1 }}>
+                  {doctorPackMeds.length} active Rx · {symptomEntries.length} symptom{symptomEntries.length === 1 ? '' : 's'} · {doctorPackAlerts.length} food/drug check{doctorPackAlerts.length === 1 ? '' : 's'}
+                </Text>
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#0F766E' }}>
+                <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>Open</Text>
+                <Ionicons name="chevron-forward" size={12} color="#FFFFFF" />
+              </View>
+            </Pressable>
+          </Card>
+        ) : (
+          <Card style={{ marginBottom: 12, padding: 13, gap: 8, backgroundColor: '#F0FDFA', borderWidth: 1, borderColor: '#99F6E4' }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F766E' }}>
+                  Pick a family member for a Doctor-Visit Pack
+                </Text>
+                <Text style={{ fontSize: 11.5, color: '#115E59', marginTop: 1 }}>
+                  So allergies, prescriptions, and symptoms never get mixed up.
+                </Text>
+              </View>
+              <View
+                style={{
+                  paddingHorizontal: 8,
+                  paddingVertical: 3,
+                  borderRadius: 999,
+                  backgroundColor: apiLive ? '#DCFCE7' : '#FEF3C7',
+                }}
+              >
+                <Text style={{ fontSize: 10, fontWeight: '800', color: apiLive ? '#047857' : '#B45309' }}>
+                  {apiLive ? 'Synced live' : 'Local mode'}
+                </Text>
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+              {familyMembers.map((m) => (
+                <Pressable
+                  key={`pick-${m.id}`}
+                  onPress={() => setSelectedMember(m.id)}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 4,
+                    paddingHorizontal: 11,
+                    paddingVertical: 6,
+                    borderRadius: 999,
+                    backgroundColor: '#FFFFFF',
+                    borderWidth: 1,
+                    borderColor: '#0F766E',
+                  }}
+                >
+                  <Ionicons name="document-text-outline" size={12} color="#0F766E" />
+                  <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F766E' }}>
+                    {m.callName}&apos;s Pack
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </Card>
+        )}
+
+        {/* 3. Member-Scoped Voice-Note Symptom Timeline */}
+        <Card
+          style={{
+            marginBottom: 12,
+            padding: 14,
+            gap: 8,
+            backgroundColor: symptomEntries.length > 0 ? '#FFF7ED' : '#F8FAFC',
+            borderColor: symptomEntries.length > 0 ? '#FED7AA' : '#E2E8F0',
+            borderWidth: 1,
+          }}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <View
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 14,
+                backgroundColor: symptomEntries.length > 0 ? '#EA580C' : '#94A3B8',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Ionicons name="pulse" size={14} color="#FFFFFF" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: '800',
+                  color: symptomEntries.length > 0 ? '#9A3412' : '#475569',
+                  letterSpacing: 0.4,
+                }}
+              >
+                {doctorPackMember
+                  ? `${doctorPackMember.callName.toUpperCase()}'S SYMPTOM TIMELINE`
+                  : 'FAMILY SYMPTOM TIMELINE'}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 12.5,
+                  fontWeight: '700',
+                  color: symptomEntries.length > 0 ? '#7C2D12' : '#64748B',
+                  marginTop: 1,
+                }}
+              >
+                {symptomSummary}
+              </Text>
+            </View>
+          </View>
+          {symptomEntries.length === 0 ? (
+            <Text style={{ fontSize: 11.5, color: '#64748B', lineHeight: 16 }}>
+              Send a WhatsApp voice note or message mentioning{' '}
+              {doctorPackMember ? doctorPackMember.callName : 'a family member'} and it&apos;ll be logged here automatically.
+            </Text>
+          ) : (
+            symptomEntries.slice(0, 3).map((entry) => (
+              <View
+                key={entry.id}
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingTop: 7,
+                  borderTopWidth: 1,
+                  borderTopColor: '#FFEDD5',
+                }}
+              >
+                <Ionicons
+                  name={entry.source === 'whatsapp_text' ? 'chatbubble-ellipses' : 'mic'}
+                  size={13}
+                  color="#C2410C"
+                />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#431407' }}>
+                    {doctorPackMember ? entry.symptomTag : `${entry.memberCallName} · ${entry.symptomTag}`}
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: '#7C2D12' }} numberOfLines={1}>
+                    “{entry.originalMessage}”
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 10.5, fontWeight: '600', color: '#9A3412' }}>
+                  {entry.displayTime}
+                </Text>
+              </View>
+            ))
+          )}
+        </Card>
 
         {/* Clean 2-Mode Switcher */}
         <View style={styles.mainSeg}>
@@ -1407,6 +1784,175 @@ export const HealthV1Screen: React.FC = () => {
               ))}
             </View>
             <Button label="Save & Sync" onPress={handleSaveMed} fullWidth />
+          </View>
+        </View>
+      </Modal>
+
+      {/* Doctor-Visit Pack Modal (100% real data, ready to share or show doctor) */}
+      <Modal
+        visible={doctorPackOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setDoctorPackOpen(false)}
+      >
+        <View style={styles.backdrop}>
+          <Pressable style={{ flex: 1 }} onPress={() => setDoctorPackOpen(false)} />
+          <View style={[styles.sheet, { maxHeight: '90%', paddingBottom: 18 }]}>
+            <View style={styles.handle} />
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#0F766E', letterSpacing: 0.4 }}>
+                  DOCTOR-VISIT PACK
+                </Text>
+                <Text style={{ fontSize: 17, fontWeight: '800', color: COLORS.textPrimary, marginTop: 1 }}>
+                  {doctorPackMember ? `${doctorPackMember.fullName} (${doctorPackMember.callName})` : 'Household Health Brief'}
+                </Text>
+              </View>
+              <Pressable onPress={() => setDoctorPackOpen(false)} style={{ padding: 6 }}>
+                <Ionicons name="close" size={22} color={COLORS.textSecondary} />
+              </Pressable>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 12, paddingVertical: 12 }}>
+              {/* Profile & Allergies */}
+              <View style={{ backgroundColor: '#F8FAFC', borderRadius: RADIUS.md, padding: 12, borderWidth: 1, borderColor: '#E2E8F0', gap: 4 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#475569', letterSpacing: 0.4 }}>PROFILE &amp; ALLERGIES</Text>
+                {doctorPackMember ? (
+                  <>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: COLORS.textPrimary }}>
+                      {doctorPackMember.relationTag} · Age {doctorPackMember.age} · Blood {doctorPackMember.bloodGroup}
+                    </Text>
+                    <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>
+                      Conditions: {doctorPackMember.conditions || 'None logged'}
+                    </Text>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: doctorPackMember.allergies && !/^none/i.test(doctorPackMember.allergies) ? '#BE123C' : COLORS.textSecondary }}>
+                      Allergies: {doctorPackMember.allergies || 'None logged'}
+                    </Text>
+                  </>
+                ) : (
+                  familyMembers.map((m) => (
+                    <Text key={m.id} style={{ fontSize: 12, color: COLORS.textPrimary }}>
+                      <Text style={{ fontWeight: '800' }}>{m.callName}</Text> ({m.age}, {m.bloodGroup}): {m.conditions || 'No conditions'}
+                      {m.allergies ? ` · Allergies: ${m.allergies}` : ''}
+                    </Text>
+                  ))
+                )}
+              </View>
+
+              {/* Active Medicines */}
+              <View style={{ backgroundColor: '#F0FDFA', borderRadius: RADIUS.md, padding: 12, borderWidth: 1, borderColor: '#CCFBF1', gap: 6 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#0F766E', letterSpacing: 0.4 }}>
+                  ACTIVE PRESCRIPTIONS ({doctorPackMeds.length})
+                </Text>
+                {doctorPackMeds.length === 0 ? (
+                  <Text style={{ fontSize: 12, color: COLORS.textSecondary }}>No active medicines logged.</Text>
+                ) : (
+                  doctorPackMeds.map((m) => (
+                    <View key={m.id} style={{ paddingTop: 4, borderTopWidth: 1, borderTopColor: '#CCFBF1' }}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: COLORS.textPrimary }}>
+                        {m.name} <Text style={{ fontWeight: '600', color: COLORS.textSecondary }}>· {m.dosage}</Text>
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#0F766E' }}>
+                        {m.timing}{m.sourceDoctor ? ` · ${m.sourceDoctor}` : ''} · Refill in {m.refillInDays}d
+                      </Text>
+                    </View>
+                  ))
+                )}
+              </View>
+
+              {/* Symptom Timeline */}
+              <View style={{ backgroundColor: '#FFF7ED', borderRadius: RADIUS.md, padding: 12, borderWidth: 1, borderColor: '#FED7AA', gap: 6 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#9A3412', letterSpacing: 0.4 }}>
+                  SYMPTOM TIMELINE ({symptomEntries.length})
+                </Text>
+                <Text style={{ fontSize: 12, fontWeight: '700', color: '#7C2D12' }}>{symptomSummary}</Text>
+                {symptomEntries.slice(0, 5).map((entry) => (
+                  <View key={entry.id} style={{ paddingTop: 4, borderTopWidth: 1, borderTopColor: '#FFEDD5' }}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#431407' }}>
+                      {entry.memberCallName} · {entry.symptomTag} <Text style={{ fontWeight: '600', color: '#9A3412' }}>({entry.displayTime})</Text>
+                    </Text>
+                    <Text style={{ fontSize: 11.5, color: '#7C2D12' }}>“{entry.originalMessage}”</Text>
+                  </View>
+                ))}
+              </View>
+
+              {/* Drug x Pantry Checks */}
+              {doctorPackAlerts.length > 0 ? (
+                <View style={{ backgroundColor: '#FFFBEB', borderRadius: RADIUS.md, padding: 12, borderWidth: 1, borderColor: '#FDE68A', gap: 6 }}>
+                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#B45309', letterSpacing: 0.4 }}>
+                    DRUG × PANTRY CHECKS TO DISCUSS ({doctorPackAlerts.length})
+                  </Text>
+                  {doctorPackAlerts.map((a) => (
+                    <View key={a.id} style={{ paddingTop: 4, borderTopWidth: 1, borderTopColor: '#FEF3C7', gap: 2 }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#92400E' }}>
+                        {a.itemLabel} × {a.medName}
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#78350F', lineHeight: 16 }}>{a.detail}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              {/* Exact-salt generic questions */}
+              {doctorPackGenericQuestions.length > 0 ? (
+                <View style={{ backgroundColor: '#ECFDF5', borderRadius: RADIUS.md, padding: 12, borderWidth: 1, borderColor: '#A7F3D0', gap: 6 }}>
+                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#047857', letterSpacing: 0.4 }}>
+                    SAME-SALT QUESTIONS (NEVER AUTO-SWAPPED)
+                  </Text>
+                  {doctorPackGenericQuestions.map((g) => (
+                    <View key={g.id} style={{ paddingTop: 4, borderTopWidth: 1, borderTopColor: '#D1FAE5' }}>
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>
+                        {g.brandedName} (₹{g.brandedPriceInr}) → {g.genericName} (₹{g.genericPriceInr})?
+                      </Text>
+                      <Text style={{ fontSize: 11.5, color: '#047857' }}>
+                        Exact salt: {g.saltComposition} · {g.genericManufacturer}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              {/* Recent Placed Orders */}
+              {doctorPackRecentOrders.length > 0 ? (
+                <View style={{ backgroundColor: '#F8FAFC', borderRadius: RADIUS.md, padding: 12, borderWidth: 1, borderColor: '#E2E8F0', gap: 6 }}>
+                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#475569', letterSpacing: 0.4 }}>
+                    RECENT ORDERS ({doctorPackRecentOrders.length})
+                  </Text>
+                  {doctorPackRecentOrders.map((ord) => (
+                    <View key={ord.id} style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 4, borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: COLORS.textPrimary }}>{ord.title}</Text>
+                        <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>{ord.date} · {ord.stores.join(' · ')}</Text>
+                      </View>
+                      <Text style={{ fontSize: 12.5, fontWeight: '800', color: COLORS.textPrimary }}>₹{ord.total}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
+
+              <Text style={{ fontSize: 11, color: '#64748B', fontStyle: 'italic', lineHeight: 15 }}>
+                All cautions are prompts to confirm with your doctor — never a diagnosis or automatic prescription change.
+              </Text>
+            </ScrollView>
+
+            <View style={{ flexDirection: 'row', gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
+              <Pressable
+                onPress={() => { void handleCopyDoctorBrief(); }}
+                style={{ flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 11, borderRadius: RADIUS.md, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#CBD5E1' }}
+              >
+                <Ionicons name={briefCopied ? 'checkmark-circle' : 'copy-outline'} size={16} color={briefCopied ? '#059669' : COLORS.textPrimary} />
+                <Text style={{ fontSize: 13, fontWeight: '800', color: briefCopied ? '#059669' : COLORS.textPrimary }}>
+                  {briefCopied ? 'Copied!' : 'Copy Brief'}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => { void handleShareDoctorBrief(); }}
+                style={{ flex: 1.4, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 11, borderRadius: RADIUS.md, backgroundColor: '#16A34A' }}
+              >
+                <Ionicons name="logo-whatsapp" size={16} color="#FFFFFF" />
+                <Text style={{ fontSize: 13, fontWeight: '800', color: '#FFFFFF' }}>Share on WhatsApp</Text>
+              </Pressable>
+            </View>
           </View>
         </View>
       </Modal>

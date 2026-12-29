@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { RouteProp, useRoute } from '@react-navigation/native';
+import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import {
   ActivityIndicator,
   Image,
@@ -70,9 +71,9 @@ const VALIDATION_PINCODES = [
 ] as const;
 
 const SEARCH_SAMPLE_QUERIES = [
-  '2 kg palak aur Telma 40 khatam ho raha hai',
-  'Dolo 650, rolled oats, lite salt',
-  'dragonfruit, rare ayurvedic syrup',
+  '2 kg palak, dahi, normal atta, salt, biscuits, Telma 40',
+  'Dolo 650, Ecosprin 75, Shelcal 500, rolled oats, flaxseeds',
+  'Ibuprofen 400, regular salt, dahi',
 ];
 
 function mapSearchPlatformToStore(platform: CatalogPlatformKey): StoreKeyLocal {
@@ -407,12 +408,14 @@ function getSourceInfo(
 export const CartV1Screen: React.FC = () => {
   const { showToast } = useApp();
   const {
+    childName,
     familyMembers,
     rules,
     toggleRule,
     voiceNotes,
     simulateIncomingVoiceNote,
     markVoiceNoteParsed,
+    claimVoiceNote,
     cartBasket,
     orderHistory,
     completeStoreOrder,
@@ -422,6 +425,7 @@ export const CartV1Screen: React.FC = () => {
     rebuildBaseCart,
     toggleBasketSwap,
     applyCareSwapToCartItem,
+    undoCareSwapOnCartItem,
     restoreSkippedItem,
     updateBasketQty,
     removeBasketItem,
@@ -430,6 +434,7 @@ export const CartV1Screen: React.FC = () => {
     parentPinCode,
   } = useFamlyV1();
 
+  const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList, 'CartTab'>>();
   const route = useRoute<RouteProp<MainTabParamList, 'CartTab'>>();
   const [tab, setTab] = useState<CartTab>(route.params?.initialTab || 'active');
 
@@ -478,6 +483,20 @@ export const CartV1Screen: React.FC = () => {
     reopenCreateCart?: boolean;
     isCheckoutStore?: StoreKeyLocal;
   } | null>(null);
+
+  const openFreshCreateCart = () => {
+    setOnDemandText('');
+    setSearchResult(null);
+    setSearchError(null);
+    setSearchLoading(false);
+    setSwappedOrigins({});
+    setActiveSourceNoteId(null);
+    setEditingListInput(false);
+    setPinPickerOpen(false);
+    setPinOverridden(false);
+    setSelectedGeneric(null);
+    setOnDemandOpen(true);
+  };
 
   const openBrowserFromSheet = (cfg: {
     url: string;
@@ -817,10 +836,10 @@ export const CartV1Screen: React.FC = () => {
             <Text style={styles.cmpName}>{sheet.currentName}</Text>
             <Text style={styles.cmpBullet}>Keep as originally entered</Text>
           </View>
-          <View style={[styles.cmpCol, { backgroundColor: tone.bg, borderColor: tone.border, borderWidth: 1.5 }]}>
-            <Text style={[styles.cmpKicker, { color: tone.fg }]}>SUGGESTED</Text>
-            <Text style={[styles.cmpName, { color: tone.fg }]}>{sheet.swap.targetName}</Text>
-            <Text style={[styles.cmpBullet, { color: tone.fg }]}>{sheet.swap.filterLabel}</Text>
+          <View style={[styles.cmpCol, { backgroundColor: '#F0FDFA', borderColor: '#99F6E4', borderWidth: 1.5 }]}>
+            <Text style={[styles.cmpKicker, { color: '#0F766E' }]}>SUGGESTED</Text>
+            <Text style={[styles.cmpName, { color: '#0F172A' }]}>{sheet.swap.targetName}</Text>
+            <Text style={[styles.cmpBullet, { color: '#115E59' }]}>{sheet.swap.filterLabel}</Text>
           </View>
         </View>
 
@@ -850,7 +869,7 @@ export const CartV1Screen: React.FC = () => {
             }
             setHealthSwapSheet(null);
           }}
-          style={[styles.primaryCta, { backgroundColor: tone.accent }]}
+          style={[styles.primaryCta, { backgroundColor: '#0F766E' }]}
         >
           <Text style={styles.primaryCtaText}>Use {sheet.swap.targetName}</Text>
         </Pressable>
@@ -896,9 +915,20 @@ export const CartV1Screen: React.FC = () => {
     setPinOverridden(false);
     setOnDemandText(transcript);
     setActiveSourceNoteId(route.params.pendingNoteId || null);
+    setSwappedOrigins({});
+    setSearchError(null);
+    setEditingListInput(false);
+    setPinPickerOpen(false);
+    setSelectedGeneric(null);
     if (route.params.autoOpenCreateCart) {
       setOnDemandOpen(true);
     }
+    navigation.setParams({
+      pendingTranscript: undefined,
+      pendingNoteId: undefined,
+      autoOpenCreateCart: undefined,
+      targetMember: undefined,
+    });
     void handleRunPlatformSearch(transcript, notePin);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route.params?.pendingNoteId, route.params?.pendingTranscript]);
@@ -1170,163 +1200,63 @@ export const CartV1Screen: React.FC = () => {
     <ScreenContainer>
       <Header
         title="Cart"
-        subtitle="Review, compare & checkout"
+        subtitle={
+          activeItems.length > 0
+            ? `${activeStoreCount} store${activeStoreCount === 1 ? '' : 's'} ready${totalSavings > 0 ? ` · Save ₹${totalSavings}` : ''}`
+            : 'Smart lists & live prices'
+        }
         showCart={false}
         rightElement={
-          <Pressable
-            onPress={() => setHealthModalOpen(true)}
-            style={[
-              styles.headerHealthPill,
-              {
-                backgroundColor:
-                  !searchHealth?.reachable
-                    ? '#F1F5F9'
-                    : searchHealth.status === 'degraded'
-                    ? '#FEF3C7'
-                    : '#ECFDF5',
-              },
-            ]}
-          >
-            <View
-              style={[
-                styles.searchStatusDot,
-                {
-                  backgroundColor:
-                    !searchHealth?.reachable
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+            <Pressable
+              onPress={() => setHealthModalOpen(true)}
+              hitSlop={8}
+              style={{
+                width: 30,
+                height: 30,
+                borderRadius: 15,
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1,
+                borderColor: '#E5ECE9',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              accessibilityLabel="Store status and price history"
+            >
+              <View
+                style={[
+                  styles.searchStatusDot,
+                  {
+                    backgroundColor: !searchHealth?.reachable
                       ? '#94A3B8'
                       : searchHealth.status === 'degraded'
                       ? '#F59E0B'
                       : '#10B981',
-                },
-              ]}
-            />
-            <Text
-              style={[
-                styles.headerHealthText,
-                {
-                  color:
-                    !searchHealth?.reachable
-                      ? '#475569'
-                      : searchHealth.status === 'degraded'
-                      ? '#92400E'
-                      : '#047857',
-                },
-              ]}
+                  },
+                ]}
+              />
+            </Pressable>
+            <Pressable
+              onPress={openFreshCreateCart}
+              style={({ pressed }) => [styles.headerNewCartBtn, pressed && { opacity: 0.88 }]}
             >
-              {!searchHealth?.reachable
-                ? 'Offline'
-                : (() => {
-                    const okCount = searchHealth.adapters.filter((a) => a.state === 'closed').length;
-                    const total = searchHealth.adapters.length || 5;
-                    return okCount === total ? 'All stores live' : `${okCount}/${total} live`;
-                  })()}
-            </Text>
-          </Pressable>
+              <Ionicons name="add" size={15} color="#FFFFFF" />
+              <Text style={styles.headerNewCartText}>New Cart</Text>
+            </Pressable>
+          </View>
         }
       />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Hero Savings Summary (Cart-Focused — Zero Duplication with Home) */}
-        <LinearGradient colors={['#0F172A', '#0F766E']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.heroCard}>
-          <View style={styles.heroRow}>
-            <View>
-              <Text style={styles.heroKicker}>SAVING ON THIS CART</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 2 }}>
-                <Text style={styles.heroValue}>₹{totalSavings}</Text>
-                {savingsPct > 0 ? (
-                  <View style={styles.pctBadge}>
-                    <Text style={styles.pctBadgeText}>{savingsPct}% off</Text>
-                  </View>
-                ) : null}
-              </View>
-            </View>
-            <View style={{ alignItems: 'flex-end' }}>
-              <Text style={styles.heroKicker}>
-                {unverifiedCount > 0 && verifiedActiveItems.length === 0 ? 'STATUS' : 'TO PAY'}
-              </Text>
-              <Text style={styles.heroSubValue}>
-                {unverifiedCount > 0 && verifiedActiveItems.length === 0
-                  ? `${unverifiedCount} to verify`
-                  : `₹${totalPayable}`}
-              </Text>
-              {unverifiedCount > 0 && verifiedActiveItems.length > 0 ? (
-                <Text style={[styles.heroMrp, { textDecorationLine: 'none', color: '#FDE68A' }]}>
-                  +{unverifiedCount} pending check
-                </Text>
-              ) : totalMrp > totalPayable ? (
-                <Text style={styles.heroMrp}>MRP ₹{totalMrp}</Text>
-              ) : null}
-            </View>
-          </View>
-          <View style={styles.heroFooter}>
-            <View style={{ flex: 1.25 }}>
-              <Text style={styles.heroMetaLabel}>Swaps</Text>
-              <Text style={styles.heroMetaVal}>
-                {totalSwapOptions > 0
-                  ? `${swappedCount} applied · ${totalSwapOptions} suggested`
-                  : '0 suggested'}
-              </Text>
-            </View>
-            <View style={{ flex: 0.9 }}>
-              <Text style={styles.heroMetaLabel}>Items in Cart</Text>
-              <Text style={styles.heroMetaVal}>
-                {activeItems.length} · {activeStoreCount} store{activeStoreCount === 1 ? '' : 's'}
-              </Text>
-            </View>
-            <Pressable style={{ flex: 0.85, alignItems: 'flex-end' }} onPress={() => setTab('requests')}>
-              <Text style={styles.heroMetaLabel}>Active Notes</Text>
-              <Text style={[styles.heroMetaVal, { color: pendingNotesCount > 0 ? '#FDE68A' : '#6EE7B7' }]}>
-                {pendingNotesCount > 0 ? `${pendingNotesCount} pending` : 'All done ✓'}
-              </Text>
-            </Pressable>
-          </View>
-        </LinearGradient>
-
-        {/* Smart Health & Swap Check Strip */}
-        <Pressable style={styles.intelStrip} onPress={() => setBaseCartOpen(true)}>
-          <View style={styles.intelIcon}>
-            <Ionicons name="shield-checkmark" size={16} color="#FFFFFF" />
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.intelTitle}>
-              {totalSwapOptions - swappedCount > 0
-                ? `${totalSwapOptions - swappedCount} smarter swap${totalSwapOptions - swappedCount === 1 ? '' : 's'} available`
-                : 'Checked against active Rx & preferences'}
-            </Text>
-            <Text style={styles.intelSub}>
-              {rules.filter((r) => r.enabled).length > 0
-                ? `${rules.filter((r) => r.enabled).length} preference(s) active · Tap to adjust`
-                : 'No preferences enabled · Tap to choose'}
-            </Text>
-          </View>
-          <Text style={styles.tuneLink}>Tune →</Text>
-        </Pressable>
-
-        {/* Primary Action Row */}
-        <View style={styles.actionRow}>
-          <Pressable onPress={() => setCompareOpen(true)} style={styles.actionBtn}>
-            <Ionicons name="git-compare-outline" size={16} color="#0F766E" />
-            <Text style={styles.actionBtnText}>Compare</Text>
-          </Pressable>
-          <Pressable onPress={() => setBaseCartOpen(true)} style={styles.actionBtn}>
-            <Ionicons name="options-outline" size={16} color="#059669" />
-            <Text style={styles.actionBtnText}>Preferences</Text>
-          </Pressable>
-          <Pressable onPress={() => setOnDemandOpen(true)} style={[styles.actionBtn, styles.actionBtnPrimary]}>
-            <Ionicons name="add-circle-outline" size={16} color="#FFFFFF" />
-            <Text style={[styles.actionBtnText, { color: '#FFFFFF' }]}>Create Cart</Text>
-          </Pressable>
-        </View>
-
-        {/* Clear 3-Tab Switcher */}
+        {/* Option 1: Soft Segmented 3-Tab Switcher (No heavy dark hero box!) */}
         <View style={styles.tabs}>
           {(
             [
-              { key: 'active', label: `Carts (${activeItems.length})` },
+              { key: 'active', label: activeItems.length > 0 ? `Carts (${activeItems.length})` : 'Carts' },
               {
                 key: 'requests',
-                label: pendingNotesCount > 0 ? `Voice Notes (${pendingNotesCount})` : `Voice Notes`,
+                label: pendingNotesCount > 0 ? `Requests (${pendingNotesCount})` : 'Requests',
               },
-              { key: 'history', label: `Past Orders (${orderHistory.length})` },
+              { key: 'history', label: orderHistory.length > 0 ? `Past Orders (${orderHistory.length})` : 'Past Orders' },
             ] as Array<{ key: CartTab; label: string }>
           ).map((t) => (
             <Pressable
@@ -1337,6 +1267,37 @@ export const CartV1Screen: React.FC = () => {
               <Text style={[styles.tabText, tab === t.key && styles.tabTextActive]}>{t.label}</Text>
             </Pressable>
           ))}
+        </View>
+
+        {/* Quiet Single-Line Rx & Preferences Strip */}
+        <View style={styles.quietStrip}>
+          <Pressable
+            onPress={() => setBaseCartOpen(true)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}
+            hitSlop={6}
+          >
+            <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
+            <Text style={styles.quietStripText} numberOfLines={1}>
+              {totalSwapOptions - swappedCount > 0
+                ? `Safety & Rx · ${totalSwapOptions - swappedCount} swap${totalSwapOptions - swappedCount === 1 ? '' : 's'}`
+                : rules.filter((r) => r.enabled).length > 0
+                ? `${rules.filter((r) => r.enabled).length} diet rule${rules.filter((r) => r.enabled).length === 1 ? '' : 's'} active`
+                : 'Safety & Rx checks on'}
+            </Text>
+          </Pressable>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+            {activeItems.length > 0 ? (
+              <>
+                <Pressable onPress={() => setCompareOpen(true)} hitSlop={8}>
+                  <Text style={styles.quietStripLink}>Compare</Text>
+                </Pressable>
+                <View style={{ width: 1, height: 12, backgroundColor: '#99F6E4' }} />
+              </>
+            ) : null}
+            <Pressable onPress={() => setBaseCartOpen(true)} hitSlop={8}>
+              <Text style={styles.quietStripLink}>Preferences</Text>
+            </Pressable>
+          </View>
         </View>
 
         {/* TAB 1: Active Cart Grouped by Store */}
@@ -1359,7 +1320,7 @@ export const CartV1Screen: React.FC = () => {
                   >
                     <Text style={styles.buildBtnText}>Load Base Cart</Text>
                   </Pressable>
-                  <Pressable onPress={() => setOnDemandOpen(true)} style={[styles.buildBtn, { backgroundColor: '#0F766E' }]}>
+                  <Pressable onPress={openFreshCreateCart} style={[styles.buildBtn, { backgroundColor: '#0F766E' }]}>
                     <Text style={[styles.buildBtnText, { color: '#FFFFFF' }]}>+ New Cart</Text>
                   </Pressable>
                 </View>
@@ -1605,6 +1566,27 @@ export const CartV1Screen: React.FC = () => {
                             </View>
                           ) : null}
 
+                          {item.swappedFrom ? (
+                            <View style={styles.swappedUndoRow}>
+                              <Ionicons name="swap-horizontal" size={13} color="#64748B" />
+                              <Text style={styles.swappedUndoLabel} numberOfLines={1}>
+                                Replaced <Text style={{ fontWeight: '700', color: '#334155' }}>{item.swappedFrom.name}</Text>
+                              </Text>
+                              <Pressable
+                                onPress={() => {
+                                  const prevName = item.swappedFrom?.name;
+                                  undoCareSwapOnCartItem(item.id);
+                                  showToast(`Restored ${prevName || 'original item'}`, 'info');
+                                }}
+                                style={({ pressed }) => [styles.undoSwapPill, pressed && { opacity: 0.72 }]}
+                                hitSlop={6}
+                              >
+                                <Ionicons name="arrow-undo-outline" size={12} color="#334155" />
+                                <Text style={styles.undoSwapPillText}>Undo</Text>
+                              </Pressable>
+                            </View>
+                          ) : null}
+
                           {/* Famly Medical-History & Care Fit Badges */}
                           {itemCareFit.badges.length > 0 || itemCareFit.whyNote ? (
                             <View style={styles.careFitBlock}>
@@ -1777,6 +1759,11 @@ export const CartV1Screen: React.FC = () => {
                           setPinOverridden(false);
                           setOnDemandText(note.transcript);
                           setActiveSourceNoteId(note.id);
+                          setSwappedOrigins({});
+                          setSearchError(null);
+                          setEditingListInput(false);
+                          setPinPickerOpen(false);
+                          setSelectedGeneric(null);
                           setOnDemandOpen(true);
                           void handleRunPlatformSearch(note.transcript, notePin);
                         }}
@@ -1792,6 +1779,98 @@ export const CartV1Screen: React.FC = () => {
                         </View>
                       ))}
                     </View>
+                    {/* Sibling "I've Got This" Split-Care Claim */}
+                    {(() => {
+                      const selfLabel = childName?.trim() || 'You';
+                      const otherHandlers = Array.from(
+                        new Set(
+                          familyMembers
+                            .filter((m) => m.relationTag === 'Sibling' || m.relationTag === 'Spouse')
+                            .map((m) => m.callName)
+                        )
+                      );
+                      const handlerOptions = [
+                        { label: "I've got this", value: selfLabel },
+                        ...(otherHandlers.length > 0
+                          ? otherHandlers.map((n) => ({ label: n, value: n }))
+                          : [{ label: 'Sibling', value: 'Sibling' }]),
+                      ];
+                      const currentHandler = note.handledBy?.trim() || '';
+                      const shareClaimText = () => {
+                        const itemsList = note.items.map((i) => i.spokenPhrase).join(', ');
+                        const who = currentHandler || selfLabel;
+                        return `${who} is handling ${note.sender}'s request (${itemsList}) via ${APP_CONFIG.appName} — no need for anyone else to order!`;
+                      };
+                      return (
+                        <View style={{ marginTop: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 6 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Who&apos;s handling?</Text>
+                            {currentHandler ? (
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' }}>
+                                <Ionicons name="checkmark-circle" size={12} color="#059669" />
+                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#047857' }}>
+                                  {currentHandler} is handling
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            {handlerOptions.map((opt) => {
+                              const active = currentHandler === opt.value;
+                              return (
+                                <Pressable
+                                  key={opt.value}
+                                  onPress={() => {
+                                    claimVoiceNote(note.id, active ? null : opt.value);
+                                    showToast(
+                                      active
+                                        ? 'Cleared owner'
+                                        : `${opt.value} marked as handling ${note.sender}'s list`,
+                                      'success'
+                                    );
+                                  }}
+                                  style={{
+                                    paddingHorizontal: 10,
+                                    paddingVertical: 5,
+                                    borderRadius: 999,
+                                    borderWidth: 1,
+                                    borderColor: active ? '#059669' : '#CBD5E1',
+                                    backgroundColor: active ? '#059669' : '#FFFFFF',
+                                  }}
+                                >
+                                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#FFFFFF' : '#334155' }}>
+                                    {opt.label}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                            {currentHandler ? (
+                              <Pressable
+                                onPress={() => {
+                                  const msg = shareClaimText();
+                                  void Clipboard.setStringAsync(msg).catch(() => undefined);
+                                  Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`).catch(() => {
+                                    showToast('Copied update — paste in WhatsApp', 'info');
+                                  });
+                                }}
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  paddingHorizontal: 10,
+                                  paddingVertical: 5,
+                                  borderRadius: 999,
+                                  backgroundColor: '#16A34A',
+                                }}
+                              >
+                                <Ionicons name="logo-whatsapp" size={12} color="#FFFFFF" />
+                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>Tell Family</Text>
+                              </Pressable>
+                            ) : null}
+                          </View>
+                        </View>
+                      );
+                    })()}
                   </View>
                 ))}
               </Card>
@@ -1863,6 +1942,14 @@ export const CartV1Screen: React.FC = () => {
                           <Text style={styles.detectedChipText}>{item.spokenPhrase}</Text>
                         </View>
                       ))}
+                      {note.handledBy ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' }}>
+                          <Ionicons name="checkmark-circle" size={11} color="#059669" />
+                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#047857' }}>
+                            Handled by {note.handledBy}
+                          </Text>
+                        </View>
+                      ) : null}
                     </View>
                   </View>
                 ))}
@@ -1873,52 +1960,130 @@ export const CartV1Screen: React.FC = () => {
 
         {/* TAB 3: Past Orders */}
         {tab === 'history' ? (
-          <Card style={styles.storeCard}>
-            {orderHistory.length === 0 ? (
-              <View style={{ alignItems: 'center', paddingVertical: 18, gap: 6 }}>
-                <Ionicons name="receipt-outline" size={28} color="#94A3B8" />
-                <Text style={styles.emptyTitle}>No placed orders yet</Text>
-                <Text style={styles.emptySub}>
-                  Verify live prices and complete a checkout to see real order history &amp; savings here.
-                </Text>
-              </View>
-            ) : (
-              orderHistory.map((ord) => (
-                <View key={ord.id} style={styles.reqRow}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.itemName}>{ord.title}</Text>
-                    <Text style={styles.itemMeta}>
-                      {ord.date} · {ord.stores.join(' · ')} · {ord.itemCount} items
-                      {ord.pincode ? ` · PIN ${ord.pincode}` : ''}
-                    </Text>
-                    {ord.externalOrderId ? (
-                      <Text style={{ fontSize: 10.5, fontWeight: '600', color: '#0F766E' }}>
-                        Ref: {ord.externalOrderId}
+          <View style={{ gap: 12 }}>
+            {orderHistory.length > 0 ? (() => {
+              const splitMap = new Map<string, { count: number; total: number }>();
+              let grandTotal = 0;
+              orderHistory.forEach((ord) => {
+                const who = ord.handledBy?.trim() || childName?.trim() || 'You';
+                const prev = splitMap.get(who) || { count: 0, total: 0 };
+                splitMap.set(who, { count: prev.count + 1, total: prev.total + ord.total });
+                grandTotal += ord.total;
+              });
+              const entries = Array.from(splitMap.entries()).sort((a, b) => b[1].total - a[1].total);
+              const shareSplit = () => {
+                const lines = [
+                  `Monthly Care Split (${APP_CONFIG.appName})`,
+                  ...entries.map(([who, s]) => `- ${who}: ₹${s.total} (${s.count} order${s.count === 1 ? '' : 's'})`),
+                  `Total: ₹${grandTotal} across ${orderHistory.length} order${orderHistory.length === 1 ? '' : 's'}`,
+                ];
+                const text = lines.join('\n');
+                void Clipboard.setStringAsync(text).catch(() => undefined);
+                Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => {
+                  showToast('Copied split — paste in WhatsApp', 'info');
+                });
+              };
+              return (
+                <Card style={[styles.storeCard, { backgroundColor: '#F0FDFA', borderColor: '#99F6E4', borderWidth: 1, gap: 8 }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#0F766E', letterSpacing: 0.4 }}>
+                        MONTHLY CARE SPLIT · REAL ORDERS
                       </Text>
-                    ) : null}
-                  </View>
-                  <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                    <Text style={styles.itemName}>₹{ord.total}</Text>
-                    {ord.saved > 0 ? (
-                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>
-                        Saved ₹{ord.saved}
+                      <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginTop: 1 }}>
+                        ₹{grandTotal} across {orderHistory.length} order{orderHistory.length === 1 ? '' : 's'}
                       </Text>
-                    ) : null}
+                    </View>
                     <Pressable
-                      onPress={() => {
-                        const count = reorderPastOrder(ord.id);
-                        setTab('active');
-                        showToast(`Added ${count} item(s) back to Active Cart`, 'success');
+                      onPress={shareSplit}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 4,
+                        paddingHorizontal: 10,
+                        paddingVertical: 6,
+                        borderRadius: 999,
+                        backgroundColor: '#16A34A',
                       }}
-                      style={styles.reorderBtn}
                     >
-                      <Text style={styles.reorderBtnText}>Reorder</Text>
+                      <Ionicons name="logo-whatsapp" size={13} color="#FFFFFF" />
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>Share Split</Text>
                     </Pressable>
                   </View>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {entries.map(([who, s]) => (
+                      <View
+                        key={who}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: RADIUS.md,
+                          backgroundColor: '#FFFFFF',
+                          borderWidth: 1,
+                          borderColor: '#CCFBF1',
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.textPrimary }}>
+                          {who}: ₹{s.total}
+                        </Text>
+                        <Text style={{ fontSize: 10.5, color: '#0F766E', fontWeight: '600' }}>
+                          {s.count} order{s.count === 1 ? '' : 's'}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </Card>
+              );
+            })() : null}
+
+            <Card style={styles.storeCard}>
+              {orderHistory.length === 0 ? (
+                <View style={{ alignItems: 'center', paddingVertical: 18, gap: 6 }}>
+                  <Ionicons name="receipt-outline" size={28} color="#94A3B8" />
+                  <Text style={styles.emptyTitle}>No placed orders yet</Text>
+                  <Text style={styles.emptySub}>
+                    Verify live prices and complete a checkout to see real order history &amp; savings here.
+                  </Text>
                 </View>
-              ))
-            )}
-          </Card>
+              ) : (
+                orderHistory.map((ord) => (
+                  <View key={ord.id} style={styles.reqRow}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.itemName}>{ord.title}</Text>
+                      <Text style={styles.itemMeta}>
+                        {ord.date} · {ord.stores.join(' · ')} · {ord.itemCount} items
+                        {ord.pincode ? ` · PIN ${ord.pincode}` : ''}
+                        {ord.handledBy ? ` · by ${ord.handledBy}` : ''}
+                      </Text>
+                      {ord.externalOrderId ? (
+                        <Text style={{ fontSize: 10.5, fontWeight: '600', color: '#0F766E' }}>
+                          Ref: {ord.externalOrderId}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                      <Text style={styles.itemName}>₹{ord.total}</Text>
+                      {ord.saved > 0 ? (
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#059669' }}>
+                          Saved ₹{ord.saved}
+                        </Text>
+                      ) : null}
+                      <Pressable
+                        onPress={() => {
+                          const count = reorderPastOrder(ord.id);
+                          setTab('active');
+                          showToast(`Added ${count} item(s) back to Active Cart`, 'success');
+                        }}
+                        style={styles.reorderBtn}
+                      >
+                        <Text style={styles.reorderBtnText}>Reorder</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ))
+              )}
+            </Card>
+          </View>
         ) : null}
       </ScrollView>
 
@@ -2705,6 +2870,51 @@ export const CartV1Screen: React.FC = () => {
                                 </View>
                               ) : null}
 
+                              {(() => {
+                                const alertBadge = fit.badges.find(
+                                  (b) =>
+                                    b.tone === 'amber' ||
+                                    b.tone === 'rose' ||
+                                    (b.tone === 'sky' && /hrs?\b|apart/i.test(b.label))
+                                );
+                                if (!fit.whyNote || !alertBadge) return null;
+                                const calloutTone = getCareBadgeStyle(alertBadge.tone);
+                                return (
+                                  <View
+                                    style={{
+                                      flexDirection: 'row',
+                                      alignItems: 'flex-start',
+                                      gap: 7,
+                                      marginTop: 6,
+                                      paddingHorizontal: 10,
+                                      paddingVertical: 8,
+                                      borderRadius: 10,
+                                      backgroundColor: calloutTone.bg,
+                                      borderWidth: 1,
+                                      borderColor: calloutTone.border,
+                                    }}
+                                  >
+                                    <Ionicons
+                                      name={alertBadge.tone === 'sky' ? 'time-outline' : 'information-circle'}
+                                      size={14}
+                                      color={calloutTone.fg}
+                                      style={{ marginTop: 1 }}
+                                    />
+                                    <Text
+                                      style={{
+                                        flex: 1,
+                                        fontSize: 12,
+                                        lineHeight: 17,
+                                        fontWeight: '500',
+                                        color: alertBadge.tone === 'rose' ? '#881337' : alertBadge.tone === 'sky' ? '#0C4A6E' : '#78350F',
+                                      }}
+                                    >
+                                      {fit.whyNote}
+                                    </Text>
+                                  </View>
+                                );
+                              })()}
+
                               {fit.collisionNote ? (
                                 <View style={styles.collisionNoteRow}>
                                   <Ionicons
@@ -3307,6 +3517,28 @@ export const CartV1Screen: React.FC = () => {
                 <Text style={styles.resetSessionBtnText}>Sign Out &amp; Reset Amazon Session</Text>
                 <Ionicons name="log-out-outline" size={16} color="#B45309" />
               </Pressable>
+              <Pressable
+                onPress={() => {
+                  resetStoreSession('tata1mg');
+                  setHealthModalOpen(false);
+                  showToast('Tata 1mg session reset — opening login page…', 'info');
+                  setTimeout(() => {
+                    setInAppBrowser({
+                      url: 'https://www.1mg.com/cart',
+                      title: 'Tata 1mg Session',
+                      subtitle: 'Sign out in Tata 1mg to test logged-out recovery',
+                      platform: 'tata1mg',
+                      showServiceabilityPrompt: false,
+                      reopenCreateCart: false,
+                    });
+                  }, 320);
+                }}
+                style={[styles.resetSessionBtn, { marginTop: 8 }]}
+              >
+                <PlatformLogo platformKey="tata1mg" size={22} />
+                <Text style={styles.resetSessionBtnText}>Reset Tata 1mg Session</Text>
+                <Ionicons name="refresh-outline" size={16} color="#B45309" />
+              </Pressable>
             </ScrollView>
           </View>
         </View>
@@ -3703,13 +3935,73 @@ const styles = StyleSheet.create({
   actionBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#FFFFFF', borderRadius: 14, paddingVertical: 11, borderWidth: 1, borderColor: '#E2E8F0' },
   actionBtnPrimary: { backgroundColor: '#0F766E', borderColor: '#0F766E' },
   actionBtnText: { fontSize: 13, fontWeight: '700', color: '#0F172A' },
-  tabs: { flexDirection: 'row', gap: 8 },
-  tabPill: { flex: 1, paddingVertical: 8, borderRadius: 999, alignItems: 'center', backgroundColor: '#F1F5F9' },
-  tabPillActive: { backgroundColor: COLORS.obsidian },
-  tabText: { fontSize: 11.5, fontWeight: '700', color: '#475569' },
-  tabTextActive: { color: '#FFFFFF' },
-  storeCard: { borderRadius: RADIUS.lg, padding: 14, gap: 10, ...SHADOWS.card },
-  emptyCard: { borderRadius: RADIUS.lg, padding: 24, alignItems: 'center', gap: 6, ...SHADOWS.card },
+  headerNewCartBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: '#0F766E',
+  },
+  headerNewCartText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+  quietStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+  },
+  quietStripText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#115E59' },
+  quietStripLink: { fontSize: 12, fontWeight: '700', color: '#0F766E' },
+  tabs: {
+    flexDirection: 'row',
+    gap: 4,
+    padding: 4,
+    borderRadius: 14,
+    backgroundColor: '#EAF0ED',
+  },
+  tabPill: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  tabPillActive: {
+    backgroundColor: '#FFFFFF',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.06,
+    shadowRadius: 3,
+    elevation: 1,
+  },
+  tabText: { fontSize: 12, fontWeight: '700', color: '#64748B' },
+  tabTextActive: { color: '#0F172A' },
+  storeCard: {
+    borderRadius: 18,
+    padding: 14,
+    gap: 10,
+    borderWidth: 1,
+    borderColor: '#E5ECE9',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.03,
+    shadowRadius: 10,
+    elevation: 1,
+  },
+  emptyCard: {
+    borderRadius: 18,
+    padding: 26,
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: '#E5ECE9',
+  },
   emptyTitle: { fontSize: 15, fontWeight: '800', color: COLORS.obsidian, marginTop: 4 },
   emptySub: { fontSize: 12.5, color: '#64748B', textAlign: 'center' },
   storeHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 6, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' },

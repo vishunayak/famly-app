@@ -13,9 +13,36 @@ interface FamlyLogoProps {
 }
 
 /**
- * Gender-agnostic geometric Famly emblem:
- * Two stylized, minimal hands gently clasping/cradling each other —
- * representing family supporting an elder with dignity, warmth, and calm care.
+ * Pure frameless FamlyFriend Concept B mark (no tile box, no border).
+ * Two graceful filled silhouettes (white + soft mint) sweeping into a
+ * protective heart embrace around a warm golden-amber dot.
+ */
+export const FamlyEmblem: React.FC<{ size?: number }> = ({ size = 44 }) => (
+  <Svg width={size} height={size} viewBox="0 0 64 64" fill="none">
+    {/* Left head (pure white) */}
+    <Circle cx="21.5" cy="14.5" r="5.5" fill="#FFFFFF" />
+    {/* Right head (soft mint) */}
+    <Circle cx="42.5" cy="14.5" r="5.5" fill="#A7F3D0" />
+
+    {/* Warm golden-amber center dot (home warmth & care) */}
+    <Circle cx="32" cy="21" r="4.3" fill="#FCD34D" />
+
+    {/* Left figure sweeping into tapered heart embrace & protective arm */}
+    <Path
+      d="M21 22.5 C12 22.5, 7 29.5, 9 38.5 C11.2 48.2, 21.5 55.2, 31.8 57.5 C24.5 52.2, 19.5 45.8, 19.2 38.8 C19 34.4, 22.5 32.8, 28.2 33.4 C32.5 33.8, 36.4 31.8, 39.2 28.8 C34.5 30.2, 30.5 29.2, 27 26.2 C25.2 24.4, 23.2 22.5, 21 22.5 Z"
+      fill="#FFFFFF"
+    />
+
+    {/* Right figure sweeping into mirroring mint heart curve */}
+    <Path
+      d="M43 22.5 C40.8 22.5, 38.8 24.4, 37 26.2 C33.8 29, 30 30.2, 26.2 29.5 C29.8 33.2, 35.2 34.4, 41 33.4 C44.2 32.9, 45.4 35.2, 44.8 38.8 C43.8 45.5, 39 51.8, 32.2 57.5 C42.5 55.2, 52.8 48.2, 55 38.5 C57 29.5, 52 22.5, 43 22.5 Z"
+      fill="#A7F3D0"
+    />
+  </Svg>
+);
+
+/**
+ * FamlyFriend Concept B geometric emblem inside a teal-to-emerald squircle tile.
  */
 export const FamlyLogo: React.FC<FamlyLogoProps> = ({
   size = 44,
@@ -24,13 +51,14 @@ export const FamlyLogo: React.FC<FamlyLogoProps> = ({
   showBadgeText = false,
   light = false,
 }) => {
-  const radius = Math.round(size * 0.31);
-  const svgSize = Math.round(size * 0.84);
+  const radius = Math.round(size * 0.27);
+  const svgSize = Math.round(size * 0.8);
+  const compact = size <= 40;
 
   return (
     <View style={styles.wrap}>
       <LinearGradient
-        colors={light ? ['#0D9488', '#0F766E', '#065F46'] : ['#072624', '#0F766E', '#14B8A6']}
+        colors={light ? ['#0D9488', '#0F766E', '#14B8A6'] : ['#0B6E66', '#0D9488', '#14B8A6']}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
         style={[
@@ -39,64 +67,14 @@ export const FamlyLogo: React.FC<FamlyLogoProps> = ({
             width: size,
             height: size,
             borderRadius: radius,
+            shadowOpacity: compact ? 0.14 : 0.22,
+            shadowRadius: compact ? 6 : 14,
+            shadowOffset: { width: 0, height: compact ? 3 : 6 },
+            elevation: compact ? 2 : 5,
           },
         ]}
       >
-        <Svg width={svgSize} height={svgSize} viewBox="0 0 64 64" fill="none">
-          {/* Subtle protective halo arc */}
-          <Path
-            d="M14 25 A22 22 0 0 1 46 13"
-            stroke="rgba(255,255,255,0.22)"
-            strokeWidth={2.4}
-            strokeLinecap="round"
-          />
-
-          {/* Soft golden warmth dot representing dignity & family bond */}
-          <Circle cx="32" cy="14.5" r="3.6" fill="#FDE68A" />
-
-          {/* Gender-agnostic elder/resting figure head & gentle leaning shoulder (left-center) */}
-          <Circle cx="22.5" cy="24" r="4.6" fill="#A7F3D0" />
-          {/* Family member head (right-center, slightly taller, neutral) */}
-          <Circle cx="41.5" cy="22.5" r="5" fill="#FFFFFF" />
-
-          {/* Elder's calm curved arm reaching to clasp */}
-          <Path
-            d="M14 48 C14 37, 17 31, 22.5 31 C26 31, 28.5 33.5, 31.8 36.2"
-            stroke="#A7F3D0"
-            strokeWidth={5.2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          {/* Family member's supportive curved arm reaching in to hold & steady */}
-          <Path
-            d="M50 48 C50 36, 46.8 30, 41.5 30 C38 30, 35.4 32.8, 32 36.2"
-            stroke="#FFFFFF"
-            strokeWidth={5.4}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          {/* Warm clasped hands cradling arc right at the center */}
-          <Path
-            d="M20 43 C24.5 49.5, 39.5 49.5, 44 43"
-            stroke="#6EE7B7"
-            strokeWidth={3.6}
-            strokeLinecap="round"
-          />
-
-          {/* Central luminous clasp point where hands join */}
-          <Circle cx="32" cy="36.2" r="3.8" fill="#FDE68A" />
-          <Circle cx="32" cy="36.2" r="1.8" fill="#064E3B" />
-
-          {/* Grounded unity base curve */}
-          <Path
-            d="M18 53 C24 56.5, 40 56.5, 46 53"
-            stroke="rgba(255,255,255,0.34)"
-            strokeWidth={2.2}
-            strokeLinecap="round"
-          />
-        </Svg>
+        <FamlyEmblem size={svgSize} />
       </LinearGradient>
 
       {showWordmark ? (
@@ -106,20 +84,24 @@ export const FamlyLogo: React.FC<FamlyLogoProps> = ({
               style={[
                 styles.wordmark,
                 {
-                  fontSize: Math.round(size * 0.56),
+                  fontSize: Math.round(size * 0.52),
                   color: wordmarkColor,
                 },
               ]}
             >
-              famly
+              Famly
+              <Text style={{ color: light ? '#6EE7B7' : '#0F766E', fontWeight: '700' }}>
+                Friend
+              </Text>
             </Text>
             <View
               style={[
                 styles.periodDot,
                 {
-                  width: Math.max(5, Math.round(size * 0.13)),
-                  height: Math.max(5, Math.round(size * 0.13)),
+                  width: Math.max(5, Math.round(size * 0.12)),
+                  height: Math.max(5, Math.round(size * 0.12)),
                   borderRadius: 99,
+                  backgroundColor: '#F59E0B',
                 },
               ]}
             />
@@ -153,10 +135,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     overflow: 'hidden',
     shadowColor: '#0F766E',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.28,
-    shadowRadius: 12,
-    elevation: 5,
   },
   wordmarkCol: {
     justifyContent: 'center',

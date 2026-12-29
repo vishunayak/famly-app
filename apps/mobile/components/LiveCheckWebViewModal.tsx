@@ -103,7 +103,7 @@ export const LiveCheckWebViewModal: React.FC<LiveCheckWebViewModalProps> = ({
   const [pauseMessage, setPauseMessage] = useState<string | null>(null);
   const [showBrowser, setShowBrowser] = useState(false);
   const [confirmedPin, setConfirmedPin] = useState<string | null>(null);
-  const [statusLine, setStatusLine] = useState('Starting Famly Agent…');
+  const [statusLine, setStatusLine] = useState('Starting FamlyFriend Agent…');
   const [logSteps, setLogSteps] = useState<AgentLogStep[]>([]);
   const [results, setResults] = useState<LiveCheckResultItem[]>([]);
   const [pinCopied, setPinCopied] = useState(false);
@@ -360,7 +360,7 @@ export const LiveCheckWebViewModal: React.FC<LiveCheckWebViewModalProps> = ({
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
             <Text style={styles.title}>
-              {stage === 'done' ? 'Verified Results' : 'Famly Live Agent'}
+              {stage === 'done' ? 'Verified Results' : 'FamlyFriend Live Agent'}
             </Text>
             <Text style={styles.subtitle} numberOfLines={1}>
               {stage === 'done'
@@ -737,7 +737,7 @@ export const LiveCheckWebViewModal: React.FC<LiveCheckWebViewModalProps> = ({
                   <PlatformLogo platformKey={currentTask.platform} size={52} />
                   <Text style={styles.curtainTitle}>{statusLine}</Text>
                   <Text style={styles.curtainSub}>
-                    Famly is checking your connected store session calmly — it will pause and show the page only if a login or address tap is needed.
+                    FamlyFriend is checking your connected store session calmly — it will pause and show the page only if a login or address tap is needed.
                   </Text>
 
                   <View style={styles.logCard}>

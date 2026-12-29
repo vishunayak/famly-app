@@ -11,7 +11,12 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { RelationTag, useFamlyV1 } from '../context/FamlyV1Context';
+import {
+  FamilyLanguage,
+  RelationTag,
+  SUPPORTED_FAMILY_LANGUAGES,
+  useFamlyV1,
+} from '../context/FamlyV1Context';
 import { Card } from './Card';
 import { Badge } from './Badge';
 import { Button } from './Button';
@@ -52,6 +57,7 @@ export const ProfileSheetModal: React.FC = () => {
     setParentPinCode,
     familyMembers,
     addFamilyMember,
+    updateFamilyMember,
     removeFamilyMember,
     preferredStores,
     togglePreferredStore,
@@ -69,6 +75,8 @@ export const ProfileSheetModal: React.FC = () => {
   const [age, setAge] = useState('');
   const [bloodGroup, setBloodGroup] = useState('O+');
   const [conditions, setConditions] = useState('');
+  const [preferredLanguage, setPreferredLanguage] = useState<FamilyLanguage>('English');
+  const [editingLangId, setEditingLangId] = useState<string | null>(null);
 
   const resetForm = () => {
     setCallName('');
@@ -78,6 +86,7 @@ export const ProfileSheetModal: React.FC = () => {
     setConditions('');
     setBloodGroup('O+');
     setRelationTag('Grandparent');
+    setPreferredLanguage('English');
     setAddingMember(false);
   };
 
@@ -103,6 +112,7 @@ export const ProfileSheetModal: React.FC = () => {
       conditions: conditions.trim() || 'General wellness',
       allergies: 'None known',
       whatsappLinked: true,
+      preferredLanguage,
     });
     showToast(`${cleanCall} (${relationTag}) added to your circle!`, 'success');
     resetForm();
@@ -306,6 +316,33 @@ export const ProfileSheetModal: React.FC = () => {
                   style={styles.input}
                 />
 
+                <Text style={styles.fieldLbl}>Preferred WhatsApp Language</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6 }}
+                >
+                  {SUPPORTED_FAMILY_LANGUAGES.map((lang) => {
+                    const active = preferredLanguage === lang;
+                    return (
+                      <Pressable
+                        key={`new-lang-${lang}`}
+                        onPress={() => setPreferredLanguage(lang)}
+                        style={[styles.bgChip, active && styles.bgChipActive]}
+                      >
+                        <Text
+                          style={[
+                            styles.bgChipText,
+                            active && { color: '#FFFFFF' },
+                          ]}
+                        >
+                          {lang}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
                 <Button
                   label="Add to Family Circle"
                   onPress={handleAddMember}
@@ -316,44 +353,109 @@ export const ProfileSheetModal: React.FC = () => {
 
             {/* Existing Family Member List */}
             <View style={{ gap: 8 }}>
-              {familyMembers.map((m) => (
-                <Card key={m.id} padding="sm" style={styles.memberCard}>
-                  <View style={styles.memberAvatar}>
-                    <Text style={styles.memberAvatarText}>
-                      {(m.callName[0] || 'F').toUpperCase()}
-                    </Text>
-                    {m.whatsappLinked ? <View style={styles.waDot} /> : null}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.memberTopRow}>
-                      <Text style={styles.memberCallName}>{m.callName}</Text>
-                      <Badge compact tone="primary" label={m.relationTag} />
-                      <Text style={styles.bloodBadge}>{m.bloodGroup}</Text>
+              {familyMembers.map((m) => {
+                const langOpen = editingLangId === m.id;
+                const currentLang = m.preferredLanguage || 'English';
+                return (
+                <Card key={m.id} padding="sm" style={{ gap: 8 }}>
+                  <View style={styles.memberCard}>
+                    <View style={styles.memberAvatar}>
+                      <Text style={styles.memberAvatarText}>
+                        {(m.callName[0] || 'F').toUpperCase()}
+                      </Text>
+                      {m.whatsappLinked ? <View style={styles.waDot} /> : null}
                     </View>
-                    <Text style={styles.memberMeta} numberOfLines={1}>
-                      {m.fullName} • {m.age}
-                    </Text>
-                    <Text style={styles.memberMeta} numberOfLines={1}>
-                      {m.phone}
-                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.memberTopRow}>
+                        <Text style={styles.memberCallName}>{m.callName}</Text>
+                        <Badge compact tone="primary" label={m.relationTag} />
+                        {m.bloodGroup ? <Text style={styles.bloodBadge}>{m.bloodGroup}</Text> : null}
+                      </View>
+                      <Text style={styles.memberMeta} numberOfLines={1}>
+                        {m.fullName} • {m.age}
+                      </Text>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>
+                        <Text style={styles.memberMeta} numberOfLines={1}>
+                          {m.phone}
+                        </Text>
+                        <Pressable
+                          onPress={() => setEditingLangId(langOpen ? null : m.id)}
+                          hitSlop={6}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 3,
+                            paddingHorizontal: 7,
+                            paddingVertical: 2,
+                            borderRadius: 999,
+                            backgroundColor: '#ECFDF5',
+                            borderWidth: 1,
+                            borderColor: '#A7F3D0',
+                          }}
+                        >
+                          <Ionicons name="language-outline" size={11} color="#047857" />
+                          <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#047857' }}>
+                            {currentLang}
+                          </Text>
+                          <Ionicons name={langOpen ? 'chevron-up' : 'chevron-down'} size={10} color="#047857" />
+                        </Pressable>
+                      </View>
+                    </View>
+                    {familyMembers.length > 1 ? (
+                      <Pressable
+                        onPress={() => {
+                          removeFamilyMember(m.id);
+                          showToast(`Removed ${m.callName}`, 'info');
+                        }}
+                        hitSlop={8}
+                      >
+                        <Ionicons
+                          name="trash-outline"
+                          size={16}
+                          color={COLORS.textMuted}
+                        />
+                      </Pressable>
+                    ) : null}
                   </View>
-                  {familyMembers.length > 1 ? (
-                    <Pressable
-                      onPress={() => {
-                        removeFamilyMember(m.id);
-                        showToast(`Removed ${m.callName}`, 'info');
-                      }}
-                      hitSlop={8}
-                    >
-                      <Ionicons
-                        name="trash-outline"
-                        size={16}
-                        color={COLORS.textMuted}
-                      />
-                    </Pressable>
+                  {langOpen ? (
+                    <View style={{ paddingTop: 6, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 6 }}>
+                      <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#64748B' }}>
+                        WhatsApp reply language for {m.callName}
+                      </Text>
+                      <ScrollView
+                        horizontal
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={{ gap: 6 }}
+                      >
+                        {SUPPORTED_FAMILY_LANGUAGES.map((lang) => {
+                          const active = currentLang === lang;
+                          return (
+                            <Pressable
+                              key={`${m.id}-lang-${lang}`}
+                              onPress={() => {
+                                updateFamilyMember(m.id, { preferredLanguage: lang });
+                                setEditingLangId(null);
+                                showToast(`${m.callName}'s WhatsApp language set to ${lang}`, 'success');
+                              }}
+                              style={[styles.bgChip, active && styles.bgChipActive]}
+                            >
+                              <Text
+                                style={[
+                                  styles.bgChipText,
+                                  active && { color: '#FFFFFF' },
+                                ]}
+                              >
+                                {lang}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </ScrollView>
+                    </View>
                   ) : null}
                 </Card>
-              ))}
+                );
+              })}
             </View>
 
             {/* Connected Stores */}
