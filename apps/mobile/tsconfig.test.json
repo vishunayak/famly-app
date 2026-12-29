@@ -1,0 +1,23 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "node",
+    "ignoreDeprecations": "6.0",
+    "jsx": "react-jsx",
+    "outDir": ".test-dist",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["node"]
+  },
+  "include": [
+    "services/careIntelligence.ts",
+    "services/savingsIntelligence.ts",
+    "services/liveCheckPlanner.ts",
+    "services/__tests__/*.test.ts",
+    "test-types/rn-stub.d.ts"
+  ]
+}

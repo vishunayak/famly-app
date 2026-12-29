@@ -2141,7 +2141,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       .map((c) => `• ${c.name} (${c.relation}): ${c.phone}`)
       .join('\n');
     return [
-      '🚨 FAMLYFRIEND EMERGENCY MEDICAL CARD',
+      '🚨 FAMLYNEST EMERGENCY MEDICAL CARD',
       `Patient: ${emergencyProfile.parentName} (${emergencyProfile.age})`,
       `Blood Group: ${emergencyProfile.bloodGroup}`,
       `Allergies / Conditions: ${emergencyProfile.allergiesConditions}`,

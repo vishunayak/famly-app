@@ -220,7 +220,7 @@ export const ProfileScreen: React.FC = () => {
           style={{ marginTop: SPACING.sm }}
         />
         <Text style={styles.mockFoot}>
-          Famly Mock Prototype v1.0 • All data stored locally in session state.
+          FamlyNest Mock Prototype v1.0 • All data stored locally in session state.
         </Text>
       </ScrollView>
 

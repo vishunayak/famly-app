@@ -157,7 +157,7 @@ export const OnboardingV1Screen: React.FC = () => {
   const handleFinish = () => {
     apiClient.updateOnboardingModules(connectedApps).catch(() => undefined);
     completeOnboarding();
-    showToast('Setup complete! Welcome to FamlyFriend.', 'success');
+    showToast('Setup complete! Welcome to FamlyNest.', 'success');
   };
 
   const content = (
@@ -649,11 +649,11 @@ export const OnboardingV1Screen: React.FC = () => {
                 <View style={styles.waveBrandBlock}>
                   <FamlyEmblem size={92} />
                   <Text style={styles.waveWordmark}>
-                    Famly<Text style={{ color: '#A7F3D0', fontWeight: '600' }}>Friend</Text>
+                    Famly<Text style={{ color: '#A7F3D0', fontWeight: '600' }}>Nest</Text>
                     <Text style={{ color: '#FCD34D' }}>.</Text>
                   </Text>
                   <Text style={styles.waveTagline}>
-                    Caring for family, made effortless.
+                    Your whole family's care, under one nest.
                   </Text>
                 </View>
               </SafeAreaView>

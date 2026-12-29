@@ -499,7 +499,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         estimatedPrice: Math.max(50, data.estimatedPrice),
         notes:
           data.triggerMode === 'whatsapp_3d'
-            ? 'Famly pings parent on WhatsApp 3 days before refill'
+            ? 'FamlyNest pings parent on WhatsApp 3 days before refill'
             : data.triggerMode === 'smart_usage'
             ? 'Predicted automatically from dosage & past orders'
             : 'Triggered when parent sends a quick photo on WhatsApp',
@@ -837,7 +837,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ownerName: data.ownerName,
         valueAmount: data.valueAmount,
         displayValueLabel: `${formatINRSimple(data.valueAmount)}${isIns ? ' Cover' : ''}`,
-        valueCaption: isIns ? 'Active policy • digital copy saved' : 'Added via Famly vault',
+        valueCaption: isIns ? 'Active policy • digital copy saved' : 'Added via FamlyNest vault',
         maturityOrRenewal: data.maturityOrRenewal.trim() || 'Renews Dec 2027',
         nomineeName: data.nomineeName.trim() || 'Pending',
         nomineeStatus: data.nomineeName.trim() ? 'Verified' : 'Action Needed',
@@ -920,7 +920,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const completeOnboarding = useCallback(() => {
     setHasCompletedOnboarding(true);
-    showToast(`Welcome to Famly, ${userName.trim() || 'Arjun'}!`, 'success');
+    showToast(`Welcome to FamlyNest, ${userName.trim() || 'Arjun'}!`, 'success');
   }, [showToast, userName]);
 
   const completeOnboardingQuietly = useCallback(() => {

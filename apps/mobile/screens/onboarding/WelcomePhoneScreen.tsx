@@ -88,7 +88,7 @@ export const WelcomePhoneScreen: React.FC<Props> = ({ navigation }) => {
 
             <View style={styles.brandCenter}>
               <FamlyLogo size={58} light />
-              <Text style={styles.wordmark}>famly<Text style={{ color: '#34D399' }}>.</Text></Text>
+              <Text style={styles.wordmark}>Famly<Text style={{ color: '#A7F3D0', fontWeight: '700' }}>Nest</Text><Text style={{ color: '#F59E0B' }}>.</Text></Text>
               <Text style={styles.tagline}>
                 One place to manage your parents' daily life, health, wealth, and safety.
               </Text>

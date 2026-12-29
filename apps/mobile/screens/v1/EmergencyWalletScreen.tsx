@@ -19,6 +19,7 @@ import { useApp } from '../../context/AppContext';
 import { useFamlyV1 } from '../../context/FamlyV1Context';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
+import { FamlyLogo } from '../../components/FamlyLogo';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { COLORS, RADIUS, SPACING } from '../../theme/colors';
@@ -485,13 +486,16 @@ export const EmergencyWalletScreen: React.FC = () => {
       >
         <SafeAreaView style={{ flex: 1, backgroundColor: '#0F172A' }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.12)' }}>
-            <View>
-              <Text style={{ color: '#FCA5A5', fontSize: 11, fontWeight: '800', letterSpacing: 0.8 }}>
-                FAMLYFRIEND • ER HANDOVER MODE
-              </Text>
-              <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '900', marginTop: 2 }}>
-                {apiSummary?.memberName || `${member.fullName} (${member.callName})`}
-              </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, paddingRight: 10 }}>
+              <FamlyLogo size={32} light />
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: '#FCA5A5', fontSize: 11, fontWeight: '800', letterSpacing: 0.8 }}>
+                  FAMLYNEST • ER HANDOVER MODE
+                </Text>
+                <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '900', marginTop: 2 }} numberOfLines={1}>
+                  {apiSummary?.memberName || `${member.fullName} (${member.callName})`}
+                </Text>
+              </View>
             </View>
             <Pressable
               onPress={() => setErModeOpen(false)}
@@ -585,13 +589,13 @@ export const EmergencyWalletScreen: React.FC = () => {
               <View style={{ flex: 1 }}>
                 <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '800' }}>NO-LOGIN SHAREABLE ER LINK</Text>
                 <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700', marginTop: 2 }} numberOfLines={1}>
-                  {apiSummary?.erShareLink || `https://famly.app/er/${member.id}-live`}
+                  {apiSummary?.erShareLink || `https://famlynest.app/er/${member.id}-live`}
                 </Text>
               </View>
               <Pressable
                 hitSlop={8}
                 onPress={async () => {
-                  const link = apiSummary?.erShareLink || `https://famly.app/er/${member.id}-live`;
+                  const link = apiSummary?.erShareLink || `https://famlynest.app/er/${member.id}-live`;
                   setErCopyError(null);
                   try {
                     await Clipboard.setStringAsync(link);
@@ -641,7 +645,7 @@ export const EmergencyWalletScreen: React.FC = () => {
                   `Blood: ${blood} · Allergies: ${allergies}`,
                   `Active Meds: ${effectiveMeds.map((m) => m.name).join(', ') || 'None logged'}`,
                   link ? `ER Card: ${link}` : '',
-                  '(Sent via FamlyFriend)',
+                  '(Sent via FamlyNest)',
                 ].filter(Boolean).join('\n');
                 await Clipboard.setStringAsync(draft).catch(() => undefined);
                 Linking.openURL(`https://wa.me/?text=${encodeURIComponent(draft)}`).catch(() => undefined);

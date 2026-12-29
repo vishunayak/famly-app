@@ -222,7 +222,7 @@ export const buildAutoAddScript = (
         reasonParts.push('Blocked keyword: ' + blockedKeywords.join(', '));
       }
       if (!priceOk && detectedPrice !== null) {
-        reasonParts.push('Price ₹' + detectedPrice + ' vs Famly Est. ₹' + expectedPrice);
+        reasonParts.push('Price ₹' + detectedPrice + ' vs FamlyNest Est. ₹' + expectedPrice);
       }
       if (score < 70 && pageTitle.length > 0) {
         reasonParts.push('Match score ' + score + '/100');

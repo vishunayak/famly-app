@@ -352,7 +352,7 @@ export const AgenticCartScreen: React.FC<Props> = ({ navigation }) => {
                 setAccountInfo({
                   name: 'Tata 1mg',
                   kind: 'session',
-                  body: "One-time OTP login completed. Famly reuses your encrypted session so you don't log in every week.",
+                  body: "One-time OTP login completed. FamlyNest reuses your encrypted session so you don't log in every week.",
                 })
               }
               style={styles.connGreenPill}
@@ -366,7 +366,7 @@ export const AgenticCartScreen: React.FC<Props> = ({ navigation }) => {
                 setAccountInfo({
                   name: 'Amazon Fresh',
                   kind: 'session',
-                  body: "One-time OTP login completed. Famly reuses your encrypted session so you don't log in every week.",
+                  body: "One-time OTP login completed. FamlyNest reuses your encrypted session so you don't log in every week.",
                 })
               }
               style={styles.connGreenPill}

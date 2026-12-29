@@ -552,7 +552,7 @@ export const DailyCareScreen: React.FC<Props> = () => {
                   CHECKOUT IN YOUR APPS (HUMAN APPROVAL)
                 </Text>
                 <Text style={styles.checkoutSub}>
-                  Opens live Tata 1mg / Amazon inside Famly with your saved Rx &amp;
+                  Opens live Tata 1mg / Amazon inside FamlyNest with your saved Rx &amp;
                   price guardrails ready — zero auto-pay.
                 </Text>
                 {(Object.keys(pickedByPlatform) as CatalogPlatformKey[]).map(
@@ -597,7 +597,7 @@ export const DailyCareScreen: React.FC<Props> = () => {
             <Card padding="sm" style={styles.prefCard}>
               <Text style={styles.checkoutKicker}>YOUR PREFERRED APPS</Text>
               <Text style={styles.prefMeta}>
-                Famly only compares prices inside apps you already use.
+                FamlyNest only compares prices inside apps you already use.
               </Text>
               <View style={styles.prefRow}>
                 {(Object.keys(CATALOG_PLATFORMS) as CatalogPlatformKey[]).map(

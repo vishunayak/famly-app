@@ -1,23 +1,30 @@
 {
   "expo": {
-    "name": "FamlyFriend",
-    "slug": "famlyfriend-app",
+    "name": "FamlyNest",
+    "slug": "famlynest-app",
+    "description": "FamlyNest (Family Nest) — Your whole family's care, under one nest. Smart family care coordination, prescriptions, Drug-Pantry safety checks, live shopping lists, and offline-ready Emergency Medical ID.",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
     "backgroundColor": "#F7F8F7",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.famly.app"
+      "bundleIdentifier": "com.famlynest.app"
     },
     "android": {
-      "package": "com.famly.app",
+      "package": "com.famlynest.app",
       "adaptiveIcon": {
         "backgroundColor": "#0D7C72"
       }
     },
     "web": {
-      "bundler": "metro"
+      "bundler": "metro",
+      "name": "FamlyNest (Family Nest) — Family Care, Made Effortless",
+      "shortName": "FamlyNest",
+      "description": "FamlyNest (also searched as FamilyNest or Family Nest): coordinate family care, medicines, WhatsApp voice lists, safety checks, and Emergency Medical ID.",
+      "lang": "en",
+      "themeColor": "#0F766E",
+      "backgroundColor": "#F7F9F8"
     },
     "plugins": [
       "expo-status-bar"

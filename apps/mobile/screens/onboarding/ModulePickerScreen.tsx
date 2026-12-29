@@ -130,7 +130,7 @@ export const ModulePickerScreen: React.FC<Props> = ({ navigation }) => {
             onPress={completeOnboarding}
             style={({ pressed }) => [styles.launchBtn, pressed && { opacity: 0.88 }]}
           >
-            <Text style={styles.launchText}>Launch Famly</Text>
+            <Text style={styles.launchText}>Launch FamlyNest</Text>
             <Ionicons name="arrow-forward" size={16} color="#06201E" />
           </Pressable>
         </LinearGradient>

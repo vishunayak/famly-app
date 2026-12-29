@@ -13,6 +13,7 @@ import type { CareRule } from '@famly/shared';
 import { APP_CONFIG, apiClient } from '../../services/apiClient';
 import { useFamlyV1 } from '../../context/FamlyV1Context';
 import { PlatformLogo } from '../../components/PlatformLogo';
+import { FamlyLogo } from '../../components/FamlyLogo';
 import { HeaderCartButton } from '../../components/HeaderCartButton';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
 
@@ -98,9 +99,16 @@ export const AccountV1Screen: React.FC = () => {
     <SafeAreaView style={styles.safe} edges={['top']}>
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
-          <View>
-            <Text style={styles.title}>Account & Family</Text>
-            <Text style={styles.subtitle}>{APP_CONFIG.appName} Coordinator Settings</Text>
+          <View style={styles.headerLeft}>
+            <FamlyLogo size={34} />
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title} numberOfLines={1}>
+                Account & Family
+              </Text>
+              <Text style={styles.subtitle} numberOfLines={1}>
+                {APP_CONFIG.appName} Coordinator Settings
+              </Text>
+            </View>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <View style={[styles.badge, apiConnected ? styles.badgeLive : styles.badgeOffline]}>
@@ -279,9 +287,10 @@ export const AccountV1Screen: React.FC = () => {
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: '#F8FAFC' },
   scroll: { padding: 16, paddingBottom: 110, gap: 14 },
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  title: { fontSize: 24, fontWeight: '800', color: COLORS.obsidian },
-  subtitle: { fontSize: 13, color: '#64748B', marginTop: 2 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },
+  title: { fontSize: 21, fontWeight: '800', color: COLORS.obsidian, letterSpacing: -0.5 },
+  subtitle: { fontSize: 12, color: '#64748B', marginTop: 1 },
   badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
   badgeLive: { backgroundColor: '#DCFCE7' },
   badgeOffline: { backgroundColor: '#FEF3C7' },

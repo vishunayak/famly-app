@@ -27,7 +27,7 @@ export const Header: React.FC<HeaderProps> = ({
   onBack,
   showModeSwitcher = false,
   whatsAppThread,
-  showBrand = false,
+  showBrand = true,
   showProfile = true,
   showCart = true,
   rightElement,
@@ -50,9 +50,10 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Ionicons name="chevron-back" size={20} color={COLORS.textPrimary} />
           </Pressable>
-        ) : showBrand ? (
-          <View style={{ marginRight: 10 }}>
-            <FamlyLogo size={34} />
+        ) : null}
+        {showBrand ? (
+          <View style={{ marginRight: showBack && onBack ? 8 : 10 }}>
+            <FamlyLogo size={showBack && onBack ? 28 : 34} />
           </View>
         ) : null}
 

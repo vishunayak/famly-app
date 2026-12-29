@@ -15,8 +15,8 @@ import type {
 } from '@famly/shared';
 
 export const APP_CONFIG = {
-  appName: process.env.EXPO_PUBLIC_APP_NAME || 'FamlyFriend',
-  appSlug: process.env.EXPO_PUBLIC_APP_SLUG || 'famlyfriend',
+  appName: process.env.EXPO_PUBLIC_APP_NAME || 'FamlyNest',
+  appSlug: process.env.EXPO_PUBLIC_APP_SLUG || 'famlynest',
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8080',
 };
 

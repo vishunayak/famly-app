@@ -287,7 +287,7 @@ export const CheckoutQueueModal: React.FC<CheckoutQueueModalProps> = ({
               <View style={styles.trustBox}>
                 <Ionicons name="lock-closed" size={14} color={COLORS.primaryDark} />
                 <Text style={styles.trustText}>
-                  Verify delivery slot & pay via {selectedUpi} — Famly never stores your UPI PIN.
+                  Verify delivery slot & pay via {selectedUpi} — FamlyNest never stores your UPI PIN.
                 </Text>
               </View>
 
@@ -433,7 +433,7 @@ export const CheckoutQueueModal: React.FC<CheckoutQueueModalProps> = ({
               <View style={styles.trustBox}>
                 <Ionicons name="shield-checkmark" size={15} color={COLORS.primaryDark} />
                 <Text style={styles.trustText}>
-                  Cart ready. Verify delivery slot & pay via UPI — Famly never stores your UPI PIN.
+                  Cart ready. Verify delivery slot & pay via UPI — FamlyNest never stores your UPI PIN.
                 </Text>
               </View>
 

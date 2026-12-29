@@ -1,6 +1,6 @@
 export const DEFAULT_BRAND_CONFIG = {
-  appName: 'Famly',
-  appSlug: 'famly',
+  appName: 'FamlyNest',
+  appSlug: 'famlynest',
   servicePrefix: 'famly',
   tagline: 'One calm app for the family coordinator.',
 } as const;

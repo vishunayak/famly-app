@@ -3,6 +3,7 @@ import type { GenericSaltAlternative, MedicalRecord, SymptomLogEntry } from '@fa
 import * as Clipboard from 'expo-clipboard';
 import { APP_CONFIG, apiClient } from '../../services/apiClient';
 import { getActiveDrugPantryAlerts } from '../../services/careIntelligence';
+import { buildBatchedGenericWhatsAppDraft } from '../../services/savingsIntelligence';
 import {
   Linking,
   Modal,
@@ -1896,9 +1897,30 @@ export const HealthV1Screen: React.FC = () => {
               {/* Exact-salt generic questions */}
               {doctorPackGenericQuestions.length > 0 ? (
                 <View style={{ backgroundColor: '#ECFDF5', borderRadius: RADIUS.md, padding: 12, borderWidth: 1, borderColor: '#A7F3D0', gap: 6 }}>
-                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#047857', letterSpacing: 0.4 }}>
-                    SAME-SALT QUESTIONS (NEVER AUTO-SWAPPED)
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#047857', letterSpacing: 0.4, flex: 1 }}>
+                      SAME-SALT QUESTIONS (NEVER AUTO-SWAPPED)
+                    </Text>
+                    <Pressable
+                      onPress={async () => {
+                        const draft = buildBatchedGenericWhatsAppDraft(
+                          APP_CONFIG.appName,
+                          doctorPackMember ? doctorPackMember.callName : 'our family',
+                          doctorPackGenericQuestions.map((g) => ({ medicineName: g.brandedName, alt: g }))
+                        );
+                        await Clipboard.setStringAsync(draft).catch(() => undefined);
+                        Linking.openURL(`https://wa.me/?text=${encodeURIComponent(draft)}`).catch(() => {
+                          showToast('Copied generic questions — paste in WhatsApp', 'info');
+                        });
+                      }}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999, backgroundColor: '#0F766E' }}
+                    >
+                      <Ionicons name="logo-whatsapp" size={12} color="#FFFFFF" />
+                      <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#FFFFFF' }}>
+                        Ask All ({doctorPackGenericQuestions.length})
+                      </Text>
+                    </Pressable>
+                  </View>
                   {doctorPackGenericQuestions.map((g) => (
                     <View key={g.id} style={{ paddingTop: 4, borderTopWidth: 1, borderTopColor: '#D1FAE5' }}>
                       <Text style={{ fontSize: 12, fontWeight: '800', color: '#065F46' }}>

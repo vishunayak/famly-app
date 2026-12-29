@@ -10,6 +10,7 @@
     "sync:once": "node dist/catalog-sync-worker/src/syncOnce.js",
     "sync:start": "node dist/catalog-sync-worker/src/server.js",
     "search:start": "node dist/catalog-search-service/src/server.js",
+    "test": "npm run build && node --test dist/catalog-search-service/src/parser.test.js",
     "test:validate": "node dist/catalog-search-service/src/validate.js"
   },
   "dependencies": {

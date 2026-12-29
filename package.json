@@ -12,6 +12,7 @@
     "mobile": "npm --workspace @famly/mobile run start",
     "mobile:web": "npm --workspace @famly/mobile run web",
     "mobile:typecheck": "npm --workspace @famly/mobile run typecheck",
+    "test": "npm --prefix backend test && npm --workspace @famly/mobile test",
     "shared:build": "npm --workspace @famly/shared run build",
     "core:build": "npm --workspace @famly/service-core run build",
     "api:dev": "npm --workspace @famly/api run dev",

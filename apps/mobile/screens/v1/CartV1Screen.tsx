@@ -45,6 +45,14 @@ import {
   type CareBadge,
   type CareSwapSuggestion,
 } from '../../services/careIntelligence';
+import {
+  analyzeStoreSplitFeeRisk,
+  buildBatchedGenericWhatsAppDraft,
+  collectBatchedGenericMatches,
+  formatRelativeAge,
+  isPriceFresh,
+  parseUnitPrice,
+} from '../../services/savingsIntelligence';
 import { Card } from '../../components/Card';
 import { CoPilotWebViewModal } from '../poc/CoPilotWebViewModal';
 import {
@@ -1055,6 +1063,26 @@ export const CartV1Screen: React.FC = () => {
     return groups;
   }, [activeItems]);
 
+  const smallBasketAlerts = useMemo(
+    () =>
+      analyzeStoreSplitFeeRisk(groupedActive, {
+        tata_1mg: STORE_META.tata_1mg.name,
+        amazon_pharmacy: STORE_META.amazon_pharmacy.name,
+        amazon_now: STORE_META.amazon_now.name,
+        firstclub: STORE_META.firstclub.name,
+      }),
+    [groupedActive]
+  );
+
+  const batchedCartGenericMatches = useMemo(
+    () =>
+      collectBatchedGenericMatches(
+        activeItems.filter((i) => i.category === 'Medicine').map((i) => i.name),
+        genericAlts
+      ),
+    [activeItems, genericAlts]
+  );
+
   // Strictly compute payable/MRP/savings across LIVE VERIFIED items only (no fake ₹0 or mock totals!)
   const verifiedActiveItems = useMemo(
     () => activeItems.filter((i) => i.priceVerified !== false && i.price > 0),
@@ -1354,6 +1382,7 @@ export const CartV1Screen: React.FC = () => {
                     (a) => targets.includes(a.platform) && a.state === 'degraded'
                   );
                 })();
+                const storeFeeAlert = smallBasketAlerts.find((a) => a.storeKey === storeKey);
                 return (
                   <Card key={storeKey} style={styles.storeCard}>
                     <View style={styles.storeHeader}>
@@ -1387,6 +1416,14 @@ export const CartV1Screen: React.FC = () => {
                         <Ionicons name="alert-circle" size={14} color="#B45309" />
                         <Text style={styles.degradedBannerText}>
                           {degradedForStore.map((a) => SEARCH_PLATFORM_LABELS[a.platform] || a.platform).join(', ')} temporarily unavailable — other stores ready.
+                        </Text>
+                      </View>
+                    ) : null}
+                    {storeFeeAlert ? (
+                      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A' }}>
+                        <Ionicons name="cube-outline" size={13} color="#B45309" style={{ marginTop: 1 }} />
+                        <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '600', color: '#92400E', lineHeight: 16 }}>
+                          {storeFeeAlert.message}
                         </Text>
                       </View>
                     ) : null}
@@ -1478,6 +1515,15 @@ export const CartV1Screen: React.FC = () => {
                                         Save ₹{saved}
                                       </Text>
                                     ) : null}
+                                    {(() => {
+                                      const unitInfo = parseUnitPrice(name, item.packLabel, price, item.priceVerified);
+                                      if (!unitInfo) return null;
+                                      return (
+                                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748B' }}>
+                                          · {unitInfo.display}
+                                        </Text>
+                                      );
+                                    })()}
                                   </>
                                 )}
                               </View>
@@ -1587,7 +1633,7 @@ export const CartV1Screen: React.FC = () => {
                             </View>
                           ) : null}
 
-                          {/* Famly Medical-History & Care Fit Badges */}
+                          {/* FamlyNest Medical-History & Care Fit Badges */}
                           {itemCareFit.badges.length > 0 || itemCareFit.whyNote ? (
                             <View style={styles.careFitBlock}>
                               {itemCareFit.badges.length > 0 ? (
@@ -1752,7 +1798,7 @@ export const CartV1Screen: React.FC = () => {
                       </View>
                       <Pressable
                         onPress={() => {
-                          // Route Voice Notes strictly through real catalog search -> Famly Live Agent!
+                          // Route Voice Notes strictly through real catalog search -> FamlyNest Live Agent!
                           const notePin = getPinForTarget(note.sender);
                           setOnDemandFor(note.sender);
                           setSelectedPin(notePin);
@@ -2352,7 +2398,7 @@ export const CartV1Screen: React.FC = () => {
         })()}
       </Modal>
 
-      {/* Compare Value & Care Fit Modal (Real Verified Prices + Famly Moat) */}
+      {/* Compare Value & Care Fit Modal (Real Verified Prices + FamlyNest Moat) */}
       <Modal visible={compareOpen} transparent animationType="slide" onRequestClose={() => setCompareOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
@@ -2368,6 +2414,64 @@ export const CartV1Screen: React.FC = () => {
               </Pressable>
             </View>
             <ScrollView showsVerticalScrollIndicator={false}>
+              {/* Bot-Safe Savings #1: Small-Basket Delivery Fee Guardrail */}
+              {smallBasketAlerts.length > 0 ? (
+                <View style={{ marginBottom: 10, padding: 11, borderRadius: 12, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', gap: 4 }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Ionicons name="cube-outline" size={14} color="#B45309" />
+                    <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#92400E', letterSpacing: 0.4 }}>
+                      DELIVERY FEE GUARDRAIL
+                    </Text>
+                  </View>
+                  {smallBasketAlerts.map((al) => (
+                    <Text key={`cmp-fee-${al.storeKey}`} style={{ fontSize: 12, color: '#78350F', lineHeight: 17 }}>
+                      <Text style={{ fontWeight: '800' }}>{al.storeName}:</Text> {al.message}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+
+              {/* Bot-Safe Savings #2: Batched Exact-Salt Generic Doctor WhatsApp (0 store requests!) */}
+              {batchedCartGenericMatches.length > 0 ? (() => {
+                const totalGenSave = batchedCartGenericMatches.reduce((s, m) => s + Math.max(0, m.alt.savingsInr), 0);
+                return (
+                  <View style={{ marginBottom: 12, padding: 12, borderRadius: 12, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0', gap: 7 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#047857', letterSpacing: 0.4 }}>
+                          BIGGEST SAVING · 0 EXTRA CHECKS
+                        </Text>
+                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#065F46', marginTop: 1 }}>
+                          Save ~₹{totalGenSave} with {batchedCartGenericMatches.length} same-salt option{batchedCartGenericMatches.length === 1 ? '' : 's'}
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={async () => {
+                          const draft = buildBatchedGenericWhatsAppDraft(
+                            APP_CONFIG.appName,
+                            onDemandFor || 'my family',
+                            batchedCartGenericMatches
+                          );
+                          await Clipboard.setStringAsync(draft).catch(() => undefined);
+                          Linking.openURL(`https://wa.me/?text=${encodeURIComponent(draft)}`).catch(() => {
+                            showToast('Copied doctor message — paste in WhatsApp', 'info');
+                          });
+                        }}
+                        style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 999, backgroundColor: '#0F766E' }}
+                      >
+                        <Ionicons name="logo-whatsapp" size={13} color="#FFFFFF" />
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#FFFFFF' }}>
+                          Ask Doctor ({batchedCartGenericMatches.length})
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <Text style={{ fontSize: 11, color: '#047857', lineHeight: 15 }}>
+                      Bundles all eligible medicines into one WhatsApp ask. Never auto-swapped.
+                    </Text>
+                  </View>
+                );
+              })() : null}
+
               {activeItems.length === 0 ? (
                 <Text style={styles.emptySub}>Add items to your Active Cart to compare real verified prices and care fit.</Text>
               ) : (
@@ -2401,20 +2505,67 @@ export const CartV1Screen: React.FC = () => {
                           realOffers
                             .slice()
                             .sort((a, b) => (a.last_seen_price ?? 999999) - (b.last_seen_price ?? 999999))
-                            .map((offer, idx) => (
-                              <View
-                                key={`${item.id}-${offer.id}`}
-                                style={[styles.offerRow, idx === 0 && styles.offerRowBest]}
-                              >
-                                <Text style={[styles.offerStore, idx === 0 && { color: '#065F46' }]}>
-                                  {offer.sub_store || SEARCH_PLATFORM_LABELS[offer.platform] || offer.platform} · {offer.pack_label || item.packLabel}
-                                </Text>
-                                <Text style={[styles.offerPrice, idx === 0 && { color: '#047857' }]}>
-                                  ₹{offer.last_seen_price} {idx === 0 ? '· Lowest ✓' : ''}
-                                </Text>
-                              </View>
-                            ))
+                            .map((offer, idx) => {
+                              const ageLabel = formatRelativeAge(offer.last_synced_at);
+                              const fresh = isPriceFresh(offer.last_synced_at, 24);
+                              const unitInfo = parseUnitPrice(
+                                displayName,
+                                offer.pack_label || item.packLabel,
+                                offer.last_seen_price ?? 0,
+                                offer.last_seen_price !== null
+                              );
+                              return (
+                                <View
+                                  key={`${item.id}-${offer.id}`}
+                                  style={[styles.offerRow, idx === 0 && styles.offerRowBest]}
+                                >
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={[styles.offerStore, idx === 0 && { color: '#065F46' }]}>
+                                      {offer.sub_store || SEARCH_PLATFORM_LABELS[offer.platform] || offer.platform} · {offer.pack_label || item.packLabel}
+                                    </Text>
+                                    <Text style={{ fontSize: 10, fontWeight: '600', color: fresh ? '#059669' : '#64748B', marginTop: 1 }}>
+                                      {fresh ? `Fresh${ageLabel ? ` · ${ageLabel}` : ''}` : ageLabel ? `Checked ${ageLabel}` : 'Cached'}
+                                      {unitInfo ? ` · ${unitInfo.display}` : ''}
+                                    </Text>
+                                  </View>
+                                  <Text style={[styles.offerPrice, idx === 0 && { color: '#047857' }]}>
+                                    ₹{offer.last_seen_price} {idx === 0 ? '· Lowest ✓' : ''}
+                                  </Text>
+                                </View>
+                              );
+                            })
                         )}
+                        {/* Manual-only single-item comparison (never auto-runs — keeps traffic human!) */}
+                        {(() => {
+                          const otherStore: StoreKeyLocal =
+                            item.store === 'tata_1mg' ? 'amazon_pharmacy' : 'tata_1mg';
+                          const otherLabel = STORE_META[otherStore].name;
+                          const searchUrl =
+                            otherStore === 'tata_1mg'
+                              ? `https://www.1mg.com/search/all?name=${encodeURIComponent(displayName)}`
+                              : `https://www.amazon.in/s?k=${encodeURIComponent(displayName)}`;
+                          return (
+                            <Pressable
+                              onPress={() => {
+                                setCompareOpen(false);
+                                openBrowserFromSheet({
+                                  url: searchUrl,
+                                  title: `${otherLabel} · ${displayName}`,
+                                  subtitle: 'Manual check (only runs when you tap)',
+                                  platform: otherStore === 'tata_1mg' ? 'tata1mg' : 'amazon_pharmacy',
+                                  pincode: selectedPin,
+                                  canonicalId: item.canonicalId,
+                                });
+                              }}
+                              style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, paddingVertical: 6, borderRadius: 9, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' }}
+                            >
+                              <Ionicons name="open-outline" size={12} color="#0F766E" />
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F766E' }}>
+                                Check {otherLabel} manually
+                              </Text>
+                            </Pressable>
+                          );
+                        })()}
                       </View>
                       <View style={styles.compareCareBox}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -2717,9 +2868,10 @@ export const CartV1Screen: React.FC = () => {
 
                   {/* Scrollable Hero Smart List */}
                   <ScrollView
-                    style={{ flex: 1 }}
-                    contentContainerStyle={{ paddingBottom: 14, gap: 10 }}
+                    style={{ flex: 1, minHeight: 180 }}
+                    contentContainerStyle={{ paddingBottom: 18, gap: 10, flexGrow: 1 }}
                     showsVerticalScrollIndicator={false}
+                    nestedScrollEnabled
                     keyboardShouldPersistTaps="handled"
                     keyboardDismissMode="on-drag"
                   >
@@ -2779,10 +2931,31 @@ export const CartV1Screen: React.FC = () => {
                       })() : null}
 
                       <View style={styles.carePreviewList}>
+                        {searchLoading ? (
+                          <View style={{ alignItems: 'center', paddingVertical: 20, gap: 8 }}>
+                            <ActivityIndicator size="small" color="#0F766E" />
+                            <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#64748B' }}>
+                              Updating your smart list…
+                            </Text>
+                          </View>
+                        ) : searchResult.results.length === 0 ? (
+                          <View style={{ alignItems: 'center', paddingVertical: 18, gap: 8 }}>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: '#334155', textAlign: 'center' }}>
+                              No items could be parsed from this message.
+                            </Text>
+                            <Pressable
+                              onPress={() => setEditingListInput(true)}
+                              style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: '#F0FDFA', borderWidth: 1, borderColor: '#99F6E4' }}
+                            >
+                              <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F766E' }}>Edit list</Text>
+                            </Pressable>
+                          </View>
+                        ) : null}
                         {searchResult.results.map((group, idx) => {
                           const itemName = group.catalogItem?.canonicalName || group.intent.canonicalQuery;
                           const fit = evaluateItemCareFit(itemName, group.intent.type, careCtx);
-                          const bestVerified = group.platformResults
+                          const platformList = Array.isArray(group.platformResults) ? group.platformResults : [];
+                          const bestVerified = platformList
                             .filter((pr) => pr.status === 'ok' && pr.lastSeenPrice !== null)
                             .sort((a, b) => (a.lastSeenPrice ?? 999999) - (b.lastSeenPrice ?? 999999))[0];
                           const topBadge = fit.badges[0];
@@ -2829,6 +3002,13 @@ export const CartV1Screen: React.FC = () => {
                                     {bestVerified ? (
                                       <Text style={styles.carePreviewPrice}>₹{bestVerified.lastSeenPrice}</Text>
                                     ) : null}
+                                    {bestVerified && isPriceFresh(bestVerified.lastSyncedAt, 24) ? (
+                                      <View style={{ paddingHorizontal: 6, paddingVertical: 2, borderRadius: 999, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' }}>
+                                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#047857' }}>
+                                          Fresh{formatRelativeAge(bestVerified.lastSyncedAt) ? ` · ${formatRelativeAge(bestVerified.lastSyncedAt)}` : ''}
+                                        </Text>
+                                      </View>
+                                    ) : null}
                                     {topBadge && badgeTone ? (
                                       <View
                                         style={[
@@ -2843,6 +3023,26 @@ export const CartV1Screen: React.FC = () => {
                                       </View>
                                     ) : null}
                                   </View>
+                                  {/* Waze-style cached cross-store comparison (0 extra requests!) */}
+                                  {(() => {
+                                    const cachedOffers = platformList
+                                      .filter((pr) => pr.lastSeenPrice !== null && (pr.lastSeenPrice ?? 0) > 0)
+                                      .sort((a, b) => (a.lastSeenPrice ?? 999999) - (b.lastSeenPrice ?? 999999));
+                                    if (cachedOffers.length < 2) return null;
+                                    const win = cachedOffers[0];
+                                    const runner = cachedOffers[1];
+                                    const diff = (runner.lastSeenPrice ?? 0) - (win.lastSeenPrice ?? 0);
+                                    const age = formatRelativeAge(win.lastSyncedAt);
+                                    const wLabel = SEARCH_PLATFORM_LABELS[win.platform] || win.platform;
+                                    const rLabel = SEARCH_PLATFORM_LABELS[runner.platform] || runner.platform;
+                                    return (
+                                      <Text style={{ fontSize: 11, fontWeight: '600', color: '#0F766E', marginTop: 2 }}>
+                                        Last seen: {wLabel} ₹{win.lastSeenPrice} vs {rLabel} ₹{runner.lastSeenPrice}
+                                        {diff > 0 ? ` (₹${diff} lower)` : ''}
+                                        {age ? ` · ${age}` : ''}
+                                      </Text>
+                                    );
+                                  })()}
                                 </View>
                                 <Pressable
                                   onPress={() => removeItemFromSmartList(idx)}
@@ -4122,7 +4322,7 @@ const styles = StyleSheet.create({
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' },
   modalSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, maxHeight: '78%' },
   createCartSheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 26, borderTopRightRadius: 26, paddingHorizontal: 18, paddingTop: 10, maxHeight: '92%' },
-  createCartSheetExpanded: { height: '90%' },
+  createCartSheetExpanded: { height: '90%', flexShrink: 0 },
   sheetDragHandle: { width: 38, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1', alignSelf: 'center', marginBottom: 10 },
   createCartHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
   createCartTitle: { fontSize: 20, fontWeight: '800', color: COLORS.obsidian, letterSpacing: -0.4 },
@@ -4235,8 +4435,8 @@ const styles = StyleSheet.create({
   unifiedPlanTitle: { fontSize: 14, fontWeight: '800', color: COLORS.obsidian },
   unifiedPlanCount: { fontSize: 12, fontWeight: '700', color: '#475569' },
   unifiedPlanCountPill: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  smartListCard: { borderRadius: 20, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', overflow: 'hidden', ...SHADOWS.card },
-  smartListHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, paddingTop: 15, paddingBottom: 13, backgroundColor: '#F8FAFC', borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  smartListCard: { borderRadius: 20, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', flexShrink: 0, ...SHADOWS.card },
+  smartListHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, paddingTop: 15, paddingBottom: 13, backgroundColor: '#F8FAFC', borderTopLeftRadius: 19, borderTopRightRadius: 19, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
   smartListKickerRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 3 },
   smartListKicker: { fontSize: 12, fontWeight: '800', color: '#0F766E', letterSpacing: 0.7 },
   smartListTitle: { fontSize: 15, fontWeight: '700', color: COLORS.obsidian, letterSpacing: -0.2, lineHeight: 21 },
@@ -4263,7 +4463,7 @@ const styles = StyleSheet.create({
   collisionNoteRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 5, marginTop: 2 },
   collisionNoteText: { flex: 1, fontSize: 11.5, color: '#0369A1', fontWeight: '600', lineHeight: 16 },
   planReassureNote: { fontSize: 12, color: '#64748B', lineHeight: 17 },
-  carePreviewList: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 13 },
+  carePreviewList: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 14, gap: 13, flexShrink: 0 },
   carePreviewRow: { gap: 8, paddingBottom: 13, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
   carePreviewTopLine: { flexDirection: 'row', alignItems: 'center', gap: 9 },
   carePreviewDot: { width: 8, height: 8, borderRadius: 4 },

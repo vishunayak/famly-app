@@ -458,7 +458,7 @@ async function seed() {
       preferredHospital: 'Manipal Hospital, Old Airport Road, Bengaluru',
       insurancePolicy: 'HDFC ERGO Optima Secure • #HD-8841-2093',
       insuranceTpa: 'Medi Assist TPA • Toll-free 1800-425-9449',
-      erShareLink: 'https://famly.app/er/ramesh-d-8x9k',
+      erShareLink: 'https://famlynest.app/er/ramesh-d-8x9k',
       vitalsSnapshot30d: {
         avgBp: '128/82 mmHg',
         bpRange: '118/76 – 142/88',
@@ -484,7 +484,7 @@ async function seed() {
       preferredHospital: 'Manipal Hospital, Old Airport Road, Bengaluru',
       insurancePolicy: 'HDFC ERGO Optima Secure • #HD-8841-2094',
       insuranceTpa: 'Medi Assist TPA • Toll-free 1800-425-9449',
-      erShareLink: 'https://famly.app/er/sunita-d-4m2p',
+      erShareLink: 'https://famlynest.app/er/sunita-d-4m2p',
       vitalsSnapshot30d: {
         avgBp: '122/78 mmHg',
         bpRange: '116/74 – 130/82',

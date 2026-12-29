@@ -301,7 +301,7 @@ export const formatSpikeReport = (
   records: Record<PoCPlatformKey, PoCTelemetryRecord>
 ): string => {
   const lines: string[] = [
-    'Famly Split-Cart Co-Pilot PoC — Spike Report',
+    'FamlyNest Split-Cart Co-Pilot PoC — Spike Report',
     `Timestamp: ${new Date().toLocaleString()}`,
     `Parent Pin Code: ${pinCode || DEFAULT_PARENT_PIN}`,
     '---',

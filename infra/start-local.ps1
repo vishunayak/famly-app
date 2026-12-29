@@ -16,7 +16,7 @@ New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 Set-Location $RepoRoot
 
 Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "  Famly Local Stack — Setup, Seed, Run & Verify" -ForegroundColor Cyan
+Write-Host "  FamlyNest Local Stack — Setup, Seed, Run & Verify" -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 
 # 1. Free any stale backend processes (never touches Expo on 8081)

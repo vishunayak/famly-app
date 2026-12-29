@@ -1,6 +1,6 @@
-# Famly (`famly-app`)
+# FamlyNest (`famly-app`)
 
-Production monorepo for **Famly** — one calm app for the family coordinator. Loved ones never install an app; they simply send WhatsApp voice notes.
+Production monorepo for **FamlyNest** — one calm app for the family coordinator. Loved ones never install an app; they simply send WhatsApp voice notes.
 
 > The interactive mock/demo prototype lives separately in `vishunayak/famly` (recommended rename: `famly-prototype`).
 

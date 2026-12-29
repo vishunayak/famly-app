@@ -8,7 +8,8 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "tsc -p tsconfig.test.json && node --test .test-dist/services/__tests__/careIntelligence.test.js .test-dist/services/__tests__/savingsIntelligence.test.js .test-dist/services/__tests__/liveCheckPlanner.test.js"
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",

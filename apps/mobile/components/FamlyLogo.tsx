@@ -13,7 +13,7 @@ interface FamlyLogoProps {
 }
 
 /**
- * Pure frameless FamlyFriend Concept B mark (no tile box, no border).
+ * Pure frameless FamlyNest Concept B mark (no tile box, no border).
  * Two graceful filled silhouettes (white + soft mint) sweeping into a
  * protective heart embrace around a warm golden-amber dot.
  */
@@ -42,7 +42,7 @@ export const FamlyEmblem: React.FC<{ size?: number }> = ({ size = 44 }) => (
 );
 
 /**
- * FamlyFriend Concept B geometric emblem inside a teal-to-emerald squircle tile.
+ * FamlyNest Concept B geometric emblem inside a teal-to-emerald squircle tile.
  */
 export const FamlyLogo: React.FC<FamlyLogoProps> = ({
   size = 44,
@@ -91,7 +91,7 @@ export const FamlyLogo: React.FC<FamlyLogoProps> = ({
             >
               Famly
               <Text style={{ color: light ? '#6EE7B7' : '#0F766E', fontWeight: '700' }}>
-                Friend
+                Nest
               </Text>
             </Text>
             <View

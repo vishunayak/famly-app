@@ -231,7 +231,7 @@ export const InAppBrowserModal: React.FC<InAppBrowserModalProps> = ({
           <View style={styles.banner}>
             <Ionicons name="shield-checkmark-outline" size={13} color="#0F766E" />
             <Text style={styles.bannerText} numberOfLines={1}>
-              Browsing {title} inside FamlyFriend — tap Back to Cart anytime
+              Browsing {title} inside FamlyNest — tap Back to Cart anytime
             </Text>
           </View>
         )}
@@ -245,7 +245,7 @@ export const InAppBrowserModal: React.FC<InAppBrowserModalProps> = ({
               </View>
               <Text style={styles.webCardTitle}>Open {title} to Check Live Availability</Text>
               <Text style={styles.webCardSub}>
-                Desktop web browsers block embedded store previews (X-Frame-Options). On iOS/Android Expo Go, this loads natively inside Famly.
+                Desktop web browsers block embedded store previews (X-Frame-Options). On iOS/Android Expo Go, this loads natively inside FamlyNest.
               </Text>
               <Text style={styles.webUrlBox} numberOfLines={2}>
                 {displayUrl}
@@ -278,7 +278,7 @@ export const InAppBrowserModal: React.FC<InAppBrowserModalProps> = ({
                   style={[styles.webPrimaryBtn, { backgroundColor: '#059669', marginTop: 8 }]}
                 >
                   <Ionicons name="checkmark-circle-outline" size={16} color="#FFFFFF" />
-                  <Text style={styles.webPrimaryBtnText}>Order Placed? Save to FamlyFriend</Text>
+                  <Text style={styles.webPrimaryBtnText}>Order Placed? Save to FamlyNest</Text>
                 </Pressable>
               ) : null}
             </View>
@@ -387,7 +387,7 @@ export const InAppBrowserModal: React.FC<InAppBrowserModalProps> = ({
               renderLoading={() => (
                 <View style={styles.loadingOverlay}>
                   <ActivityIndicator size="large" color="#0F766E" />
-                  <Text style={styles.loadingText}>Opening {title} in FamlyFriend…</Text>
+                  <Text style={styles.loadingText}>Opening {title} in FamlyNest…</Text>
                 </View>
               )}
               style={{ flex: 1 }}

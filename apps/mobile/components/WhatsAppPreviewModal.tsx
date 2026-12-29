@@ -10,22 +10,22 @@ const THREAD_META: Record<
   { title: string; subtitle: string; badge: string }
 > = {
   care: {
-    title: 'FamlyFriend Care Bot • WhatsApp',
+    title: 'FamlyNest Care Bot • WhatsApp',
     subtitle: 'Zero-app refill check-in with Amma',
     badge: 'Grocery & Meds',
   },
   medical: {
-    title: 'FamlyFriend Health Bot • WhatsApp',
+    title: 'FamlyNest Health Bot • WhatsApp',
     subtitle: 'Daily pill reminders & forwarded PDFs',
     badge: 'Health Bridge',
   },
   wealth: {
-    title: 'FamlyFriend Consent Bot • WhatsApp',
+    title: 'FamlyNest Consent Bot • WhatsApp',
     subtitle: 'Private owner visibility & nominee prompts',
     badge: 'Privacy First',
   },
   safety: {
-    title: 'FamlyFriend Shield Bot • WhatsApp',
+    title: 'FamlyNest Shield Bot • WhatsApp',
     subtitle: 'Forward suspicious SMS / links instantly',
     badge: 'Scam Shield',
   },
@@ -66,7 +66,7 @@ export const WhatsAppPreviewModal: React.FC = () => {
           <View style={styles.infoRibbon}>
             <Ionicons name="sparkles" size={13} color="#065F46" />
             <Text style={styles.infoText}>
-              Parents never install FamlyFriend — everything runs on WhatsApp & SMS.
+              Family members never install FamlyNest — everything runs on WhatsApp & SMS.
             </Text>
           </View>
 
