@@ -44,6 +44,10 @@ async function proxyRequest(targetBase: string, req: Request, res: Response, ove
   if (auth) headers['authorization'] = auth;
   const household = req.header('x-household-id');
   if (household) headers['x-household-id'] = household;
+  const coordId = req.header('x-coordinator-id');
+  if (coordId) headers['x-coordinator-id'] = coordId;
+  const coordName = req.header('x-coordinator-name');
+  if (coordName) headers['x-coordinator-name'] = coordName;
 
   try {
     const response = await fetch(url, {
@@ -66,6 +70,8 @@ async function proxyRequest(targetBase: string, req: Request, res: Response, ove
 }
 
 app.use('/v1/family', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
+app.use('/v1/coordinators', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
+app.use('/v1/bills', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
 app.use('/v1/rules', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
 app.use('/v1/records', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.medical, req, res));
 app.use('/v1/voice-notes', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.aiCart, req, res));

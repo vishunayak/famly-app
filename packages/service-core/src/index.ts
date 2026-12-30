@@ -10,6 +10,8 @@ export interface ServiceConfig {
 export interface AuthedRequest extends Request {
   householdId?: string;
   userId?: string;
+  coordinatorId?: string;
+  coordinatorName?: string;
 }
 
 export function logInfo(service: string, message: string, meta: Record<string, unknown> = {}) {
@@ -114,6 +116,10 @@ export function requireHouseholdAuth(req: AuthedRequest, res: Response, next: Ne
       ? headerHousehold.trim()
       : 'demo-household';
     req.userId = req.householdId;
+    const coordId = req.header('x-coordinator-id');
+    const coordName = req.header('x-coordinator-name');
+    if (typeof coordId === 'string' && coordId.trim()) req.coordinatorId = coordId.trim();
+    if (typeof coordName === 'string' && coordName.trim()) req.coordinatorName = coordName.trim();
     return next();
   }
 
@@ -133,6 +139,10 @@ export function requireHouseholdAuth(req: AuthedRequest, res: Response, next: Ne
 
   req.householdId = req.header('x-household-id') || 'verified-household';
   req.userId = req.householdId;
+  const coordId = req.header('x-coordinator-id');
+  const coordName = req.header('x-coordinator-name');
+  if (typeof coordId === 'string' && coordId.trim()) req.coordinatorId = coordId.trim();
+  if (typeof coordName === 'string' && coordName.trim()) req.coordinatorName = coordName.trim();
   next();
 }
 

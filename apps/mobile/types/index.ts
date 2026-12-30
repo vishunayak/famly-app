@@ -318,6 +318,13 @@ export type MainTabParamList = {
         autoOpenCreateCart?: boolean;
       }
     | undefined;
+  BillsTab:
+    | {
+        initialTab?: 'upcoming' | 'accounts' | 'history';
+        openScan?: boolean;
+        openAdd?: boolean;
+      }
+    | undefined;
   HealthTab: { openRxId?: string } | undefined;
   EmergencyTab: undefined;
   AccountTab: undefined;

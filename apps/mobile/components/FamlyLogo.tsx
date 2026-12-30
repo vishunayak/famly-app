@@ -13,36 +13,38 @@ interface FamlyLogoProps {
 }
 
 /**
- * Pure frameless FamlyNest Concept B mark (no tile box, no border).
- * Two graceful filled silhouettes (white + soft mint) sweeping into a
- * protective heart embrace around a warm golden-amber dot.
+ * Pure frameless FamlyNest "Home Inside the Embrace (True Concept B)" mark.
+ * Two embracing figures (white + pastel mint) enclosing a crisp white pitched
+ * house roof, a warm golden hearth dot, and a cradling mint arm like a nest.
  */
 export const FamlyEmblem: React.FC<{ size?: number }> = ({ size = 44 }) => (
-  <Svg width={size} height={size} viewBox="0 0 64 64" fill="none">
+  <Svg width={size} height={size} viewBox="16 15 68 70" fill="none">
     {/* Left head (pure white) */}
-    <Circle cx="21.5" cy="14.5" r="5.5" fill="#FFFFFF" />
-    {/* Right head (soft mint) */}
-    <Circle cx="42.5" cy="14.5" r="5.5" fill="#A7F3D0" />
-
-    {/* Warm golden-amber center dot (home warmth & care) */}
-    <Circle cx="32" cy="21" r="4.3" fill="#FCD34D" />
-
-    {/* Left figure sweeping into tapered heart embrace & protective arm */}
+    <Circle cx={36.8} cy={26.8} r={6.7} fill="#FFFFFF" />
+    {/* Right head (pastel mint) */}
+    <Circle cx={63.2} cy={26.8} r={6.7} fill="#B5F5D4" />
+    {/* Warm golden hearth center dot */}
+    <Circle cx={50} cy={50} r={3.9} fill="#FCD34D" />
+    {/* Crisp white pitched house roof nestled inside the embrace */}
     <Path
-      d="M21 22.5 C12 22.5, 7 29.5, 9 38.5 C11.2 48.2, 21.5 55.2, 31.8 57.5 C24.5 52.2, 19.5 45.8, 19.2 38.8 C19 34.4, 22.5 32.8, 28.2 33.4 C32.5 33.8, 36.4 31.8, 39.2 28.8 C34.5 30.2, 30.5 29.2, 27 26.2 C25.2 24.4, 23.2 22.5, 21 22.5 Z"
+      d="M33.2 51.4 C32.2 48.2, 32.8 45.2, 35.4 43.2 L47.4 34.4 C49.0 33.2, 51.0 33.2, 52.6 34.4 L62.6 42.0 C64.4 43.4, 64.6 46.2, 62.6 48.4 L61.7 49.3 L51.6 41.3 C50.6 40.5, 49.4 40.5, 48.4 41.3 L33.2 51.4 Z"
       fill="#FFFFFF"
     />
-
-    {/* Right figure sweeping into mirroring mint heart curve */}
+    {/* Left white embracing body sweeping down into protective heart-nest base */}
     <Path
-      d="M43 22.5 C40.8 22.5, 38.8 24.4, 37 26.2 C33.8 29, 30 30.2, 26.2 29.5 C29.8 33.2, 35.2 34.4, 41 33.4 C44.2 32.9, 45.4 35.2, 44.8 38.8 C43.8 45.5, 39 51.8, 32.2 57.5 C42.5 55.2, 52.8 48.2, 55 38.5 C57 29.5, 52 22.5, 43 22.5 Z"
-      fill="#A7F3D0"
+      d="M43.2 34.4 C38.5 32.8, 32.0 33.8, 27.2 37.8 C22.5 41.8, 21.6 48.8, 23.8 55.8 C27.2 65.8, 37.5 74.6, 47.2 79.4 C49.0 80.3, 51.0 80.3, 52.8 79.4 L58.6 75.7 C51.2 72.5, 42.8 66.8, 36.8 60.0 C31.6 54.0, 29.5 48.4, 30.2 44.5 C30.8 41.2, 34.6 38.8, 43.2 34.4 Z"
+      fill="#FFFFFF"
+    />
+    {/* Right pastel mint embracing body + cradling protective arm under golden dot */}
+    <Path
+      d="M56.8 34.4 C61.5 32.8, 68.0 33.8, 72.8 37.8 C77.5 41.8, 78.4 48.8, 76.2 55.8 C73.4 64.4, 67.6 70.2, 61.3 73.7 L53.2 70.6 C59.8 66.8, 65.4 61.6, 67.8 56.6 C62.0 61.4, 54.8 65.1, 48.6 65.4 C45.8 65.5, 44.7 62.9, 46.1 60.7 C47.1 59.1, 48.9 58.6, 51.4 58.1 C58.0 56.6, 64.2 52.2, 66.6 46.8 C67.5 44.6, 66.6 42.0, 64.2 40.0 L56.8 34.4 Z"
+      fill="#B5F5D4"
     />
   </Svg>
 );
 
 /**
- * FamlyNest Concept B geometric emblem inside a teal-to-emerald squircle tile.
+ * FamlyNest "Home Inside the Embrace (True Concept B)" emblem inside a teal-to-emerald squircle tile.
  */
 export const FamlyLogo: React.FC<FamlyLogoProps> = ({
   size = 44,

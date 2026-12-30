@@ -1,10 +1,28 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Only the authenticated family coordinator can read/write their household data.
-    match /households/{householdId}/{document=**} {
-      allow read, write: if request.auth != null
-        && request.auth.uid == householdId;
+    function isNestCoordinator(householdId) {
+      return request.auth != null && (
+        request.auth.uid == householdId
+        || request.auth.uid == get(/databases/$(database)/documents/households/$(householdId)).data.ownerUid
+        || (
+          get(/databases/$(database)/documents/households/$(householdId)).data.coordinatorUids is list
+          && request.auth.uid in get(/databases/$(database)/documents/households/$(householdId)).data.coordinatorUids
+        )
+      );
+    }
+
+    // Household root: owner creates; owner + active co-coordinators read/update.
+    match /households/{householdId} {
+      allow create: if request.auth != null && request.auth.uid == householdId;
+      allow read: if isNestCoordinator(householdId);
+      allow update: if isNestCoordinator(householdId);
+      allow delete: if request.auth != null && request.auth.uid == householdId;
+
+      // Subcollections: members, records, voice_notes, carts, orders, coordinators, invites.
+      match /{document=**} {
+        allow read, write: if isNestCoordinator(householdId);
+      }
     }
 
     // Deny everything else by default.

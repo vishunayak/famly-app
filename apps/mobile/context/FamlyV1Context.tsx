@@ -1,8 +1,17 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Linking, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import type {
+  HouseholdBill,
+  HouseholdCoordinator,
+  HouseholdInvite,
+  UtilityAccount,
+} from '@famly/shared';
 import { PoCPlatformKey, PoCMatchSpec } from '../screens/poc/types';
+import { apiClient } from '../services/apiClient';
 import { catalogApi, type PersistedCartItemPayload } from '../services/catalogApi';
+import { generateNestInviteCode } from '../services/coordinatorLedger';
+import { findMatchingUtilityAccount, findProviderByKey } from '../services/billProviders';
 
 export type RuleKey =
   | 'bp_low_sodium'
@@ -64,6 +73,8 @@ export interface FamilyMember {
   allergies: string;
   whatsappLinked: boolean;
   preferredLanguage?: FamilyLanguage;
+  addedByCoordinatorId?: string;
+  addedByName?: string;
 }
 
 export type RecordCategory =
@@ -181,6 +192,8 @@ export interface VoiceNote {
   transcript: string;
   parsed: boolean;
   handledBy?: string | null;
+  claimedByCoordinatorId?: string | null;
+  claimedByName?: string | null;
   items: VoiceNoteItemSpec[];
 }
 
@@ -221,7 +234,29 @@ export interface CartBasketItem {
   linkedHealthMedId?: string;
   url: string;
   verifiedAt?: string | null;
+  ownerCoordinatorId?: string | null;
+  ownerName?: string | null;
   matchSpec?: PoCMatchSpec;
+}
+
+export interface SystemStatusState {
+  overall: 'checking' | 'online' | 'degraded' | 'offline';
+  apiOk: boolean;
+  catalogState: 'ok' | 'degraded' | 'offline';
+  lastCheckedAt: string | null;
+}
+
+/**
+ * Single source of truth for per-coordinator cart isolation.
+ * Legacy/unassigned items belong to the currently active coordinator so nothing vanishes.
+ */
+export function isCartItemOwnedBy(
+  item: Pick<CartBasketItem, 'ownerCoordinatorId'>,
+  activeCoordinator?: { id: string } | null
+): boolean {
+  if (!item.ownerCoordinatorId) return true;
+  if (!activeCoordinator?.id) return true;
+  return item.ownerCoordinatorId === activeCoordinator.id;
 }
 
 export interface EmergencyContact {
@@ -728,6 +763,8 @@ export interface OrderRecord {
   confirmedVia?: string | null;
   pincode?: string | null;
   handledBy?: string | null;
+  placedByCoordinatorId?: string | null;
+  placedByName?: string | null;
   date: string;
   monthKey: 'Oct' | 'Nov' | 'Dec' | string;
   items: CartBasketItem[];
@@ -897,6 +934,21 @@ const INITIAL_APPROVALS: ApprovalEvent[] = [
   },
 ];
 
+const INITIAL_COORDINATORS: HouseholdCoordinator[] = [
+  {
+    id: 'coord-owner',
+    householdId: 'demo-household',
+    name: 'Arjun',
+    phone: '+91 98200 11223',
+    role: 'owner',
+    relationLabel: 'Owner',
+    status: 'active',
+    joinedAt: new Date().toISOString(),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  },
+];
+
 interface FamlyV1ContextValue {
   onboardingCompleted: boolean;
   completeOnboarding: () => void;
@@ -904,6 +956,48 @@ interface FamlyV1ContextValue {
   childName: string;
   childPhone: string;
   setChildInfo: (name: string, phone: string) => void;
+  coordinators: HouseholdCoordinator[];
+  pendingInvites: HouseholdInvite[];
+  activeCoordinatorId: string;
+  activeCoordinator: HouseholdCoordinator;
+  isNestOwner: boolean;
+  switchActiveCoordinator: (coordinatorId: string) => void;
+  createCoordinatorInvite: (invitedName?: string, invitedPhone?: string) => HouseholdInvite | null;
+  revokeCoordinatorInvite: (inviteId: string) => void;
+  joinNestWithInviteCode: (params: {
+    code: string;
+    name?: string;
+    phone?: string;
+    relationLabel?: string;
+  }) => { ok: boolean; error?: string; coordinator?: HouseholdCoordinator };
+  removeCoordinator: (coordinatorId: string) => boolean;
+  moveCartItemsToMe: (itemIds: string[]) => number;
+  bills: HouseholdBill[];
+  utilityAccounts: UtilityAccount[];
+  addBill: (
+    bill: Omit<HouseholdBill, 'id'>,
+    options?: { saveAccount?: boolean; pinCode?: string }
+  ) => HouseholdBill;
+  saveUtilityAccount: (
+    account: Omit<UtilityAccount, 'id'> & { id?: string }
+  ) => UtilityAccount;
+  deleteUtilityAccount: (accountId: string) => void;
+  createBillFromAccount: (
+    accountId: string,
+    opts?: { amountInr?: number | null; dueDate?: string }
+  ) => HouseholdBill | null;
+  claimBill: (billId: string, handlerName: string | null, coordinatorId?: string | null) => void;
+  markBillPaid: (billId: string, amountInr: number | null, paidViaNote?: string) => void;
+  reopenBill: (billId: string) => void;
+  deleteBill: (billId: string) => void;
+  systemStatus: SystemStatusState;
+  refreshSystemStatus: () => void;
+  updateCoordinatorPlan: (
+    coordinatorId: string,
+    patch: { plannedSharePct?: number | null; monthlyBudgetInr?: number | null }
+  ) => boolean;
+  monthlyCareBudgetInr: number | null;
+  setMonthlyCareBudgetInr: (amount: number | null) => void;
   parentPhone: string;
   setParentPhone: (phone: string) => void;
   parentPinCode: string;
@@ -932,7 +1026,7 @@ interface FamlyV1ContextValue {
   simulateIncomingVoiceNote: () => VoiceNote;
   parseVoiceNoteToCart: (noteId: string) => void;
   markVoiceNoteParsed: (noteId: string) => void;
-  claimVoiceNote: (noteId: string, handlerName: string | null) => void;
+  claimVoiceNote: (noteId: string, handlerName: string | null, coordinatorId?: string | null) => void;
   cartBasket: CartBasketItem[];
   orderHistory: OrderRecord[];
   completeStoreOrder: (
@@ -1000,6 +1094,64 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
   const [onboardingCompleted, setOnboardingCompleted] = useState(false);
   const [childName, setChildName] = useState('');
   const [childPhone, setChildPhone] = useState('');
+  const [coordinators, setCoordinators] = useState<HouseholdCoordinator[]>(INITIAL_COORDINATORS);
+  const [pendingInvites, setPendingInvites] = useState<HouseholdInvite[]>([]);
+  const [activeCoordinatorId, setActiveCoordinatorId] = useState<string>(INITIAL_COORDINATORS[0].id);
+  const [monthlyCareBudgetInr, setMonthlyCareBudgetState] = useState<number | null>(null);
+  const [bills, setBills] = useState<HouseholdBill[]>([]);
+  const [utilityAccounts, setUtilityAccounts] = useState<UtilityAccount[]>([]);
+  const billsRef = useRef<HouseholdBill[]>([]);
+  const utilityAccountsRef = useRef<UtilityAccount[]>([]);
+  billsRef.current = bills;
+  utilityAccountsRef.current = utilityAccounts;
+  const [systemStatus, setSystemStatus] = useState<SystemStatusState>({
+    overall: 'checking',
+    apiOk: false,
+    catalogState: 'offline',
+    lastCheckedAt: null,
+  });
+
+  const refreshSystemStatus = useCallback(() => {
+    void (async () => {
+      const [apiRes, catalogRes] = await Promise.allSettled([
+        apiClient.getConfig(),
+        catalogApi.health(),
+      ]);
+      const apiOk = apiRes.status === 'fulfilled';
+      const catalogState: SystemStatusState['catalogState'] =
+        catalogRes.status === 'fulfilled' && catalogRes.value.reachable
+          ? catalogRes.value.status === 'ok'
+            ? 'ok'
+            : 'degraded'
+          : 'offline';
+      const overall: SystemStatusState['overall'] =
+        apiOk && catalogState === 'ok'
+          ? 'online'
+          : apiOk || catalogState !== 'offline'
+          ? 'degraded'
+          : 'offline';
+      setSystemStatus({
+        overall,
+        apiOk,
+        catalogState,
+        lastCheckedAt: new Date().toLocaleTimeString('en-IN', {
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+      });
+    })();
+  }, []);
+
+  useEffect(() => {
+    refreshSystemStatus();
+    const timer = setInterval(refreshSystemStatus, 45000);
+    return () => clearInterval(timer);
+  }, [refreshSystemStatus]);
+  const activeCoordinator = useMemo(
+    () => coordinators.find((c) => c.id === activeCoordinatorId) || coordinators[0] || INITIAL_COORDINATORS[0],
+    [coordinators, activeCoordinatorId]
+  );
+  const isNestOwner = activeCoordinator.role === 'owner';
   const [parentPhone, setParentPhone] = useState('');
   const [parentPinCode, setParentPinCode] = useState('560066');
   const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>(INITIAL_FAMILY);
@@ -1071,6 +1223,9 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
           confirmedVia: o.confirmed_via ?? null,
           pincode: o.pincode ?? null,
           handledBy: (o as { handled_by?: string | null }).handled_by ?? null,
+          placedByCoordinatorId:
+            (o as { placed_by_coordinator_id?: string | null }).placed_by_coordinator_id ?? null,
+          placedByName: (o as { handled_by?: string | null }).handled_by ?? null,
           date: o.date,
           monthKey: o.month_key || 'Dec',
           items: (o.items || []).map((it) => ({
@@ -1083,6 +1238,32 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         }))
       );
     });
+    apiClient
+      .listCoordinators()
+      .then((res) => {
+        if (!active || !res) return;
+        if (Array.isArray(res.coordinators) && res.coordinators.length > 0) {
+          setCoordinators(res.coordinators);
+        }
+        if (Array.isArray(res.pendingInvites)) {
+          setPendingInvites(res.pendingInvites);
+        }
+      })
+      .catch(() => undefined);
+    apiClient
+      .listBills()
+      .then((res) => {
+        if (!active || !res || !Array.isArray(res.bills)) return;
+        setBills(res.bills);
+      })
+      .catch(() => undefined);
+    apiClient
+      .listUtilityAccounts()
+      .then((res) => {
+        if (!active || !res || !Array.isArray(res.accounts)) return;
+        setUtilityAccounts(res.accounts);
+      })
+      .catch(() => undefined);
     return () => {
       active = false;
     };
@@ -1118,6 +1299,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         linkedHealthMedId: b.linkedHealthMedId,
         url: b.url,
         verifiedAt: b.verifiedAt ?? null,
+        ownerCoordinatorId: b.ownerCoordinatorId ?? null,
+        ownerName: b.ownerName ?? null,
       }));
       void catalogApi.saveCart(payload);
     }, 350);
@@ -1518,16 +1701,25 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
             (store === 'tata_1mg'
               ? `https://www.1mg.com/search/all?name=${encodeURIComponent(spec.baseName)}`
               : `https://www.amazon.in/s?k=${encodeURIComponent(spec.baseName)}`),
+          ownerCoordinatorId: activeCoordinator.id,
+          ownerName: activeCoordinator.name,
           matchSpec: linkedMed?.matchSpec,
         };
       });
 
       setCartBasket((prev) => {
-        const next = prev.filter((p) => p.sourceNoteId !== noteId).map((item) => ({ ...item }));
+        const next = prev
+          .filter((p) => !(p.sourceNoteId === noteId && isCartItemOwnedBy(p, activeCoordinator)))
+          .map((item) => ({ ...item }));
         const toPrepend: CartBasketItem[] = [];
 
         for (const incoming of newItems) {
-          const existingIdx = next.findIndex((e) => e.status !== 'skipped' && isSameCartItem(e, incoming));
+          const existingIdx = next.findIndex(
+            (e) =>
+              e.status !== 'skipped' &&
+              isCartItemOwnedBy(e, activeCoordinator) &&
+              isSameCartItem(e, incoming)
+          );
           if (existingIdx >= 0) {
             next[existingIdx] = {
               ...next[existingIdx],
@@ -1540,16 +1732,35 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
 
         return [...toPrepend, ...next];
       });
+      const claimedName = note.handledBy?.trim() || activeCoordinator.name || childName || 'You';
+      const claimedId = note.claimedByCoordinatorId || activeCoordinator.id;
       setVoiceNotes((prev) =>
-        prev.map((n) => (n.id === noteId ? { ...n, parsed: true } : n))
+        prev.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                parsed: true,
+                handledBy: n.handledBy?.trim() || claimedName,
+                claimedByCoordinatorId: n.claimedByCoordinatorId || claimedId,
+                claimedByName: n.claimedByName?.trim() || claimedName,
+              }
+            : n
+        )
       );
+      void apiClient
+        .claimVoiceNote(noteId, {
+          handledBy: claimedName,
+          claimedByCoordinatorId: claimedId,
+          claimedByName: claimedName,
+        })
+        .catch(() => undefined);
       logApproval(
         'Voice Note Parsed',
-        `${newItems.length} items split into Medicines & Groceries`,
+        `${newItems.length} items added to ${activeCoordinator.name}'s cart`,
         'emerald'
       );
     },
-    [voiceNotes, rules, medicines, liveUrls, logApproval]
+    [voiceNotes, rules, medicines, liveUrls, logApproval, activeCoordinator, childName]
   );
 
   const toggleBasketSwap = useCallback((itemId: string) => {
@@ -1657,13 +1868,60 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     setCartBasket((prev) => prev.filter((item) => item.id !== itemId));
   }, []);
 
-  const markVoiceNoteParsed = useCallback((noteId: string) => {
-    setVoiceNotes((prev) => prev.map((n) => (n.id === noteId ? { ...n, parsed: true } : n)));
-  }, []);
+  const markVoiceNoteParsed = useCallback(
+    (noteId: string) => {
+      const existing = voiceNotes.find((n) => n.id === noteId);
+      const handlerName = existing?.handledBy?.trim() || activeCoordinator.name || childName || 'You';
+      const handlerId = existing?.claimedByCoordinatorId || activeCoordinator.id;
+      setVoiceNotes((prev) =>
+        prev.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                parsed: true,
+                handledBy: n.handledBy?.trim() || handlerName,
+                claimedByCoordinatorId: n.claimedByCoordinatorId || handlerId,
+                claimedByName: n.claimedByName?.trim() || handlerName,
+              }
+            : n
+        )
+      );
+      void apiClient
+        .claimVoiceNote(noteId, {
+          handledBy: handlerName,
+          claimedByCoordinatorId: handlerId,
+          claimedByName: handlerName,
+        })
+        .catch(() => undefined);
+    },
+    [voiceNotes, activeCoordinator.id, activeCoordinator.name, childName]
+  );
 
-  const claimVoiceNote = useCallback((noteId: string, handlerName: string | null) => {
-    setVoiceNotes((prev) => prev.map((n) => (n.id === noteId ? { ...n, handledBy: handlerName } : n)));
-  }, []);
+  const claimVoiceNote = useCallback(
+    (noteId: string, handlerName: string | null, coordinatorId?: string | null) => {
+      const nextId = handlerName ? coordinatorId ?? activeCoordinator.id : null;
+      setVoiceNotes((prev) =>
+        prev.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                handledBy: handlerName,
+                claimedByCoordinatorId: nextId,
+                claimedByName: handlerName,
+              }
+            : n
+        )
+      );
+      void apiClient
+        .claimVoiceNote(noteId, {
+          handledBy: handlerName,
+          claimedByCoordinatorId: nextId,
+          claimedByName: handlerName,
+        })
+        .catch(() => undefined);
+    },
+    [activeCoordinator.id]
+  );
 
   const completeStoreOrder = useCallback(
     (
@@ -1675,7 +1933,9 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         handledBy?: string | null;
       }
     ): OrderRecord | null => {
-      const storeItems = cartBasket.filter((i) => i.store === store && i.status !== 'skipped');
+      const storeItems = cartBasket.filter(
+        (i) => i.store === store && i.status !== 'skipped' && isCartItemOwnedBy(i, activeCoordinator)
+      );
       if (storeItems.length === 0) return null;
       const storeLabel =
         store === 'tata_1mg'
@@ -1706,13 +1966,19 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         externalOrderId: meta?.externalOrderId ?? null,
         confirmedVia: meta?.confirmedVia ?? 'webview_confirm',
         pincode: meta?.pincode ?? null,
-        handledBy: meta?.handledBy || childName || 'You',
+        handledBy: meta?.handledBy || activeCoordinator.name || childName || 'You',
+        placedByCoordinatorId: activeCoordinator.id,
+        placedByName: meta?.handledBy || activeCoordinator.name || childName || 'You',
         date: now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' }),
         monthKey,
         items: storeItems,
       };
       setOrderHistory((prev) => [created, ...prev]);
-      setCartBasket((prev) => prev.filter((i) => !(i.store === store && i.status !== 'skipped')));
+      setCartBasket((prev) =>
+        prev.filter(
+          (i) => !(i.store === store && i.status !== 'skipped' && isCartItemOwnedBy(i, activeCoordinator))
+        )
+      );
       void catalogApi.createOrder({
         id: created.id,
         title: created.title,
@@ -1724,6 +1990,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         external_order_id: created.externalOrderId,
         confirmed_via: created.confirmedVia,
         pincode: created.pincode,
+        handled_by: created.handledBy ?? null,
+        placed_by_coordinator_id: created.placedByCoordinatorId ?? null,
         date: created.date,
         month_key: created.monthKey,
         items: storeItems.map((b) => ({
@@ -1752,7 +2020,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       logApproval('Order Placed', `${storeLabel} • ₹${total}${saved > 0 ? ` (Saved ₹${saved})` : ''}`, 'emerald');
       return created;
     },
-    [cartBasket, childName, logApproval]
+    [cartBasket, childName, activeCoordinator.id, activeCoordinator.name, logApproval]
   );
 
   const reorderPastOrder = useCallback(
@@ -1763,13 +2031,15 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         ...item,
         id: `reorder-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         status: 'active',
+        ownerCoordinatorId: activeCoordinator.id,
+        ownerName: activeCoordinator.name,
         whySuggested: `Reordered from ${order.title} (${order.date})`,
       }));
       setCartBasket((prev) => [...clones, ...prev]);
-      logApproval('Reordered Past Cart', `${clones.length} items added back to Active Cart`, 'emerald');
+      logApproval('Reordered Past Cart', `${clones.length} items added to ${activeCoordinator.name}'s Cart`, 'emerald');
       return clones.length;
     },
-    [orderHistory, logApproval]
+    [orderHistory, activeCoordinator.id, activeCoordinator.name, logApproval]
   );
 
   const addCustomRequestToCart = useCallback(
@@ -1908,11 +2178,21 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         };
       });
 
+      const stampedBuilt: CartBasketItem[] = built.map((item) => ({
+        ...item,
+        ownerCoordinatorId: activeCoordinator.id,
+        ownerName: activeCoordinator.name,
+      }));
       setCartBasket((prev) => {
         const next = prev.map((item) => ({ ...item }));
         const toPrepend: CartBasketItem[] = [];
-        for (const incoming of built) {
-          const existingIdx = next.findIndex((e) => e.status !== 'skipped' && isSameCartItem(e, incoming));
+        for (const incoming of stampedBuilt) {
+          const existingIdx = next.findIndex(
+            (e) =>
+              e.status !== 'skipped' &&
+              isCartItemOwnedBy(e, activeCoordinator) &&
+              isSameCartItem(e, incoming)
+          );
           if (existingIdx >= 0) {
             next[existingIdx] = {
               ...next[existingIdx],
@@ -1932,7 +2212,10 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
           receivedAt: 'Just now',
           transcript: rawText,
           parsed: true,
-          items: built.map((b) => ({
+          handledBy: activeCoordinator.name,
+          claimedByCoordinatorId: activeCoordinator.id,
+          claimedByName: activeCoordinator.name,
+          items: stampedBuilt.map((b) => ({
             id: b.id,
             spokenPhrase: b.originalSpoken || b.name,
             category: b.category,
@@ -1946,10 +2229,10 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         },
         ...prev,
       ]);
-      logApproval('On-Demand Cart Created', `${built.length} item(s) added for ${forWhom}`, 'emerald');
-      return built.length;
+      logApproval('On-Demand Cart Created', `${stampedBuilt.length} item(s) added for ${forWhom}`, 'emerald');
+      return stampedBuilt.length;
     },
-    [rules, medicines, logApproval]
+    [rules, medicines, activeCoordinator, logApproval]
   );
 
   const addResolvedCartItem = useCallback(
@@ -1979,6 +2262,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         const existing = prev.find(
           (b) =>
             b.status !== 'skipped' &&
+            isCartItemOwnedBy(b, activeCoordinator) &&
             isSameCartItem(b, {
               name: input.name,
               category: input.category,
@@ -2001,6 +2285,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
                   mrp: isVerified && input.mrp > 0 ? Math.max(input.price, input.mrp) : b.mrp,
                   priceVerified: isVerified || Boolean(b.priceVerified),
                   verifiedAt: input.verifiedAt ?? (isVerified ? new Date().toISOString() : b.verifiedAt ?? null),
+                  ownerCoordinatorId: b.ownerCoordinatorId || activeCoordinator.id,
+                  ownerName: b.ownerName || activeCoordinator.name,
                   whySuggested: input.whySuggested || b.whySuggested,
                 }
               : b
@@ -2026,11 +2312,13 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
           status: 'active',
           url: input.url,
           verifiedAt: input.verifiedAt ?? (isVerified ? new Date().toISOString() : null),
+          ownerCoordinatorId: activeCoordinator.id,
+          ownerName: activeCoordinator.name,
         };
         return [next, ...prev];
       });
     },
-    []
+    [activeCoordinator]
   );
 
   const rebuildBaseCart = useCallback((): number => {
@@ -2039,7 +2327,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       const updated = applyRulesToItems(prev, rules);
       const dueMeds = medicines.filter((m) => m.refillInDays <= 7);
       const missingDue: CartBasketItem[] = dueMeds
-        .filter((m) => !updated.some((i) => i.linkedHealthMedId === m.id))
+        .filter((m) => !updated.some((i) => i.linkedHealthMedId === m.id && isCartItemOwnedBy(i, activeCoordinator)))
         .map((m) => ({
           id: `base-${m.id}-${Date.now()}`,
           category: 'Medicine',
@@ -2055,6 +2343,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
           status: 'active',
           linkedHealthMedId: m.id,
           url: liveUrls[m.id] || m.defaultUrl,
+          ownerCoordinatorId: activeCoordinator.id,
+          ownerName: activeCoordinator.name,
           matchSpec: m.matchSpec,
         }));
       addedCount = missingDue.length;
@@ -2062,14 +2352,16 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     });
     logApproval('Base Cart Updated', `Rules re-applied · ${addedCount} due refill(s) queued`, 'emerald');
     return addedCount;
-  }, [applyRulesToItems, rules, medicines, liveUrls, logApproval]);
+  }, [applyRulesToItems, rules, medicines, liveUrls, activeCoordinator, logApproval]);
 
   const addMedToCart = useCallback(
     (medId: string) => {
       const med = medicines.find((m) => m.id === medId);
       if (!med) return;
       setCartBasket((prev) => {
-        const existing = prev.find((i) => i.linkedHealthMedId === medId);
+        const existing = prev.find(
+          (i) => i.linkedHealthMedId === medId && isCartItemOwnedBy(i, activeCoordinator)
+        );
         if (existing) {
           return prev.map((i) =>
             i.id === existing.id ? { ...i, qty: i.qty + 1 } : i
@@ -2091,6 +2383,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
             status: 'active',
             linkedHealthMedId: med.id,
             url: liveUrls[med.id] || med.defaultUrl,
+            ownerCoordinatorId: activeCoordinator.id,
+            ownerName: activeCoordinator.name,
             matchSpec: med.matchSpec,
           },
           ...prev,
@@ -2098,8 +2392,299 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       });
       logApproval('Refill Added to Cart', `${med.name} queued on ${med.store === 'tata_1mg' ? 'Tata 1mg' : 'Amazon Pharmacy'}`, 'emerald');
     },
-    [medicines, liveUrls, logApproval]
+    [medicines, liveUrls, activeCoordinator, logApproval]
   );
+
+  const moveCartItemsToMe = useCallback(
+    (itemIds: string[]): number => {
+      if (itemIds.length === 0) return 0;
+      const targetSet = new Set(itemIds);
+      setCartBasket((prev) =>
+        prev.map((item) =>
+          targetSet.has(item.id)
+            ? {
+                ...item,
+                ownerCoordinatorId: activeCoordinator.id,
+                ownerName: activeCoordinator.name,
+              }
+            : item
+        )
+      );
+      logApproval(
+        'Cart Handed Over',
+        `${itemIds.length} item(s) moved to ${activeCoordinator.name}'s cart`,
+        'info'
+      );
+      return itemIds.length;
+    },
+    [activeCoordinator.id, activeCoordinator.name, logApproval]
+  );
+
+  const saveUtilityAccount = useCallback(
+    (account: Omit<UtilityAccount, 'id'> & { id?: string }): UtilityAccount => {
+      const now = new Date().toISOString();
+      const existing = account.id
+        ? utilityAccountsRef.current.find((a) => a.id === account.id)
+        : findMatchingUtilityAccount(
+            utilityAccountsRef.current,
+            {
+              providerKey: account.providerKey,
+              provider: account.providerName,
+              consumerNumber: account.consumerNumber,
+            },
+            account.memberId
+          );
+
+      if (existing) {
+        const merged: UtilityAccount = {
+          ...existing,
+          ...account,
+          id: existing.id,
+          consumerNumber: account.consumerNumber?.trim() || existing.consumerNumber,
+          bookingPhone: account.bookingPhone?.trim() || existing.bookingPhone,
+          pinCode: account.pinCode?.trim() || existing.pinCode,
+          updatedAt: now,
+        };
+        setUtilityAccounts((prev) => prev.map((a) => (a.id === existing.id ? merged : a)));
+        void apiClient.updateUtilityAccount(existing.id, merged).catch(() => undefined);
+        return merged;
+      }
+
+      const created: UtilityAccount = {
+        ...account,
+        id: account.id || `uacc_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setUtilityAccounts((prev) => [created, ...prev]);
+      void apiClient.createUtilityAccount(created).catch(() => undefined);
+      return created;
+    },
+    []
+  );
+
+  const deleteUtilityAccount = useCallback((accountId: string) => {
+    setUtilityAccounts((prev) => prev.filter((a) => a.id !== accountId));
+    void apiClient.deleteUtilityAccount(accountId).catch(() => undefined);
+  }, []);
+
+  const addBill = useCallback(
+    (
+      bill: Omit<HouseholdBill, 'id'>,
+      options?: { saveAccount?: boolean; pinCode?: string }
+    ): HouseholdBill => {
+      const now = new Date().toISOString();
+      let linkedAccountId = bill.utilityAccountId ?? null;
+      const shouldSaveAccount =
+        options?.saveAccount ?? Boolean(bill.providerKey || bill.consumerNumber?.trim());
+
+      if (!linkedAccountId && shouldSaveAccount) {
+        const matched = findMatchingUtilityAccount(
+          utilityAccountsRef.current,
+          {
+            providerKey: bill.providerKey,
+            provider: bill.provider || bill.title,
+            consumerNumber: bill.consumerNumber,
+          },
+          bill.memberId
+        );
+        if (matched) {
+          linkedAccountId = matched.id;
+          if (bill.consumerNumber && !matched.consumerNumber) {
+            saveUtilityAccount({ ...matched, consumerNumber: bill.consumerNumber });
+          }
+        } else if (bill.providerKey || bill.consumerNumber?.trim()) {
+          const def = findProviderByKey(bill.providerKey);
+          const createdAcc = saveUtilityAccount({
+            memberId: bill.memberId,
+            category: bill.category,
+            providerKey: bill.providerKey || bill.category,
+            providerName: def?.name || bill.provider || bill.title,
+            label: bill.title,
+            consumerNumber: bill.consumerNumber,
+            bookingPhone: bill.bookingPhone || def?.bookingPhone,
+            pinCode: options?.pinCode,
+            cycleDays: def?.defaultCycleDays ?? 30,
+          });
+          linkedAccountId = createdAcc.id;
+        }
+      }
+
+      const created: HouseholdBill = {
+        ...bill,
+        id: `bill_${Date.now()}`,
+        utilityAccountId: linkedAccountId,
+        claimedByCoordinatorId: bill.claimedByCoordinatorId ?? null,
+        claimedByName: bill.claimedByName ?? null,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setBills((prev) => [created, ...prev]);
+      void apiClient.createBill(created).catch(() => undefined);
+      logApproval(
+        'Bill Added',
+        `${created.title}${created.currentAmountInr ? ` · ₹${created.currentAmountInr}` : ''}`,
+        'info'
+      );
+      return created;
+    },
+    [logApproval, saveUtilityAccount]
+  );
+
+  const createBillFromAccount = useCallback(
+    (
+      accountId: string,
+      opts?: { amountInr?: number | null; dueDate?: string }
+    ): HouseholdBill | null => {
+      const acc = utilityAccountsRef.current.find((a) => a.id === accountId);
+      if (!acc) return null;
+      const def = findProviderByKey(acc.providerKey);
+      return addBill(
+        {
+          memberId: acc.memberId,
+          utilityAccountId: acc.id,
+          category: acc.category,
+          title: acc.label || acc.providerName,
+          providerKey: acc.providerKey,
+          provider: acc.providerName,
+          consumerNumber: acc.consumerNumber,
+          bookingPhone: acc.bookingPhone || def?.bookingPhone,
+          dueDate: opts?.dueDate,
+          lastPaidDate: acc.lastPaidDate,
+          lastPaidAmountInr: acc.lastPaidAmountInr,
+          currentAmountInr:
+            opts?.amountInr !== undefined ? opts.amountInr : acc.lastPaidAmountInr ?? null,
+          status: 'upcoming',
+          source: 'manual',
+          claimedByCoordinatorId: activeCoordinator.id,
+          claimedByName: activeCoordinator.name,
+        },
+        { saveAccount: false }
+      );
+    },
+    [activeCoordinator.id, activeCoordinator.name, addBill]
+  );
+
+  const claimBill = useCallback(
+    (billId: string, handlerName: string | null, coordinatorId?: string | null) => {
+      const nextId = handlerName ? coordinatorId ?? activeCoordinator.id : null;
+      setBills((prev) =>
+        prev.map((b) =>
+          b.id === billId
+            ? {
+                ...b,
+                claimedByCoordinatorId: nextId,
+                claimedByName: handlerName,
+                updatedAt: new Date().toISOString(),
+              }
+            : b
+        )
+      );
+      void apiClient
+        .updateBill(billId, { claimedByCoordinatorId: nextId, claimedByName: handlerName })
+        .catch(() => undefined);
+    },
+    [activeCoordinator.id]
+  );
+
+  const markBillPaid = useCallback(
+    (billId: string, amountInr: number | null, paidViaNote = 'Own UPI / Bank app') => {
+      const now = new Date();
+      const monthKey = now.toLocaleString('en-US', { month: 'short' });
+      const dateStr = now.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      const targetBill = billsRef.current.find((b) => b.id === billId);
+      const resolvedAmount =
+        typeof amountInr === 'number' && Number.isFinite(amountInr) && amountInr > 0
+          ? Math.round(amountInr)
+          : targetBill?.currentAmountInr ?? targetBill?.lastPaidAmountInr ?? 0;
+
+      setBills((prev) =>
+        prev.map((b) => {
+          if (b.id !== billId) return b;
+          const finalAmount = resolvedAmount > 0 ? resolvedAmount : 0;
+          return {
+            ...b,
+            status: 'paid',
+            lastPaidDate: dateStr,
+            lastPaidAmountInr: finalAmount > 0 ? finalAmount : undefined,
+            currentAmountInr: finalAmount > 0 ? finalAmount : b.currentAmountInr ?? null,
+            paidByCoordinatorId: activeCoordinator.id,
+            paidByName: activeCoordinator.name,
+            paidMonthKey: monthKey,
+            paidViaNote,
+            claimedByCoordinatorId: b.claimedByCoordinatorId || activeCoordinator.id,
+            claimedByName: b.claimedByName || activeCoordinator.name,
+            updatedAt: now.toISOString(),
+          };
+        })
+      );
+      void apiClient
+        .updateBill(billId, {
+          status: 'paid',
+          lastPaidDate: dateStr,
+          lastPaidAmountInr: resolvedAmount > 0 ? resolvedAmount : undefined,
+          paidByCoordinatorId: activeCoordinator.id,
+          paidByName: activeCoordinator.name,
+          paidMonthKey: monthKey,
+          paidViaNote,
+        })
+        .catch(() => undefined);
+
+      // Sync lastPaid info back to the Save-Once UtilityAccount
+      if (targetBill?.utilityAccountId) {
+        const patch: Partial<UtilityAccount> = {
+          lastPaidDate: dateStr,
+          lastPaidAmountInr: resolvedAmount > 0 ? resolvedAmount : undefined,
+          updatedAt: now.toISOString(),
+        };
+        setUtilityAccounts((prev) =>
+          prev.map((acc) =>
+            acc.id === targetBill.utilityAccountId ? { ...acc, ...patch } : acc
+          )
+        );
+        void apiClient
+          .updateUtilityAccount(targetBill.utilityAccountId, patch)
+          .catch(() => undefined);
+      }
+
+      logApproval(
+        'Bill Marked Paid',
+        `Logged as paid by ${activeCoordinator.name} via ${paidViaNote}`,
+        'emerald'
+      );
+    },
+    [activeCoordinator.id, activeCoordinator.name, logApproval]
+  );
+
+  const reopenBill = useCallback((billId: string) => {
+    setBills((prev) =>
+      prev.map((b) =>
+        b.id === billId
+          ? {
+              ...b,
+              status: 'upcoming',
+              paidByCoordinatorId: null,
+              paidByName: null,
+              paidMonthKey: null,
+              updatedAt: new Date().toISOString(),
+            }
+          : b
+      )
+    );
+    void apiClient
+      .updateBill(billId, {
+        status: 'upcoming',
+        paidByCoordinatorId: null,
+        paidByName: null,
+        paidMonthKey: null,
+      })
+      .catch(() => undefined);
+  }, []);
+
+  const deleteBill = useCallback((billId: string) => {
+    setBills((prev) => prev.filter((b) => b.id !== billId));
+    void apiClient.deleteBill(billId).catch(() => undefined);
+  }, []);
 
   const updateLiveUrl = useCallback((medId: string, url: string) => {
     setLiveUrls((prev) => ({ ...prev, [medId]: url }));
@@ -2177,22 +2762,234 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     );
   }, [buildFormattedEmergencyText, emergencyProfile.parentName, logApproval]);
 
-  const setChildInfo = useCallback((name: string, phone: string) => {
-    setChildName(name);
-    setChildPhone(phone);
-    const contactName = name.trim() || 'Arjun';
-    const cleanPhone = phone.trim();
-    const formattedPhone = cleanPhone
-      ? cleanPhone.startsWith('+')
-        ? cleanPhone
-        : `+91 ${cleanPhone}`
-      : '+91 98200 11223';
-    setEmergencyProfile((prev) => ({
-      ...prev,
-      contacts: prev.contacts.map((c, idx) =>
-        idx === 0 ? { ...c, name: contactName, phone: formattedPhone } : c
-      ),
-    }));
+  const setChildInfo = useCallback(
+    (name: string, phone: string) => {
+      setChildName(name);
+      setChildPhone(phone);
+      const contactName = name.trim() || 'Arjun';
+      const cleanPhone = phone.trim();
+      const formattedPhone = cleanPhone
+        ? cleanPhone.startsWith('+')
+          ? cleanPhone
+          : `+91 ${cleanPhone}`
+        : '+91 98200 11223';
+      setCoordinators((prev) =>
+        prev.map((c) =>
+          c.id === activeCoordinatorId
+            ? { ...c, name: name.trim() || c.name, phone: formattedPhone, updatedAt: new Date().toISOString() }
+            : c
+        )
+      );
+      if (isNestOwner) {
+        setEmergencyProfile((prev) => ({
+          ...prev,
+          contacts: prev.contacts.map((c, idx) =>
+            idx === 0 ? { ...c, name: contactName, phone: formattedPhone } : c
+          ),
+        }));
+      }
+    },
+    [activeCoordinatorId, isNestOwner]
+  );
+
+  const switchActiveCoordinator = useCallback(
+    (coordinatorId: string) => {
+      const target = coordinators.find((c) => c.id === coordinatorId);
+      if (!target) return;
+      setActiveCoordinatorId(target.id);
+      setChildName(target.name);
+      setChildPhone(target.phone.replace(/^\+91\s*/, ''));
+    },
+    [coordinators]
+  );
+
+  const createCoordinatorInvite = useCallback(
+    (invitedName?: string, invitedPhone?: string): HouseholdInvite | null => {
+      if (!isNestOwner) return null;
+      const now = new Date();
+      const invite: HouseholdInvite = {
+        id: `inv-${Date.now()}`,
+        householdId: 'demo-household',
+        code: generateNestInviteCode(),
+        invitedName: invitedName?.trim() || undefined,
+        invitedPhone: invitedPhone?.trim() || undefined,
+        createdByCoordinatorId: activeCoordinator.id,
+        createdAt: now.toISOString(),
+        expiresAt: new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+        status: 'pending',
+      };
+      setPendingInvites((prev) => [invite, ...prev]);
+      void apiClient
+        .createCoordinatorInvite(
+          { invitedName: invite.invitedName, invitedPhone: invite.invitedPhone },
+          undefined,
+          activeCoordinator.id
+        )
+        .then((created) => {
+          if (!created?.code) return;
+          setPendingInvites((prev) => prev.map((i) => (i.id === invite.id ? created : i)));
+        })
+        .catch(() => undefined);
+      logApproval(
+        'Co-Coordinator Invite Created',
+        `Code ${invite.code}${invite.invitedName ? ` for ${invite.invitedName}` : ''} (expires in 7 days)`,
+        'info'
+      );
+      return invite;
+    },
+    [isNestOwner, activeCoordinator.id, logApproval]
+  );
+
+  const revokeCoordinatorInvite = useCallback(
+    (inviteId: string) => {
+      if (!isNestOwner) return;
+      setPendingInvites((prev) => prev.filter((i) => i.id !== inviteId));
+      void apiClient
+        .revokeCoordinatorInvite(inviteId, undefined, activeCoordinator.id)
+        .catch(() => undefined);
+    },
+    [isNestOwner, activeCoordinator.id]
+  );
+
+  const joinNestWithInviteCode = useCallback(
+    (params: {
+      code: string;
+      name?: string;
+      phone?: string;
+      relationLabel?: string;
+    }): { ok: boolean; error?: string; coordinator?: HouseholdCoordinator } => {
+      const cleanCode = params.code.trim().toUpperCase();
+      if (!cleanCode || cleanCode.length < 4) {
+        return { ok: false, error: 'Enter the 6-character invite code.' };
+      }
+      const match = pendingInvites.find(
+        (i) => i.status === 'pending' && i.code.toUpperCase() === cleanCode
+      );
+      if (!match) {
+        return { ok: false, error: 'Invite code not found or already used.' };
+      }
+      if (new Date(match.expiresAt).getTime() < Date.now()) {
+        return { ok: false, error: 'This invite code has expired.' };
+      }
+      const cleanName = (params.name?.trim() || match.invitedName?.trim() || '').trim();
+      const cleanPhone = (params.phone?.trim() || match.invitedPhone?.trim() || '').trim();
+      if (!cleanName) {
+        return { ok: false, error: 'Enter your first name.' };
+      }
+      const now = new Date().toISOString();
+      const formattedPhone = cleanPhone
+        ? cleanPhone.startsWith('+')
+          ? cleanPhone
+          : `+91 ${cleanPhone}`
+        : '';
+      const newCoord: HouseholdCoordinator = {
+        id: `coord-${Date.now()}`,
+        householdId: match.householdId,
+        name: cleanName,
+        phone: formattedPhone,
+        role: 'coordinator',
+        relationLabel: params.relationLabel?.trim() || 'Sibling',
+        status: 'active',
+        invitedByCoordinatorId: match.createdByCoordinatorId,
+        joinedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setCoordinators((prev) => [...prev, newCoord]);
+      setPendingInvites((prev) => prev.filter((i) => i.id !== match.id));
+      setActiveCoordinatorId(newCoord.id);
+      setChildName(newCoord.name);
+      setChildPhone(cleanPhone.replace(/^\+91\s*/, ''));
+      void apiClient
+        .joinNestAsCoordinator({
+          code: cleanCode,
+          name: cleanName,
+          phone: formattedPhone,
+          relationLabel: newCoord.relationLabel,
+        })
+        .catch(() => undefined);
+      logApproval('Co-Coordinator Joined', `${cleanName} joined this Nest as Co-Coordinator`, 'emerald');
+      return { ok: true, coordinator: newCoord };
+    },
+    [pendingInvites, logApproval]
+  );
+
+  const removeCoordinator = useCallback(
+    (coordinatorId: string): boolean => {
+      if (!isNestOwner) return false;
+      const target = coordinators.find((c) => c.id === coordinatorId);
+      if (!target || target.role === 'owner') return false;
+      setCoordinators((prev) => prev.filter((c) => c.id !== coordinatorId));
+      if (activeCoordinatorId === coordinatorId) {
+        const owner = coordinators.find((c) => c.role === 'owner');
+        if (owner) {
+          setActiveCoordinatorId(owner.id);
+          setChildName(owner.name);
+          setChildPhone(owner.phone.replace(/^\+91\s*/, ''));
+        }
+      }
+      void apiClient
+        .removeCoordinator(coordinatorId, undefined, activeCoordinator.id)
+        .catch(() => undefined);
+      logApproval('Co-Coordinator Removed', `${target.name} removed from this Nest`, 'amber');
+      return true;
+    },
+    [isNestOwner, coordinators, activeCoordinatorId, activeCoordinator.id, logApproval]
+  );
+
+  const updateCoordinatorPlan = useCallback(
+    (
+      coordinatorId: string,
+      patch: { plannedSharePct?: number | null; monthlyBudgetInr?: number | null }
+    ): boolean => {
+      const target = coordinators.find((c) => c.id === coordinatorId);
+      if (!target) return false;
+      if (!isNestOwner && activeCoordinator.id !== coordinatorId) return false;
+
+      const nextShare =
+        'plannedSharePct' in patch
+          ? patch.plannedSharePct === null || patch.plannedSharePct === undefined
+            ? null
+            : Math.min(100, Math.max(0, Math.round(patch.plannedSharePct)))
+          : (target.plannedSharePct ?? null);
+      const nextBudget =
+        'monthlyBudgetInr' in patch
+          ? patch.monthlyBudgetInr === null || patch.monthlyBudgetInr === undefined
+            ? null
+            : Math.max(0, Math.round(patch.monthlyBudgetInr))
+          : (target.monthlyBudgetInr ?? null);
+
+      setCoordinators((prev) =>
+        prev.map((c) =>
+          c.id === coordinatorId
+            ? {
+                ...c,
+                plannedSharePct: nextShare,
+                monthlyBudgetInr: nextBudget,
+                updatedAt: new Date().toISOString(),
+              }
+            : c
+        )
+      );
+      void apiClient
+        .updateCoordinator(
+          coordinatorId,
+          { plannedSharePct: nextShare, monthlyBudgetInr: nextBudget },
+          undefined,
+          activeCoordinator.id
+        )
+        .catch(() => undefined);
+      return true;
+    },
+    [coordinators, isNestOwner, activeCoordinator.id]
+  );
+
+  const setMonthlyCareBudgetInr = useCallback((amount: number | null) => {
+    if (amount === null || !Number.isFinite(amount) || amount <= 0) {
+      setMonthlyCareBudgetState(null);
+      return;
+    }
+    setMonthlyCareBudgetState(Math.round(amount));
   }, []);
 
   const togglePreferredStore = useCallback(
@@ -2213,19 +3010,23 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
 
   const addFamilyMember = useCallback(
     (member: Omit<FamilyMember, 'id'>): FamilyMember => {
+      const addedByName = member.addedByName || activeCoordinator.name || childName.trim() || 'You';
+      const addedByCoordinatorId = member.addedByCoordinatorId || activeCoordinator.id;
       const created: FamilyMember = {
         ...member,
         id: `fam_${Date.now()}`,
+        addedByCoordinatorId,
+        addedByName,
       };
       setFamilyMembers((prev) => [...prev, created]);
       logApproval(
         'Family Member Added',
-        `${created.callName} (${created.relationTag}) joined your circle`,
+        `${created.callName} (${created.relationTag}) added by ${addedByName}`,
         'emerald'
       );
       return created;
     },
-    [logApproval]
+    [logApproval, activeCoordinator.id, activeCoordinator.name, childName]
   );
 
   const updateFamilyMember = useCallback(
@@ -2260,6 +3061,32 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       childName,
       childPhone,
       setChildInfo,
+      coordinators,
+      pendingInvites,
+      activeCoordinatorId,
+      activeCoordinator,
+      isNestOwner,
+      switchActiveCoordinator,
+      createCoordinatorInvite,
+      revokeCoordinatorInvite,
+      joinNestWithInviteCode,
+      removeCoordinator,
+      moveCartItemsToMe,
+      bills,
+      utilityAccounts,
+      addBill,
+      saveUtilityAccount,
+      deleteUtilityAccount,
+      createBillFromAccount,
+      claimBill,
+      markBillPaid,
+      reopenBill,
+      deleteBill,
+      systemStatus,
+      refreshSystemStatus,
+      updateCoordinatorPlan,
+      monthlyCareBudgetInr,
+      setMonthlyCareBudgetInr,
       parentPhone,
       setParentPhone,
       parentPinCode,
@@ -2323,6 +3150,32 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       childName,
       childPhone,
       setChildInfo,
+      coordinators,
+      pendingInvites,
+      activeCoordinatorId,
+      activeCoordinator,
+      isNestOwner,
+      switchActiveCoordinator,
+      createCoordinatorInvite,
+      revokeCoordinatorInvite,
+      joinNestWithInviteCode,
+      removeCoordinator,
+      moveCartItemsToMe,
+      bills,
+      utilityAccounts,
+      addBill,
+      saveUtilityAccount,
+      deleteUtilityAccount,
+      createBillFromAccount,
+      claimBill,
+      markBillPaid,
+      reopenBill,
+      deleteBill,
+      systemStatus,
+      refreshSystemStatus,
+      updateCoordinatorPlan,
+      monthlyCareBudgetInr,
+      setMonthlyCareBudgetInr,
       parentPhone,
       parentPinCode,
       familyMembers,

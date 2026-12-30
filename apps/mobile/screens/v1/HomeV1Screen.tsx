@@ -5,10 +5,11 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useApp } from '../../context/AppContext';
-import { useFamlyV1 } from '../../context/FamlyV1Context';
+import { isCartItemOwnedBy, useFamlyV1 } from '../../context/FamlyV1Context';
 import { MainTabParamList } from '../../types';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
+import { AttributionChip, resolveAttributionTone } from '../../components/AttributionChip';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
 
 export const HomeV1Screen: React.FC = () => {
@@ -17,17 +18,20 @@ export const HomeV1Screen: React.FC = () => {
   const {
     childName,
     familyMembers,
+    coordinators,
+    activeCoordinator,
     voiceNotes,
     simulateIncomingVoiceNote,
     addMedToCart,
     cartBasket,
     orderHistory,
     medicines,
+    bills,
   } = useFamlyV1();
 
   const activeCartItems = useMemo(
-    () => cartBasket.filter((i) => i.status !== 'skipped'),
-    [cartBasket]
+    () => cartBasket.filter((i) => i.status !== 'skipped' && isCartItemOwnedBy(i, activeCoordinator)),
+    [cartBasket, activeCoordinator]
   );
 
   const pendingNotes = useMemo(
@@ -38,7 +42,23 @@ export const HomeV1Screen: React.FC = () => {
     () => voiceNotes.filter((n) => n.parsed).length,
     [voiceNotes]
   );
-  const activeVoiceNote = pendingNotes[0] || null;
+  const isNoteClaimedByOther = (note: (typeof voiceNotes)[number] | null) => {
+    if (!note?.handledBy?.trim()) return false;
+    if (note.claimedByCoordinatorId && activeCoordinator?.id) {
+      return note.claimedByCoordinatorId !== activeCoordinator.id;
+    }
+    return note.handledBy.trim().toLowerCase() !== (activeCoordinator?.name || childName || '').trim().toLowerCase();
+  };
+  const activeVoiceNote =
+    pendingNotes.find((n) => !isNoteClaimedByOther(n)) || pendingNotes[0] || null;
+  const activeNoteClaimedByOther = isNoteClaimedByOther(activeVoiceNote);
+  const teamActivityNotes = useMemo(
+    () =>
+      voiceNotes
+        .filter((n) => (n.parsed || Boolean(n.handledBy?.trim())) && n.id !== activeVoiceNote?.id)
+        .slice(0, 3),
+    [voiceNotes, activeVoiceNote?.id]
+  );
   const dueRefills = useMemo(
     () => medicines.filter((m) => m.refillInDays <= 7),
     [medicines]
@@ -46,6 +66,7 @@ export const HomeV1Screen: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
+  const upcomingBills = useMemo(() => bills.filter((b) => b.status === 'upcoming'), [bills]);
   const [apiNotifs, setApiNotifs] = useState<
     Array<{
       id: string;
@@ -228,7 +249,15 @@ export const HomeV1Screen: React.FC = () => {
 
         {/* 2. Primary WhatsApp Focus Card */}
         {activeVoiceNote ? (
-          <View style={styles.focusCard}>
+          <View
+            style={[
+              styles.focusCard,
+              activeNoteClaimedByOther && {
+                borderColor: '#93C5FD',
+                backgroundColor: '#F8FBFF',
+              },
+            ]}
+          >
             <View style={styles.focusHeaderRow}>
               <Text style={styles.focusKicker} numberOfLines={1}>
                 NEW FROM {activeVoiceNote.sender.toUpperCase()} ·{' '}
@@ -243,6 +272,26 @@ export const HomeV1Screen: React.FC = () => {
                 </Pressable>
               ) : null}
             </View>
+
+            {activeVoiceNote.handledBy ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <AttributionChip
+                  compact
+                  name={activeVoiceNote.handledBy}
+                  suffix={activeNoteClaimedByOther ? 'is already handling' : 'is handling'}
+                  tone={resolveAttributionTone(
+                    coordinators,
+                    activeVoiceNote.handledBy,
+                    activeVoiceNote.claimedByCoordinatorId
+                  )}
+                />
+                {activeNoteClaimedByOther ? (
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: '#0369A1' }}>
+                    No need to pick this up
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
 
             <Text style={styles.focusQuote}>“{activeVoiceNote.transcript}”</Text>
 
@@ -279,10 +328,31 @@ export const HomeV1Screen: React.FC = () => {
                   autoOpenCreateCart: true,
                 });
               }}
-              style={({ pressed }) => [styles.primaryBtn, pressed && { opacity: 0.9 }]}
+              style={({ pressed }) => [
+                styles.primaryBtn,
+                activeNoteClaimedByOther && {
+                  backgroundColor: '#FFFFFF',
+                  borderWidth: 1,
+                  borderColor: '#93C5FD',
+                },
+                pressed && { opacity: 0.9 },
+              ]}
             >
-              <Text style={styles.primaryBtnText}>Build Smart List</Text>
-              <Ionicons name="arrow-forward" size={16} color="#FFFFFF" />
+              <Text
+                style={[
+                  styles.primaryBtnText,
+                  activeNoteClaimedByOther && { color: '#0369A1' },
+                ]}
+              >
+                {activeNoteClaimedByOther
+                  ? `Open (${activeVoiceNote.handledBy} is handling)`
+                  : 'Build Smart List'}
+              </Text>
+              <Ionicons
+                name="arrow-forward"
+                size={16}
+                color={activeNoteClaimedByOther ? '#0369A1' : '#FFFFFF'}
+              />
             </Pressable>
           </View>
         ) : (
@@ -309,6 +379,63 @@ export const HomeV1Screen: React.FC = () => {
             </View>
           </View>
         )}
+
+        {/* 2b. Recently Handled / Being Handled by Family Coordinators */}
+        {teamActivityNotes.length > 0 ? (
+          <View style={styles.sectionBlock}>
+            <View style={styles.sectionHeadRow}>
+              <Text style={styles.sectionHeading}>RECENT REQUESTS</Text>
+              <Pressable
+                onPress={() => navigation.navigate('CartTab', { initialTab: 'requests' })}
+                hitSlop={8}
+              >
+                <Text style={styles.viewAllLink}>View all</Text>
+              </Pressable>
+            </View>
+            <View style={styles.groupedListCard}>
+              {teamActivityNotes.map((note, idx) => {
+                const isLast = idx === teamActivityNotes.length - 1;
+                const handler = note.handledBy?.trim() || '';
+                const tone = handler
+                  ? resolveAttributionTone(coordinators, handler, note.claimedByCoordinatorId)
+                  : 'neutral';
+                return (
+                  <Pressable
+                    key={note.id}
+                    onPress={() => navigation.navigate('CartTab', { initialTab: 'requests' })}
+                    style={({ pressed }) => [
+                      styles.refillRow,
+                      isLast && { borderBottomWidth: 0 },
+                      pressed && { backgroundColor: '#F8FAFC' },
+                    ]}
+                  >
+                    <View style={{ flex: 1, gap: 4, paddingRight: 8 }}>
+                      <Text style={styles.refillName} numberOfLines={1}>
+                        {note.sender} · {note.receivedAt}
+                      </Text>
+                      <Text style={styles.refillMeta} numberOfLines={1}>
+                        “{note.transcript}”
+                      </Text>
+                    </View>
+                    {handler ? (
+                      <AttributionChip
+                        compact
+                        prefix={note.parsed ? 'Handled by' : undefined}
+                        suffix={note.parsed ? undefined : 'handling'}
+                        name={handler}
+                        tone={tone}
+                      />
+                    ) : (
+                      <View style={styles.inCartPill}>
+                        <Text style={styles.inCartPillText}>Done ✓</Text>
+                      </View>
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
 
         {/* 3. Refills Due Soon (Grouped Clean White List Card) */}
         {dueRefills.length > 0 ? (
@@ -366,6 +493,82 @@ export const HomeV1Screen: React.FC = () => {
             </View>
           </View>
         ) : null}
+
+        {/* 3b. Bills & Bookings (Electricity, LPG Gas, Broadband — Zero In-App Payments) */}
+        <View style={styles.sectionBlock}>
+          <View style={styles.sectionHeadRow}>
+            <Text style={styles.sectionHeading}>BILLS &amp; BOOKINGS</Text>
+            <Pressable
+              onPress={() =>
+                navigation.navigate(
+                  'BillsTab',
+                  upcomingBills.length > 0 ? { initialTab: 'upcoming' } : { openScan: true }
+                )
+              }
+              hitSlop={8}
+            >
+              <Text style={styles.viewAllLink}>
+                {upcomingBills.length > 0 ? `Manage (${upcomingBills.length})` : 'Open Bills'}
+              </Text>
+            </Pressable>
+          </View>
+          <View style={styles.groupedListCard}>
+            {upcomingBills.length === 0 ? (
+              <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.refillName}>Electricity, LPG Gas &amp; WiFi</Text>
+                  <Text style={styles.refillMeta}>
+                    Save utility IDs once or scan an SMS/photo — pay via your own UPI app.
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => navigation.navigate('BillsTab', { openScan: true })}
+                  style={styles.softAddBtn}
+                >
+                  <Text style={styles.softAddBtnText}>+ Bill</Text>
+                </Pressable>
+              </View>
+            ) : (
+              upcomingBills.slice(0, 3).map((bill, idx) => {
+                const isLast = idx === Math.min(upcomingBills.length, 3) - 1;
+                return (
+                  <Pressable
+                    key={bill.id}
+                    onPress={() => navigation.navigate('BillsTab', { initialTab: 'upcoming' })}
+                    style={[styles.refillRow, isLast && { borderBottomWidth: 0 }]}
+                  >
+                    <View style={{ flex: 1, paddingRight: 8 }}>
+                      <Text style={styles.refillName} numberOfLines={1}>
+                        {bill.title}
+                        {bill.currentAmountInr ? ` · ₹${bill.currentAmountInr}` : ''}
+                      </Text>
+                      <Text style={styles.refillMeta} numberOfLines={1}>
+                        {memberNameById(bill.memberId || '')}
+                        {bill.dueDate ? ` · Due ${bill.dueDate}` : ''}
+                      </Text>
+                    </View>
+                    {bill.claimedByName ? (
+                      <AttributionChip
+                        compact
+                        name={bill.claimedByName}
+                        suffix="handling"
+                        tone={resolveAttributionTone(
+                          coordinators,
+                          bill.claimedByName,
+                          bill.claimedByCoordinatorId
+                        )}
+                      />
+                    ) : (
+                      <View style={styles.inCartPill}>
+                        <Text style={styles.inCartPillText}>Open</Text>
+                      </View>
+                    )}
+                  </Pressable>
+                );
+              })
+            )}
+          </View>
+        </View>
 
         {/* 4. Quiet Savings Section (Real Orders Only) */}
         <View style={styles.sectionBlock}>

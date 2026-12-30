@@ -1,20 +1,33 @@
 import React, { useEffect, useState } from 'react';
+import { useNavigation } from '@react-navigation/native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import {
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { CareRule } from '@famly/shared';
+import { MainTabParamList } from '../../types';
 import { APP_CONFIG, apiClient } from '../../services/apiClient';
 import { useFamlyV1 } from '../../context/FamlyV1Context';
+import {
+  buildCoordinatorInviteMessage,
+  calculateShareAmountInr,
+  computeCoordinatorPlanBreakdown,
+  validatePlannedShares,
+} from '../../services/coordinatorLedger';
 import { PlatformLogo } from '../../components/PlatformLogo';
 import { FamlyLogo } from '../../components/FamlyLogo';
 import { HeaderCartButton } from '../../components/HeaderCartButton';
+import { AttributionChip, resolveAttributionTone } from '../../components/AttributionChip';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
 
 const DEFAULT_REFINEMENTS = [
@@ -33,11 +46,40 @@ const DEFAULT_PLATFORMS = [
 ];
 
 export const AccountV1Screen: React.FC = () => {
+  const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList>>();
   const {
     familyMembers,
     openAddMemberSheet,
     removeFamilyMember,
+    coordinators,
+    pendingInvites,
+    activeCoordinator,
+    isNestOwner,
+    switchActiveCoordinator,
+    createCoordinatorInvite,
+    revokeCoordinatorInvite,
+    removeCoordinator,
+    updateCoordinatorPlan,
+    monthlyCareBudgetInr,
+    setMonthlyCareBudgetInr,
+    joinNestWithInviteCode,
   } = useFamlyV1();
+  const [inviteFormOpen, setInviteFormOpen] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [invitePhone, setInvitePhone] = useState('');
+  const [joinFormOpen, setJoinFormOpen] = useState(false);
+  const [joinCode, setJoinCode] = useState('');
+  const [joinName, setJoinName] = useState('');
+  const [joinPhone, setJoinPhone] = useState('');
+  const [editingPlanCoordId, setEditingPlanCoordId] = useState<string | null>(null);
+  const [planShareInput, setPlanShareInput] = useState('');
+  const [nestBudgetInput, setNestBudgetInput] = useState(
+    monthlyCareBudgetInr ? String(monthlyCareBudgetInr) : ''
+  );
+  const [editingNestBudget, setEditingNestBudget] = useState(false);
+  const shareValidation = validatePlannedShares(coordinators);
+  const planBreakdown = computeCoordinatorPlanBreakdown(coordinators, monthlyCareBudgetInr);
+  const planById = new Map(planBreakdown.map((b) => [b.id, b]));
   const [rules, setRules] = useState<Array<{ id: string; label: string; description: string; active: boolean }>>(
     DEFAULT_REFINEMENTS
   );
@@ -100,7 +142,25 @@ export const AccountV1Screen: React.FC = () => {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
           <View style={styles.headerLeft}>
-            <FamlyLogo size={34} />
+            <Pressable
+              onPress={() => navigation.navigate('HomeTab')}
+              hitSlop={10}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1,
+                borderColor: '#E2E8F0',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Home"
+            >
+              <Ionicons name="chevron-back" size={18} color={COLORS.textPrimary} />
+            </Pressable>
+            <FamlyLogo size={28} />
             <View style={{ flex: 1 }}>
               <Text style={styles.title} numberOfLines={1}>
                 Account & Family
@@ -124,15 +184,528 @@ export const AccountV1Screen: React.FC = () => {
           </View>
         ) : null}
 
-        {/* Family Circle */}
+        {/* Coordinators (App Users — 1 Owner + Multiple Co-Coordinators) */}
         <View style={styles.card}>
           <View style={styles.cardHeader}>
-            <Text style={styles.cardTitle}>Family Circle ({familyMembers.length})</Text>
+            <View style={{ flex: 1, paddingRight: 8 }}>
+              <Text style={styles.cardTitle}>Coordinators ({coordinators.length})</Text>
+            </View>
+            {isNestOwner ? (
+              <Pressable
+                style={[styles.addBtn, { backgroundColor: '#0F766E' }]}
+                onPress={() => {
+                  setJoinFormOpen(false);
+                  setInviteFormOpen((v) => !v);
+                }}
+              >
+                <Ionicons name={inviteFormOpen ? 'close' : 'person-add-outline'} size={14} color="#FFFFFF" />
+                <Text style={styles.addBtnText}>{inviteFormOpen ? 'Close' : 'Invite'}</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          <Text style={styles.cardSub}>
+            1 Owner manages the Nest. Co-coordinators place orders on their own private Amazon, Tata 1mg &amp; FirstClub accounts.
+          </Text>
+
+          {/* Total Monthly Budget (Single Source -> Auto-Calculates Every Coordinator's ₹ Share) */}
+          <View style={{ padding: 11, borderRadius: 12, backgroundColor: '#F0FDFA', borderWidth: 1, borderColor: '#CCFBF1', gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#0F766E', letterSpacing: 0.4 }}>
+                  TOTAL MONTHLY BUDGET
+                </Text>
+                <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.obsidian, marginTop: 1 }}>
+                  {monthlyCareBudgetInr ? `₹${monthlyCareBudgetInr}/month` : 'Not set (optional)'}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => {
+                  setNestBudgetInput(monthlyCareBudgetInr ? String(monthlyCareBudgetInr) : '');
+                  setEditingNestBudget((v) => !v);
+                }}
+                style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#99F6E4' }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F766E' }}>
+                  {editingNestBudget ? 'Cancel' : monthlyCareBudgetInr ? 'Edit' : 'Set Budget'}
+                </Text>
+              </Pressable>
+            </View>
+            {editingNestBudget ? (
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput
+                  value={nestBudgetInput}
+                  onChangeText={(t) => setNestBudgetInput(t.replace(/[^0-9]/g, '').slice(0, 7))}
+                  placeholder="Total monthly ₹ (e.g. 8000)"
+                  placeholderTextColor="#94A3B8"
+                  keyboardType="number-pad"
+                  style={[styles.input, { flex: 1, paddingVertical: 8, backgroundColor: '#FFFFFF' }]}
+                />
+                <Pressable
+                  onPress={() => {
+                    const val = nestBudgetInput.trim() === '' ? null : Number(nestBudgetInput);
+                    setMonthlyCareBudgetInr(val);
+                    setEditingNestBudget(false);
+                    setStatusMsg(val ? `Total monthly budget set to ₹${val}.` : 'Total monthly budget cleared.');
+                  }}
+                  style={{ paddingHorizontal: 14, justifyContent: 'center', borderRadius: RADIUS.md, backgroundColor: '#0F766E' }}
+                >
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' }}>Save</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Text style={{ fontSize: 11, color: '#0F766E' }}>
+                Set any coordinator&apos;s Share % below — everyone else&apos;s % and ₹ update automatically.
+              </Text>
+            )}
+            {planBreakdown.some((b) => b.sharePct !== null) ? (
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+                {planBreakdown.map((b) => (
+                  <View
+                    key={b.id}
+                    style={{
+                      paddingHorizontal: 9,
+                      paddingVertical: 4,
+                      borderRadius: 999,
+                      backgroundColor: '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: b.isAuto ? '#CBD5E1' : '#99F6E4',
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: b.isAuto ? '#334155' : '#0F766E' }}>
+                      {b.name}: {b.sharePct}%
+                      {b.amountInr !== null ? ` · ₹${b.amountInr}` : ''}
+                      {b.isAuto ? ' (auto)' : ''}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+
+          {coordinators.map((coord) => {
+            const isActive = coord.id === activeCoordinator.id;
+            const isOwner = coord.role === 'owner';
+            const canEditPlan = isNestOwner || isActive;
+            const isEditingThisPlan = editingPlanCoordId === coord.id;
+            const planItem = planById.get(coord.id);
+            const autoAmount = planItem?.amountInr ?? null;
+            const displayShare = planItem?.sharePct ?? null;
+            const isAutoShare = Boolean(planItem?.isAuto);
+            const draftShareNum = planShareInput.trim() === '' ? null : Number(planShareInput);
+            const draftAutoAmount = calculateShareAmountInr(monthlyCareBudgetInr, draftShareNum);
+            return (
+              <View key={coord.id} style={{ borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingVertical: 8, gap: 8 }}>
+                <View style={[styles.memberRow, { borderTopWidth: 0, paddingVertical: 0 }]}>
+                  <View style={[styles.avatar, isOwner ? { backgroundColor: '#0F766E' } : { backgroundColor: '#E0F2FE' }]}>
+                    <Text style={[styles.avatarText, isOwner ? { color: '#FFFFFF' } : { color: '#0369A1' }]}>
+                      {coord.name.slice(0, 1).toUpperCase()}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <Text style={styles.memberName}>{coord.name}</Text>
+                      <View
+                        style={{
+                          paddingHorizontal: 6,
+                          paddingVertical: 1,
+                          borderRadius: 6,
+                          backgroundColor: isOwner ? '#ECFDF5' : '#EFF6FF',
+                          borderWidth: 1,
+                          borderColor: isOwner ? '#A7F3D0' : '#BFDBFE',
+                        }}
+                      >
+                        <Text style={{ fontSize: 9.5, fontWeight: '800', color: isOwner ? '#047857' : '#1D4ED8' }}>
+                          {isOwner ? 'OWNER' : 'CO-COORDINATOR'}
+                        </Text>
+                      </View>
+                      {isActive ? (
+                        <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: 6, backgroundColor: '#F1F5F9' }}>
+                          <Text style={{ fontSize: 9.5, fontWeight: '800', color: '#334155' }}>ACTIVE</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 2 }}>
+                      <Text style={styles.memberMeta}>
+                        {coord.phone || 'Phone not set'}
+                      </Text>
+                      {displayShare !== null ? (
+                        <View
+                          style={{
+                            paddingHorizontal: 7,
+                            paddingVertical: 1.5,
+                            borderRadius: 6,
+                            backgroundColor: isAutoShare ? '#F8FAFC' : '#F0FDFA',
+                            borderWidth: 1,
+                            borderColor: isAutoShare ? '#CBD5E1' : '#99F6E4',
+                          }}
+                        >
+                          <Text style={{ fontSize: 10, fontWeight: '700', color: isAutoShare ? '#475569' : '#0F766E' }}>
+                            {autoAmount !== null
+                              ? `Share ${displayShare}% · ₹${autoAmount}/mo${isAutoShare ? ' (auto)' : ''}`
+                              : `Share ${displayShare}%${isAutoShare ? ' (auto)' : ''}`}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  </View>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {canEditPlan ? (
+                      <Pressable
+                        onPress={() => {
+                          if (isEditingThisPlan) {
+                            setEditingPlanCoordId(null);
+                            return;
+                          }
+                          setEditingPlanCoordId(coord.id);
+                          setPlanShareInput(
+                            typeof coord.plannedSharePct === 'number' ? String(coord.plannedSharePct) : ''
+                          );
+                        }}
+                        style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, backgroundColor: '#F0FDFA', borderWidth: 1, borderColor: '#99F6E4' }}
+                      >
+                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#0F766E' }}>
+                          {isEditingThisPlan ? 'Close' : 'Share %'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    {!isActive ? (
+                      <Pressable
+                        onPress={() => {
+                          switchActiveCoordinator(coord.id);
+                          setStatusMsg(`Switched active coordinator to ${coord.name} for testing.`);
+                        }}
+                        style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: '#CBD5E1' }}
+                      >
+                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#334155' }}>Switch</Text>
+                      </Pressable>
+                    ) : null}
+                    {isNestOwner && !isOwner ? (
+                      <Pressable
+                        onPress={() => {
+                          removeCoordinator(coord.id);
+                          setStatusMsg(`Removed ${coord.name} from coordinators.`);
+                        }}
+                        hitSlop={8}
+                      >
+                        <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+
+                {isEditingThisPlan ? (
+                  <View style={{ padding: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', gap: 8 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={{ fontSize: 11, fontWeight: '700', color: '#475569' }}>
+                        {coord.name}&apos;s share of monthly budget
+                      </Text>
+                      {draftAutoAmount !== null ? (
+                        <Text style={{ fontSize: 11.5, fontWeight: '800', color: '#0F766E' }}>
+                          → ₹{draftAutoAmount}/mo
+                        </Text>
+                      ) : null}
+                    </View>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <TextInput
+                        value={planShareInput}
+                        onChangeText={(t) => setPlanShareInput(t.replace(/[^0-9]/g, '').slice(0, 3))}
+                        placeholder="Share % (e.g. 60)"
+                        placeholderTextColor="#94A3B8"
+                        keyboardType="number-pad"
+                        style={[styles.input, { flex: 1, paddingVertical: 8, backgroundColor: '#FFFFFF' }]}
+                      />
+                      <Pressable
+                        style={{ paddingHorizontal: 14, justifyContent: 'center', borderRadius: RADIUS.md, backgroundColor: '#0F766E' }}
+                        onPress={() => {
+                          const shareVal = planShareInput.trim() === '' ? null : Number(planShareInput);
+                          if (shareVal !== null && (shareVal < 0 || shareVal > 100)) {
+                            setStatusMsg('Share % must be between 0 and 100.');
+                            return;
+                          }
+                          updateCoordinatorPlan(coord.id, {
+                            plannedSharePct: shareVal,
+                            monthlyBudgetInr: null,
+                          });
+                          setEditingPlanCoordId(null);
+                          const calc = calculateShareAmountInr(monthlyCareBudgetInr, shareVal);
+                          setStatusMsg(
+                            shareVal !== null
+                              ? `${coord.name}'s share set to ${shareVal}%${calc !== null ? ` (₹${calc}/month)` : ''}.`
+                              : `Cleared ${coord.name}'s share percentage.`
+                          );
+                        }}
+                      >
+                        <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' }}>Save</Text>
+                      </Pressable>
+                      <Pressable
+                        style={{ paddingHorizontal: 12, justifyContent: 'center', borderRadius: RADIUS.md, borderWidth: 1, borderColor: '#CBD5E1', backgroundColor: '#FFFFFF' }}
+                        onPress={() => {
+                          updateCoordinatorPlan(coord.id, { plannedSharePct: null, monthlyBudgetInr: null });
+                          setPlanShareInput('');
+                          setEditingPlanCoordId(null);
+                          setStatusMsg(`Cleared ${coord.name}'s share percentage.`);
+                        }}
+                      >
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>Clear</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+
+          {shareValidation.hint ? (
+            <View
+              style={{
+                alignSelf: 'flex-start',
+                paddingHorizontal: 9,
+                paddingVertical: 3.5,
+                borderRadius: 999,
+                backgroundColor: shareValidation.isBalanced ? '#ECFDF5' : '#FFFBEB',
+                borderWidth: 1,
+                borderColor: shareValidation.isBalanced ? '#A7F3D0' : '#FDE68A',
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 10.5,
+                  fontWeight: '700',
+                  color: shareValidation.isBalanced ? '#047857' : '#92400E',
+                }}
+              >
+                {shareValidation.hint}
+              </Text>
+            </View>
+          ) : null}
+
+          {inviteFormOpen && isNestOwner ? (
+            <View style={styles.form}>
+              <TextInput
+                value={inviteName}
+                onChangeText={setInviteName}
+                placeholder="Sibling or spouse name (e.g. Kavya)"
+                placeholderTextColor="#94A3B8"
+                style={styles.input}
+              />
+              <TextInput
+                value={invitePhone}
+                onChangeText={setInvitePhone}
+                placeholder="Mobile number (optional)"
+                placeholderTextColor="#94A3B8"
+                keyboardType="phone-pad"
+                style={styles.input}
+              />
+              <Pressable
+                style={[styles.saveBtn, { backgroundColor: '#0F766E' }]}
+                onPress={() => {
+                  const inv = createCoordinatorInvite(inviteName, invitePhone);
+                  if (inv) {
+                    setStatusMsg(`Invite code ${inv.code} created — share it on WhatsApp!`);
+                    setInviteName('');
+                    setInvitePhone('');
+                    setInviteFormOpen(false);
+                  }
+                }}
+              >
+                <Text style={styles.saveBtnText}>Generate Invite Code</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
+          {pendingInvites.length > 0 ? (
+            <View style={{ gap: 8, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#F1F5F9' }}>
+              <Text style={{ fontSize: 11, fontWeight: '800', color: '#64748B', letterSpacing: 0.4 }}>
+                PENDING INVITES ({pendingInvites.length})
+              </Text>
+              {pendingInvites.map((inv) => {
+                const msg = buildCoordinatorInviteMessage({
+                  appName: APP_CONFIG.appName,
+                  ownerName: activeCoordinator.name,
+                  inviteCode: inv.code,
+                  invitedName: inv.invitedName,
+                });
+                return (
+                  <View
+                    key={inv.id}
+                    style={{
+                      padding: 10,
+                      borderRadius: 12,
+                      backgroundColor: '#F0FDFA',
+                      borderWidth: 1,
+                      borderColor: '#99F6E4',
+                      gap: 8,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 13.5, fontWeight: '900', color: '#0F766E', letterSpacing: 1 }}>
+                          {inv.code}
+                        </Text>
+                        <Text style={{ fontSize: 11.5, color: '#475569' }}>
+                          {inv.invitedName || 'Anyone with code'}
+                          {inv.invitedPhone ? ` · ${inv.invitedPhone}` : ''} · Valid 7 days
+                        </Text>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Pressable
+                          onPress={() => {
+                            void Clipboard.setStringAsync(inv.code).catch(() => undefined);
+                            setStatusMsg(`Copied invite code ${inv.code}`);
+                          }}
+                          style={{ paddingHorizontal: 8, paddingVertical: 5, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#99F6E4' }}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F766E' }}>Copy</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            void Clipboard.setStringAsync(msg).catch(() => undefined);
+                            Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`).catch(() => {
+                              setStatusMsg(`Copied invite for ${inv.code} — paste in WhatsApp.`);
+                            });
+                          }}
+                          style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 9, paddingVertical: 5, borderRadius: 999, backgroundColor: '#16A34A' }}
+                        >
+                          <Ionicons name="logo-whatsapp" size={12} color="#FFFFFF" />
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>Send</Text>
+                        </Pressable>
+                        {isNestOwner ? (
+                          <Pressable onPress={() => revokeCoordinatorInvite(inv.id)} hitSlop={6}>
+                            <Ionicons name="close-circle-outline" size={18} color="#64748B" />
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    </View>
+                    {inv.invitedName ? (
+                      <Pressable
+                        onPress={() => {
+                          const res = joinNestWithInviteCode({
+                            code: inv.code,
+                            name: inv.invitedName,
+                            phone: inv.invitedPhone,
+                          });
+                          if (!res.ok) {
+                            setStatusMsg(res.error || 'Could not accept invite.');
+                            return;
+                          }
+                          setStatusMsg(`${res.coordinator?.name} joined as Co-Coordinator — no re-typing needed.`);
+                        }}
+                        style={{
+                          alignSelf: 'flex-start',
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 4,
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 999,
+                          backgroundColor: '#FFFFFF',
+                          borderWidth: 1,
+                          borderColor: '#0F766E',
+                        }}
+                      >
+                        <Ionicons name="checkmark-circle-outline" size={13} color="#0F766E" />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#0F766E' }}>
+                          Accept as {inv.invitedName}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                );
+              })}
+
+              {/* Quick single-phone test helper: redeem an invite code right here */}
+              <Pressable
+                onPress={() => {
+                  setInviteFormOpen(false);
+                  setJoinFormOpen((v) => !v);
+                }}
+                style={{ alignSelf: 'flex-start', paddingVertical: 2 }}
+              >
+                <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F766E' }}>
+                  {joinFormOpen ? 'Cancel preview join' : 'Test joining with an invite code →'}
+                </Text>
+              </Pressable>
+              {joinFormOpen ? (() => {
+                const matchedInvite = pendingInvites.find(
+                  (i) => i.status === 'pending' && i.code.toUpperCase() === joinCode.trim().toUpperCase()
+                );
+                const needsDetails = !matchedInvite?.invitedName;
+                return (
+                  <View style={styles.form}>
+                    <TextInput
+                      value={joinCode}
+                      onChangeText={(t) => setJoinCode(t.toUpperCase())}
+                      placeholder="Invite code (e.g. NEST4K)"
+                      placeholderTextColor="#94A3B8"
+                      autoCapitalize="characters"
+                      style={styles.input}
+                    />
+                    {matchedInvite?.invitedName ? (
+                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F766E' }}>
+                        Joining as {matchedInvite.invitedName}
+                        {matchedInvite.invitedPhone ? ` (${matchedInvite.invitedPhone})` : ''}
+                      </Text>
+                    ) : needsDetails ? (
+                      <View style={styles.twoCol}>
+                        <TextInput
+                          value={joinName}
+                          onChangeText={setJoinName}
+                          placeholder="Your name"
+                          placeholderTextColor="#94A3B8"
+                          style={[styles.input, styles.half]}
+                        />
+                        <TextInput
+                          value={joinPhone}
+                          onChangeText={setJoinPhone}
+                          placeholder="Phone (optional)"
+                          placeholderTextColor="#94A3B8"
+                          keyboardType="phone-pad"
+                          style={[styles.input, styles.half]}
+                        />
+                      </View>
+                    ) : null}
+                    <Pressable
+                      style={[styles.saveBtn, { backgroundColor: '#0F766E' }]}
+                      onPress={() => {
+                        const res = joinNestWithInviteCode({
+                          code: joinCode,
+                          name: matchedInvite?.invitedName || joinName,
+                          phone: matchedInvite?.invitedPhone || joinPhone,
+                        });
+                        if (!res.ok) {
+                          setStatusMsg(res.error || 'Could not join with that code.');
+                          return;
+                        }
+                        setStatusMsg(`Joined as ${res.coordinator?.name} (Co-Coordinator).`);
+                        setJoinCode('');
+                        setJoinName('');
+                        setJoinPhone('');
+                        setJoinFormOpen(false);
+                      }}
+                    >
+                      <Text style={styles.saveBtnText}>
+                        {matchedInvite?.invitedName ? `Join as ${matchedInvite.invitedName}` : 'Join This Nest'}
+                      </Text>
+                    </Pressable>
+                  </View>
+                );
+              })() : null}
+            </View>
+          ) : null}
+        </View>
+
+        {/* Family Members (WhatsApp Care Recipients) */}
+        <View style={styles.card}>
+          <View style={styles.cardHeader}>
+            <Text style={styles.cardTitle}>Family Members ({familyMembers.length})</Text>
             <Pressable style={styles.addBtn} onPress={openAddMemberSheet}>
               <Ionicons name="add" size={16} color="#FFFFFF" />
               <Text style={styles.addBtnText}>Add Member</Text>
             </Pressable>
           </View>
+          <Text style={styles.cardSub}>
+            Care recipients who simply message on WhatsApp — they never install the app.
+          </Text>
 
           {familyMembers.length === 0 ? (
             <Text style={styles.emptyText}>
@@ -164,6 +737,16 @@ export const AccountV1Screen: React.FC = () => {
                     {m.age && m.age !== '—' ? `${m.age} · ` : ''}
                     {m.conditions || 'No conditions recorded'}
                   </Text>
+                  {m.addedByName ? (
+                    <View style={{ marginTop: 4 }}>
+                      <AttributionChip
+                        compact
+                        prefix="Added by"
+                        name={m.addedByName}
+                        tone={resolveAttributionTone(coordinators, m.addedByName, m.addedByCoordinatorId)}
+                      />
+                    </View>
+                  ) : null}
                 </View>
                 {familyMembers.length > 1 ? (
                   <Pressable

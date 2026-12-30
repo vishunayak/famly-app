@@ -24,6 +24,9 @@ export interface VoiceNoteDoc {
   receivedAt: string;
   transcript: string;
   parsed: boolean;
+  handledBy?: string | null;
+  claimedByCoordinatorId?: string | null;
+  claimedByName?: string | null;
   intent?: 'cart' | 'symptom';
   symptomTag?: string;
   items: Array<{
@@ -48,7 +51,10 @@ export interface OrderDoc {
   saved: number;
   itemCount: number;
   date: string;
-  monthKey: 'Oct' | 'Nov' | 'Dec';
+  monthKey: string;
+  handledBy?: string | null;
+  placedByCoordinatorId?: string | null;
+  placedByName?: string | null;
   createdAt: string;
 }
 
@@ -207,7 +213,10 @@ app.post('/v1/orders', requireHouseholdAuth, async (req: AuthedRequest, res: Res
     saved: Number(req.body?.saved || 0),
     itemCount: Number(req.body?.itemCount || 1),
     date: String(req.body?.date || 'Today'),
-    monthKey: (req.body?.monthKey || 'Dec') as OrderDoc['monthKey'],
+    monthKey: String(req.body?.monthKey || 'Dec'),
+    handledBy: req.body?.handledBy ?? req.coordinatorName ?? null,
+    placedByCoordinatorId: req.body?.placedByCoordinatorId ?? req.coordinatorId ?? null,
+    placedByName: req.body?.placedByName ?? req.body?.handledBy ?? req.coordinatorName ?? null,
     createdAt: new Date().toISOString(),
   };
   await orderDb.put(ordersCol(householdId), order);

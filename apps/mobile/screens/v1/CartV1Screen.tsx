@@ -22,7 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MainTabParamList } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { CartBasketItem, useFamlyV1 } from '../../context/FamlyV1Context';
+import { CartBasketItem, isCartItemOwnedBy, useFamlyV1 } from '../../context/FamlyV1Context';
 import {
   catalogApi,
   CatalogHealthResult,
@@ -35,6 +35,7 @@ import { APP_CONFIG, apiClient } from '../../services/apiClient';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
 import { PlatformLogo } from '../../components/PlatformLogo';
+import { AttributionChip, resolveAttributionTone } from '../../components/AttributionChip';
 import { InAppBrowserModal } from '../../components/InAppBrowserModal';
 import { LiveCheckWebViewModal, type LiveCheckResultItem } from '../../components/LiveCheckWebViewModal';
 import { buildLiveCheckPlan, type LiveCheckTask } from '../../services/liveCheckPlanner';
@@ -53,6 +54,11 @@ import {
   isPriceFresh,
   parseUnitPrice,
 } from '../../services/savingsIntelligence';
+import {
+  formatMonthlyCareSpendWhatsApp,
+  getAvailableOrderMonths,
+  summarizeMonthlyCareSpend,
+} from '../../services/coordinatorLedger';
 import { Card } from '../../components/Card';
 import { CoPilotWebViewModal } from '../poc/CoPilotWebViewModal';
 import {
@@ -418,6 +424,9 @@ export const CartV1Screen: React.FC = () => {
   const {
     childName,
     familyMembers,
+    coordinators,
+    activeCoordinator,
+    monthlyCareBudgetInr,
     rules,
     toggleRule,
     voiceNotes,
@@ -426,6 +435,7 @@ export const CartV1Screen: React.FC = () => {
     claimVoiceNote,
     cartBasket,
     orderHistory,
+    bills,
     completeStoreOrder,
     reorderPastOrder,
     addCustomRequestToCart,
@@ -437,6 +447,7 @@ export const CartV1Screen: React.FC = () => {
     restoreSkippedItem,
     updateBasketQty,
     removeBasketItem,
+    moveCartItemsToMe,
     medicines,
     prescriptions,
     parentPinCode,
@@ -477,6 +488,8 @@ export const CartV1Screen: React.FC = () => {
   const pinHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSearchedPinRef = useRef<string>('560066');
   const [healthModalOpen, setHealthModalOpen] = useState(false);
+  const [selectedSpendMonth, setSelectedSpendMonth] = useState<string | null>(null);
+  const [assignMenuNoteId, setAssignMenuNoteId] = useState<string | null>(null);
   const [inAppBrowser, setInAppBrowser] = useState<{
     url: string;
     title: string;
@@ -1022,7 +1035,28 @@ export const CartV1Screen: React.FC = () => {
   const findGenericAlt = (itemName: string) =>
     genericAlts.find((g) => itemName.toLowerCase().includes(g.brandedName.toLowerCase().split(' ')[0]));
 
-  const activeItems = useMemo(() => cartBasket.filter((i) => i.status !== 'skipped'), [cartBasket]);
+  const activeItems = useMemo(
+    () => cartBasket.filter((i) => i.status !== 'skipped' && isCartItemOwnedBy(i, activeCoordinator)),
+    [cartBasket, activeCoordinator]
+  );
+
+  const otherCoordinatorsCarts = useMemo(() => {
+    const map = new Map<
+      string,
+      { ownerId: string; ownerName: string; items: CartBasketItem[]; stores: string[] }
+    >();
+    cartBasket.forEach((item) => {
+      if (item.status === 'skipped' || isCartItemOwnedBy(item, activeCoordinator)) return;
+      const ownerId = item.ownerCoordinatorId || 'other';
+      const ownerName = item.ownerName?.trim() || 'Another coordinator';
+      const existing = map.get(ownerId) || { ownerId, ownerName, items: [], stores: [] };
+      existing.items.push(item);
+      const storeLabel = STORE_META[item.store]?.name || item.store;
+      if (!existing.stores.includes(storeLabel)) existing.stores.push(storeLabel);
+      map.set(ownerId, existing);
+    });
+    return Array.from(map.values());
+  }, [cartBasket, activeCoordinator]);
 
   // Load real verified offers & price history whenever Compare modal opens (zero mock +14/+22!)
   useEffect(() => {
@@ -1045,10 +1079,16 @@ export const CartV1Screen: React.FC = () => {
       setCompareHistory(map);
     });
   }, [compareOpen, activeItems, selectedPin]);
-  const skippedItems = useMemo(() => cartBasket.filter((i) => i.status === 'skipped'), [cartBasket]);
+  const skippedItems = useMemo(
+    () => cartBasket.filter((i) => i.status === 'skipped' && isCartItemOwnedBy(i, activeCoordinator)),
+    [cartBasket, activeCoordinator]
+  );
   const swappedCount = useMemo(
-    () => cartBasket.filter((i) => i.status === 'swapped' && i.swapApplied).length,
-    [cartBasket]
+    () =>
+      cartBasket.filter(
+        (i) => i.status === 'swapped' && i.swapApplied && isCartItemOwnedBy(i, activeCoordinator)
+      ).length,
+    [cartBasket, activeCoordinator]
   );
   const pendingNotesCount = useMemo(() => voiceNotes.filter((n) => !n.parsed).length, [voiceNotes]);
 
@@ -1714,6 +1754,73 @@ export const CartV1Screen: React.FC = () => {
               })
             )}
 
+            {/* Other Coordinators' Active Carts (Read-Only so private store checkouts never mix!) */}
+            {otherCoordinatorsCarts.length > 0 ? (
+              <View style={{ gap: 10 }}>
+                <Text style={[styles.sectionMiniLabel, { marginLeft: 2 }]}>
+                  IN OTHER COORDINATORS&apos; CARTS ({otherCoordinatorsCarts.reduce((s, g) => s + g.items.length, 0)})
+                </Text>
+                {otherCoordinatorsCarts.map((grp) => (
+                  <Card
+                    key={grp.ownerId}
+                    style={[
+                      styles.storeCard,
+                      {
+                        borderWidth: 1,
+                        borderColor: '#BAE6FD',
+                        backgroundColor: '#F8FBFF',
+                        gap: 8,
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                      <AttributionChip
+                        name={grp.ownerName}
+                        suffix="is ordering"
+                        tone={resolveAttributionTone(coordinators, grp.ownerName, grp.ownerId)}
+                      />
+                      <Pressable
+                        onPress={() => {
+                          const moved = moveCartItemsToMe(grp.items.map((i) => i.id));
+                          showToast(`Moved ${moved} item(s) to your cart`, 'info');
+                        }}
+                        style={{ paddingHorizontal: 10, paddingVertical: 4.5, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#BAE6FD' }}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369A1' }}>
+                          Move to my cart
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <Text style={{ fontSize: 11.5, color: '#475569' }}>
+                      {grp.items.length} item{grp.items.length === 1 ? '' : 's'} on {grp.ownerName}&apos;s private store account ({grp.stores.join(' · ')}) — won&apos;t mix with your checkout.
+                    </Text>
+                    <View style={{ gap: 5, paddingTop: 2 }}>
+                      {grp.items.map((it) => (
+                        <View
+                          key={it.id}
+                          style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            paddingVertical: 5,
+                            borderTopWidth: 1,
+                            borderTopColor: '#E0F2FE',
+                          }}
+                        >
+                          <Text style={{ fontSize: 12.5, fontWeight: '600', color: COLORS.textPrimary, flex: 1, paddingRight: 8 }} numberOfLines={1}>
+                            {it.shortLabel} × {it.qty}
+                          </Text>
+                          <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369A1' }}>
+                            {STORE_META[it.store]?.name || it.store}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </Card>
+                ))}
+              </View>
+            ) : null}
+
             {/* Skipped by Care Rules Section */}
             {skippedItems.length > 0 ? (
               <Card style={[styles.storeCard, { borderWidth: 1, borderColor: '#FDE68A', backgroundColor: '#FFFBEB' }]}>
@@ -1759,8 +1866,54 @@ export const CartV1Screen: React.FC = () => {
             {pendingNotes.length > 0 ? (
               <Card style={[styles.storeCard, { borderWidth: 1, borderColor: '#99F6E4' }]}>
                 <Text style={styles.sectionMiniLabel}>ACTIVE VOICE NOTES ({pendingNotes.length})</Text>
-                {pendingNotes.map((note) => (
-                  <View key={note.id} style={styles.voiceCard}>
+                {(() => {
+                  const isClaimedByOther = (note: (typeof pendingNotes)[number]) => {
+                    const who = note.handledBy?.trim() || '';
+                    if (!who) return false;
+                    if (note.claimedByCoordinatorId && activeCoordinator?.id) {
+                      return note.claimedByCoordinatorId !== activeCoordinator.id;
+                    }
+                    return who.toLowerCase() !== (activeCoordinator?.name || childName || '').trim().toLowerCase();
+                  };
+                  const orderedPending = [...pendingNotes].sort(
+                    (a, b) => Number(isClaimedByOther(a)) - Number(isClaimedByOther(b))
+                  );
+                  return orderedPending.map((note) => {
+                    const otherHandling = isClaimedByOther(note);
+                    const currentHandler = note.handledBy?.trim() || '';
+                    const selfLabel = activeCoordinator?.name?.trim() || childName?.trim() || 'You';
+                    const selfHandling = Boolean(currentHandler) && !otherHandling;
+                    const assignMenuOpen = assignMenuNoteId === note.id;
+                    const otherCoordinators = coordinators.filter((c) => c.id !== activeCoordinator?.id);
+                    const fallbackSiblings = familyMembers
+                      .filter((m) => m.relationTag === 'Sibling' || m.relationTag === 'Spouse')
+                      .map((m) => ({ label: m.callName, value: m.callName, coordinatorId: null as string | null }));
+                    const assignOptions =
+                      otherCoordinators.length > 0
+                        ? otherCoordinators.map((c) => ({ label: c.name, value: c.name, coordinatorId: c.id }))
+                        : fallbackSiblings;
+                    const shareClaimText = () => {
+                      const itemsList = note.items.map((i) => i.spokenPhrase).join(', ');
+                      const who = currentHandler || selfLabel;
+                      return `${who} is handling ${note.sender}'s request (${itemsList}) via ${APP_CONFIG.appName} — no need for anyone else to order!`;
+                    };
+                    return (
+                  <View
+                    key={note.id}
+                    style={[
+                      styles.voiceCard,
+                      otherHandling && {
+                        borderWidth: 1,
+                        borderColor: '#BAE6FD',
+                        backgroundColor: '#F8FBFF',
+                      },
+                      selfHandling && {
+                        borderWidth: 1,
+                        borderColor: '#99F6E4',
+                        backgroundColor: '#F7FEFC',
+                      },
+                    ]}
+                  >
                     <View style={styles.reqHeader}>
                       <View style={{ flex: 1 }}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -1813,9 +1966,23 @@ export const CartV1Screen: React.FC = () => {
                           setOnDemandOpen(true);
                           void handleRunPlatformSearch(note.transcript, notePin);
                         }}
-                        style={styles.buildBtn}
+                        style={[
+                          styles.buildBtn,
+                          otherHandling && {
+                            backgroundColor: '#FFFFFF',
+                            borderWidth: 1,
+                            borderColor: '#BAE6FD',
+                          },
+                        ]}
                       >
-                        <Text style={styles.buildBtnText}>Check Live</Text>
+                        <Text
+                          style={[
+                            styles.buildBtnText,
+                            otherHandling && { color: '#0369A1' },
+                          ]}
+                        >
+                          {otherHandling ? 'View list' : 'Check Live'}
+                        </Text>
                       </Pressable>
                     </View>
                     <View style={styles.chipRow}>
@@ -1825,100 +1992,154 @@ export const CartV1Screen: React.FC = () => {
                         </View>
                       ))}
                     </View>
-                    {/* Sibling "I've Got This" Split-Care Claim */}
-                    {(() => {
-                      const selfLabel = childName?.trim() || 'You';
-                      const otherHandlers = Array.from(
-                        new Set(
-                          familyMembers
-                            .filter((m) => m.relationTag === 'Sibling' || m.relationTag === 'Spouse')
-                            .map((m) => m.callName)
-                        )
-                      );
-                      const handlerOptions = [
-                        { label: "I've got this", value: selfLabel },
-                        ...(otherHandlers.length > 0
-                          ? otherHandlers.map((n) => ({ label: n, value: n }))
-                          : [{ label: 'Sibling', value: 'Sibling' }]),
-                      ];
-                      const currentHandler = note.handledBy?.trim() || '';
-                      const shareClaimText = () => {
-                        const itemsList = note.items.map((i) => i.spokenPhrase).join(', ');
-                        const who = currentHandler || selfLabel;
-                        return `${who} is handling ${note.sender}'s request (${itemsList}) via ${APP_CONFIG.appName} — no need for anyone else to order!`;
-                      };
-                      return (
-                        <View style={{ marginTop: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#F1F5F9', gap: 6 }}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 6 }}>
-                            <Text style={{ fontSize: 11, fontWeight: '700', color: '#64748B' }}>Who&apos;s handling?</Text>
-                            {currentHandler ? (
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' }}>
-                                <Ionicons name="checkmark-circle" size={12} color="#059669" />
-                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#047857' }}>
-                                  {currentHandler} is handling
-                                </Text>
-                              </View>
-                            ) : null}
-                          </View>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            {handlerOptions.map((opt) => {
-                              const active = currentHandler === opt.value;
-                              return (
-                                <Pressable
-                                  key={opt.value}
-                                  onPress={() => {
-                                    claimVoiceNote(note.id, active ? null : opt.value);
-                                    showToast(
-                                      active
-                                        ? 'Cleared owner'
-                                        : `${opt.value} marked as handling ${note.sender}'s list`,
-                                      'success'
-                                    );
-                                  }}
-                                  style={{
-                                    paddingHorizontal: 10,
-                                    paddingVertical: 5,
-                                    borderRadius: 999,
-                                    borderWidth: 1,
-                                    borderColor: active ? '#059669' : '#CBD5E1',
-                                    backgroundColor: active ? '#059669' : '#FFFFFF',
-                                  }}
-                                >
-                                  <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#FFFFFF' : '#334155' }}>
-                                    {opt.label}
-                                  </Text>
-                                </Pressable>
-                              );
-                            })}
-                            {currentHandler ? (
-                              <Pressable
-                                onPress={() => {
-                                  const msg = shareClaimText();
-                                  void Clipboard.setStringAsync(msg).catch(() => undefined);
-                                  Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`).catch(() => {
-                                    showToast('Copied update — paste in WhatsApp', 'info');
-                                  });
-                                }}
-                                style={{
-                                  flexDirection: 'row',
-                                  alignItems: 'center',
-                                  gap: 4,
-                                  paddingHorizontal: 10,
-                                  paddingVertical: 5,
-                                  borderRadius: 999,
-                                  backgroundColor: '#16A34A',
-                                }}
-                              >
-                                <Ionicons name="logo-whatsapp" size={12} color="#FFFFFF" />
-                                <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>Tell Family</Text>
-                              </Pressable>
-                            ) : null}
+                    {/* Clean, calm ownership strip — 1 clear state at a time */}
+                    <View style={{ marginTop: 8, paddingTop: 9, borderTopWidth: 1, borderTopColor: otherHandling ? '#E0F2FE' : '#F1F5F9', gap: 8 }}>
+                      {!currentHandler ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                          <Pressable
+                            onPress={() => {
+                              claimVoiceNote(note.id, selfLabel, activeCoordinator?.id ?? null);
+                              setAssignMenuNoteId(null);
+                              showToast(`You're now handling ${note.sender}'s request`, 'success');
+                            }}
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 5,
+                              paddingHorizontal: 12,
+                              paddingVertical: 6.5,
+                              borderRadius: 999,
+                              backgroundColor: '#0F766E',
+                            }}
+                          >
+                            <Ionicons name="hand-left-outline" size={13} color="#FFFFFF" />
+                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#FFFFFF' }}>
+                              I&apos;ll handle this
+                            </Text>
+                          </Pressable>
+                          {assignOptions.length > 0 ? (
+                            <Pressable
+                              onPress={() => setAssignMenuNoteId(assignMenuOpen ? null : note.id)}
+                              hitSlop={8}
+                              style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 5 }}
+                            >
+                              <Text style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>
+                                Assign
+                              </Text>
+                              <Ionicons
+                                name={assignMenuOpen ? 'chevron-up' : 'chevron-down'}
+                                size={13}
+                                color="#475569"
+                              />
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      ) : selfHandling ? (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <AttributionChip
+                            name={currentHandler}
+                            suffix="is handling"
+                            tone={resolveAttributionTone(
+                              coordinators,
+                              currentHandler,
+                              note.claimedByCoordinatorId
+                            )}
+                          />
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                            <Pressable
+                              onPress={() => {
+                                const msg = shareClaimText();
+                                void Clipboard.setStringAsync(msg).catch(() => undefined);
+                                Linking.openURL(`https://wa.me/?text=${encodeURIComponent(msg)}`).catch(() => {
+                                  showToast('Copied update — paste in WhatsApp', 'info');
+                                });
+                              }}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 4,
+                                paddingHorizontal: 10,
+                                paddingVertical: 5,
+                                borderRadius: 999,
+                                backgroundColor: '#16A34A',
+                              }}
+                            >
+                              <Ionicons name="logo-whatsapp" size={12} color="#FFFFFF" />
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>Tell Family</Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => {
+                                claimVoiceNote(note.id, null, null);
+                                showToast('Unassigned — open for anyone', 'info');
+                              }}
+                              hitSlop={8}
+                            >
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#64748B' }}>
+                                Release
+                              </Text>
+                            </Pressable>
                           </View>
                         </View>
-                      );
-                    })()}
+                      ) : (
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <AttributionChip
+                            name={currentHandler}
+                            suffix="is handling this"
+                            tone={resolveAttributionTone(
+                              coordinators,
+                              currentHandler,
+                              note.claimedByCoordinatorId
+                            )}
+                          />
+                          <Pressable
+                            onPress={() => {
+                              claimVoiceNote(note.id, selfLabel, activeCoordinator?.id ?? null);
+                              showToast(`Switched to you — ${currentHandler}'s name removed`, 'info');
+                            }}
+                            hitSlop={8}
+                            style={{ paddingHorizontal: 9, paddingVertical: 4.5, borderRadius: 999, borderWidth: 1, borderColor: '#BAE6FD', backgroundColor: '#FFFFFF' }}
+                          >
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: '#0369A1' }}>
+                              Switch to me
+                            </Text>
+                          </Pressable>
+                        </View>
+                      )}
+
+                      {!currentHandler && assignMenuOpen && assignOptions.length > 0 ? (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 }}>
+                          {assignOptions.map((opt) => (
+                            <Pressable
+                              key={opt.value}
+                              onPress={() => {
+                                claimVoiceNote(note.id, opt.value, opt.coordinatorId);
+                                setAssignMenuNoteId(null);
+                                showToast(`Assigned to ${opt.value}`, 'success');
+                              }}
+                              style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 5,
+                                paddingHorizontal: 10,
+                                paddingVertical: 5,
+                                borderRadius: 999,
+                                borderWidth: 1,
+                                borderColor: '#CBD5E1',
+                                backgroundColor: '#FFFFFF',
+                              }}
+                            >
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#334155' }}>
+                                Assign to {opt.label}
+                              </Text>
+                            </Pressable>
+                          ))}
+                        </View>
+                      ) : null}
+                    </View>
                   </View>
-                ))}
+                    );
+                  });
+                })()}
               </Card>
             ) : (
               <Card style={styles.storeCard}>
@@ -1989,12 +2210,16 @@ export const CartV1Screen: React.FC = () => {
                         </View>
                       ))}
                       {note.handledBy ? (
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' }}>
-                          <Ionicons name="checkmark-circle" size={11} color="#059669" />
-                          <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#047857' }}>
-                            Handled by {note.handledBy}
-                          </Text>
-                        </View>
+                        <AttributionChip
+                          compact
+                          prefix="Handled by"
+                          name={note.handledBy}
+                          tone={resolveAttributionTone(
+                            coordinators,
+                            note.handledBy,
+                            note.claimedByCoordinatorId
+                          )}
+                        />
                       ) : null}
                     </View>
                   </View>
@@ -2007,41 +2232,56 @@ export const CartV1Screen: React.FC = () => {
         {/* TAB 3: Past Orders */}
         {tab === 'history' ? (
           <View style={{ gap: 12 }}>
-            {orderHistory.length > 0 ? (() => {
-              const splitMap = new Map<string, { count: number; total: number }>();
-              let grandTotal = 0;
-              orderHistory.forEach((ord) => {
-                const who = ord.handledBy?.trim() || childName?.trim() || 'You';
-                const prev = splitMap.get(who) || { count: 0, total: 0 };
-                splitMap.set(who, { count: prev.count + 1, total: prev.total + ord.total });
-                grandTotal += ord.total;
-              });
-              const entries = Array.from(splitMap.entries()).sort((a, b) => b[1].total - a[1].total);
-              const shareSplit = () => {
-                const lines = [
-                  `Monthly Care Split (${APP_CONFIG.appName})`,
-                  ...entries.map(([who, s]) => `- ${who}: ₹${s.total} (${s.count} order${s.count === 1 ? '' : 's'})`),
-                  `Total: ₹${grandTotal} across ${orderHistory.length} order${orderHistory.length === 1 ? '' : 's'}`,
-                ];
-                const text = lines.join('\n');
+            {(() => {
+              const paidBillsAsSpend = bills
+                .filter((b) => b.status === 'paid' && (b.lastPaidAmountInr ?? b.currentAmountInr ?? 0) > 0)
+                .map((b) => ({
+                  total: b.lastPaidAmountInr ?? b.currentAmountInr ?? 0,
+                  monthKey: b.paidMonthKey || 'Dec',
+                  handledBy: b.paidByName || b.claimedByName || null,
+                  placedByCoordinatorId: b.paidByCoordinatorId || b.claimedByCoordinatorId || null,
+                  placedByName: b.paidByName || b.claimedByName || null,
+                }));
+              const combinedSpendItems = [...orderHistory, ...paidBillsAsSpend];
+              if (combinedSpendItems.length === 0) return null;
+              const availableMonths = getAvailableOrderMonths(combinedSpendItems);
+              const activeMonth =
+                selectedSpendMonth && availableMonths.includes(selectedSpendMonth)
+                  ? selectedSpendMonth
+                  : availableMonths[0] || null;
+              const summary = summarizeMonthlyCareSpend(
+                combinedSpendItems,
+                activeMonth,
+                activeCoordinator?.name || childName || 'You',
+                coordinators,
+                monthlyCareBudgetInr
+              );
+              const shareSpendSummary = () => {
+                const text = formatMonthlyCareSpendWhatsApp(summary, APP_CONFIG.appName);
                 void Clipboard.setStringAsync(text).catch(() => undefined);
                 Linking.openURL(`https://wa.me/?text=${encodeURIComponent(text)}`).catch(() => {
-                  showToast('Copied split — paste in WhatsApp', 'info');
+                  showToast('Copied summary — paste in WhatsApp', 'info');
                 });
               };
               return (
-                <Card style={[styles.storeCard, { backgroundColor: '#F0FDFA', borderColor: '#99F6E4', borderWidth: 1, gap: 8 }]}>
+                <Card style={[styles.storeCard, { backgroundColor: '#F0FDFA', borderColor: '#99F6E4', borderWidth: 1, gap: 10 }]}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#0F766E', letterSpacing: 0.4 }}>
-                        MONTHLY CARE SPLIT · REAL ORDERS
+                        MONTHLY CARE SPEND{activeMonth ? ` · ${activeMonth.toUpperCase()}` : ''}
                       </Text>
-                      <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginTop: 1 }}>
-                        ₹{grandTotal} across {orderHistory.length} order{orderHistory.length === 1 ? '' : 's'}
+                      <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.textPrimary, marginTop: 1 }}>
+                        ₹{summary.totalSpend}
+                        {summary.householdBudgetInr ? (
+                          <Text style={{ fontSize: 12.5, fontWeight: '600', color: '#64748B' }}>
+                            {` of ₹${summary.householdBudgetInr}`}
+                          </Text>
+                        ) : null}
+                        {` across ${summary.totalOrders} order${summary.totalOrders === 1 ? '' : 's'}`}
                       </Text>
                     </View>
                     <Pressable
-                      onPress={shareSplit}
+                      onPress={shareSpendSummary}
                       style={{
                         flexDirection: 'row',
                         alignItems: 'center',
@@ -2053,34 +2293,113 @@ export const CartV1Screen: React.FC = () => {
                       }}
                     >
                       <Ionicons name="logo-whatsapp" size={13} color="#FFFFFF" />
-                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>Share Split</Text>
+                      <Text style={{ fontSize: 11, fontWeight: '800', color: '#FFFFFF' }}>Share Summary</Text>
                     </Pressable>
                   </View>
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-                    {entries.map(([who, s]) => (
+
+                  {availableMonths.length > 1 ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                      {availableMonths.map((mk) => {
+                        const isSelected = mk === activeMonth;
+                        return (
+                          <Pressable
+                            key={mk}
+                            onPress={() => setSelectedSpendMonth(mk)}
+                            style={{
+                              paddingHorizontal: 10,
+                              paddingVertical: 3,
+                              borderRadius: 999,
+                              backgroundColor: isSelected ? '#0F766E' : '#FFFFFF',
+                              borderWidth: 1,
+                              borderColor: isSelected ? '#0F766E' : '#99F6E4',
+                            }}
+                          >
+                            <Text style={{ fontSize: 11, fontWeight: '700', color: isSelected ? '#FFFFFF' : '#0F766E' }}>
+                              {mk}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  ) : null}
+
+                  {summary.householdBudgetInr ? (
+                    <View style={{ gap: 4 }}>
+                      <View style={{ height: 6, borderRadius: 999, backgroundColor: '#CCFBF1', overflow: 'hidden' }}>
+                        <View
+                          style={{
+                            width: `${Math.min(100, Math.round((summary.totalSpend / summary.householdBudgetInr) * 100))}%`,
+                            height: '100%',
+                            borderRadius: 999,
+                            backgroundColor:
+                              summary.totalSpend > summary.householdBudgetInr ? '#F59E0B' : '#0F766E',
+                          }}
+                        />
+                      </View>
+                      <Text style={{ fontSize: 10.5, fontWeight: '600', color: summary.totalSpend > summary.householdBudgetInr ? '#92400E' : '#0F766E' }}>
+                        {Math.round((summary.totalSpend / summary.householdBudgetInr) * 100)}% of monthly care budget
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  <View style={{ gap: 7 }}>
+                    {summary.contributors.map((c) => (
                       <View
-                        key={who}
+                        key={c.key}
                         style={{
                           paddingHorizontal: 10,
-                          paddingVertical: 6,
+                          paddingVertical: 8,
                           borderRadius: RADIUS.md,
                           backgroundColor: '#FFFFFF',
                           borderWidth: 1,
                           borderColor: '#CCFBF1',
+                          gap: 5,
                         }}
                       >
-                        <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.textPrimary }}>
-                          {who}: ₹{s.total}
-                        </Text>
-                        <Text style={{ fontSize: 10.5, color: '#0F766E', fontWeight: '600' }}>
-                          {s.count} order{s.count === 1 ? '' : 's'}
-                        </Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', flex: 1 }}>
+                            <Text style={{ fontSize: 12.5, fontWeight: '800', color: COLORS.textPrimary }}>
+                              {c.name}
+                            </Text>
+                            {c.plannedSharePct !== null ? (
+                              <Text style={{ fontSize: 10.5, fontWeight: '700', color: c.isAutoShare ? '#475569' : '#0F766E' }}>
+                                {c.plannedAmountInr !== null
+                                  ? `Plan ${c.plannedSharePct}% (₹${c.plannedAmountInr})${c.isAutoShare ? ' · auto' : ''}`
+                                  : `Plan ${c.plannedSharePct}% · Actual ${c.sharePct}%${c.isAutoShare ? ' · auto' : ''}`}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F766E' }}>
+                            ₹{c.totalSpend}
+                            <Text style={{ fontSize: 10.5, fontWeight: '600', color: '#64748B' }}>
+                              {` · ${c.orderCount} order${c.orderCount === 1 ? '' : 's'}`}
+                            </Text>
+                          </Text>
+                        </View>
+                        <View style={{ height: 5, borderRadius: 999, backgroundColor: '#E2E8F0', overflow: 'hidden' }}>
+                          <View
+                            style={{
+                              width: `${Math.max(
+                                4,
+                                c.plannedAmountInr
+                                  ? Math.min(100, Math.round((c.totalSpend / c.plannedAmountInr) * 100))
+                                  : c.sharePct
+                              )}%`,
+                              height: '100%',
+                              borderRadius: 999,
+                              backgroundColor:
+                                c.plannedAmountInr && c.totalSpend > c.plannedAmountInr
+                                  ? '#F59E0B'
+                                  : '#0D9488',
+                            }}
+                          />
+                        </View>
                       </View>
                     ))}
                   </View>
                 </Card>
               );
-            })() : null}
+            })()}
 
             <Card style={styles.storeCard}>
               {orderHistory.length === 0 ? (
@@ -2099,8 +2418,21 @@ export const CartV1Screen: React.FC = () => {
                       <Text style={styles.itemMeta}>
                         {ord.date} · {ord.stores.join(' · ')} · {ord.itemCount} items
                         {ord.pincode ? ` · PIN ${ord.pincode}` : ''}
-                        {ord.handledBy ? ` · by ${ord.handledBy}` : ''}
                       </Text>
+                      {(ord.placedByName || ord.handledBy) ? (
+                        <View style={{ marginTop: 5 }}>
+                          <AttributionChip
+                            compact
+                            prefix="Ordered by"
+                            name={(ord.placedByName || ord.handledBy || '').trim()}
+                            tone={resolveAttributionTone(
+                              coordinators,
+                              ord.placedByName || ord.handledBy,
+                              ord.placedByCoordinatorId
+                            )}
+                          />
+                        </View>
+                      ) : null}
                       {ord.externalOrderId ? (
                         <Text style={{ fontSize: 10.5, fontWeight: '600', color: '#0F766E' }}>
                           Ref: {ord.externalOrderId}

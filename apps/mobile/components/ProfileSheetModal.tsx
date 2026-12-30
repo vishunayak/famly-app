@@ -12,6 +12,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { apiClient } from '../services/apiClient';
+import { navigationRef } from '../navigation/navigationRef';
 import {
   FamilyLanguage,
   RelationTag,
@@ -23,6 +24,7 @@ import { Badge } from './Badge';
 import { Button } from './Button';
 import { COLORS, RADIUS, SPACING } from '../theme/colors';
 import { PlatformLogo } from './PlatformLogo';
+import { AttributionChip, resolveAttributionTone } from './AttributionChip';
 
 const RELATION_TAGS: RelationTag[] = [
   'Mom',
@@ -55,6 +57,9 @@ export const ProfileSheetModal: React.FC = () => {
     childName,
     childPhone,
     setChildInfo,
+    coordinators,
+    activeCoordinator,
+    switchActiveCoordinator,
     parentPinCode,
     setParentPinCode,
     familyMembers,
@@ -123,6 +128,8 @@ export const ProfileSheetModal: React.FC = () => {
       allergies: 'None known',
       whatsappLinked: true,
       preferredLanguage,
+      addedByCoordinatorId: activeCoordinator.id,
+      addedByName: activeCoordinator.name,
     };
     addFamilyMember(memberData);
     void apiClient.createMember(memberData).catch(() => undefined);
@@ -166,7 +173,27 @@ export const ProfileSheetModal: React.FC = () => {
                   </Text>
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.meName}>{childName.trim() || 'Arjun'}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <Text style={styles.meName}>{activeCoordinator.name || childName.trim() || 'Arjun'}</Text>
+                    <View
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 1,
+                        borderRadius: 6,
+                        backgroundColor: activeCoordinator.role === 'owner' ? '#ECFDF5' : '#EFF6FF',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 9.5,
+                          fontWeight: '800',
+                          color: activeCoordinator.role === 'owner' ? '#047857' : '#1D4ED8',
+                        }}
+                      >
+                        {activeCoordinator.role === 'owner' ? 'OWNER' : 'CO-COORD'}
+                      </Text>
+                    </View>
+                  </View>
                   <Text style={styles.meMeta}>
                     +91 {childPhone.replace(/^\+91\s*/, '')} • PIN {parentPinCode}
                   </Text>
@@ -180,6 +207,40 @@ export const ProfileSheetModal: React.FC = () => {
                   </Text>
                 </Pressable>
               </View>
+
+              {coordinators.length > 1 ? (
+                <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#E2E8F0', gap: 6 }}>
+                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748B', letterSpacing: 0.4 }}>
+                    SWITCH ACTIVE COORDINATOR (TEST)
+                  </Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                    {coordinators.map((coord) => {
+                      const active = coord.id === activeCoordinator.id;
+                      return (
+                        <Pressable
+                          key={coord.id}
+                          onPress={() => {
+                            switchActiveCoordinator(coord.id);
+                            showToast(`Active coordinator: ${coord.name}`, 'info');
+                          }}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 4,
+                            borderRadius: 999,
+                            backgroundColor: active ? '#0F766E' : '#FFFFFF',
+                            borderWidth: 1,
+                            borderColor: active ? '#0F766E' : '#CBD5E1',
+                          }}
+                        >
+                          <Text style={{ fontSize: 11.5, fontWeight: '700', color: active ? '#FFFFFF' : '#334155' }}>
+                            {coord.name}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                </View>
+              ) : null}
 
               {editingMe ? (
                 <View style={styles.editForm}>
@@ -411,6 +472,14 @@ export const ProfileSheetModal: React.FC = () => {
                           </Text>
                           <Ionicons name={langOpen ? 'chevron-up' : 'chevron-down'} size={10} color="#047857" />
                         </Pressable>
+                        {m.addedByName ? (
+                          <AttributionChip
+                            compact
+                            prefix="Added by"
+                            name={m.addedByName}
+                            tone={resolveAttributionTone(coordinators, m.addedByName, m.addedByCoordinatorId)}
+                          />
+                        ) : null}
                       </View>
                     </View>
                     {familyMembers.length > 1 ? (
@@ -491,6 +560,30 @@ export const ProfileSheetModal: React.FC = () => {
                 </View>
               ))}
             </Card>
+
+            {/* Nest Coordinators, Share % & Settings */}
+            <Pressable
+              onPress={() => {
+                closeProfileSheet();
+                if (navigationRef.isReady()) {
+                  navigationRef.navigate('AccountTab');
+                }
+              }}
+              style={({ pressed }) => [styles.settingsRow, pressed && { opacity: 0.85 }]}
+              accessibilityRole="button"
+              accessibilityLabel="Coordinators, share percentage and settings"
+            >
+              <View style={styles.settingsIcon}>
+                <Ionicons name="people-outline" size={18} color="#0F766E" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.settingsTitle}>Coordinators, Share % &amp; Settings</Text>
+                <Text style={styles.settingsSub}>
+                  {coordinators.length} coordinator{coordinators.length === 1 ? '' : 's'} · Invite siblings, budget &amp; connected apps
+                </Text>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#0F766E" />
+            </Pressable>
 
             <Pressable
               onPress={() => {
@@ -765,6 +858,38 @@ const styles = StyleSheet.create({
   storeDesc: {
     fontSize: 11,
     color: COLORS.textSecondary,
+  },
+  settingsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 11,
+    marginTop: 4,
+    borderRadius: RADIUS.lg,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+  },
+  settingsIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingsTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0F766E',
+  },
+  settingsSub: {
+    fontSize: 11,
+    color: '#0F766E',
+    marginTop: 1,
   },
   replayBtn: {
     flexDirection: 'row',

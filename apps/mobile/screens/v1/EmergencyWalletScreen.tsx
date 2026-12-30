@@ -5,13 +5,13 @@ import {
   Linking,
   Modal,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -27,6 +27,7 @@ import { COLORS, RADIUS, SPACING } from '../../theme/colors';
 const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
 
 export const EmergencyWalletScreen: React.FC = () => {
+  const insets = useSafeAreaInsets();
   const { showToast } = useApp();
   const {
     familyMembers,
@@ -35,6 +36,7 @@ export const EmergencyWalletScreen: React.FC = () => {
     emergencyProfile,
     updateEmergencyProfile,
     medicines,
+    prescriptions,
     shareEmergencyCardOnWhatsApp,
   } = useFamlyV1();
 
@@ -105,6 +107,37 @@ export const EmergencyWalletScreen: React.FC = () => {
           timing: m.timing,
         }))
       : memberMeds;
+
+  const localHospitalizations = prescriptions
+    .filter(
+      (rx) =>
+        rx.memberId === member.id &&
+        rx.status !== 'archived' &&
+        (rx.category === 'Discharge Summary' || rx.category === 'Hospital Visit')
+    )
+    .slice(0, 6)
+    .map((rx) => ({
+      id: rx.id,
+      title: rx.title,
+      doctor: rx.doctor,
+      specialty: rx.specialty,
+      category: rx.category,
+      date: rx.date,
+      summary: rx.overrideNote,
+    }));
+
+  const pastHospitalizations =
+    apiLive && apiSummary?.pastHospitalizations && apiSummary.pastHospitalizations.length > 0
+      ? apiSummary.pastHospitalizations.map((h, idx) => ({
+          id: h.id || `api-hosp-${idx}`,
+          title: h.title,
+          doctor: h.doctor,
+          specialty: h.specialty,
+          category: h.category,
+          date: h.date,
+          summary: h.summary,
+        }))
+      : localHospitalizations;
 
   const handleShare = async () => {
     await shareEmergencyCardOnWhatsApp();
@@ -484,51 +517,96 @@ export const EmergencyWalletScreen: React.FC = () => {
         animationType="slide"
         onRequestClose={() => setErModeOpen(false)}
       >
-        <SafeAreaView style={{ flex: 1, backgroundColor: '#0F172A' }}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(255,255,255,0.12)' }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, paddingRight: 10 }}>
-              <FamlyLogo size={32} light />
-              <View style={{ flex: 1 }}>
-                <Text style={{ color: '#FCA5A5', fontSize: 11, fontWeight: '800', letterSpacing: 0.8 }}>
-                  FAMLYNEST • ER HANDOVER MODE
+        <View style={{ flex: 1, backgroundColor: '#0B3B36' }}>
+          <View
+            style={{
+              flexDirection: 'row',
+              justifyContent: 'space-between',
+              alignItems: 'flex-start',
+              gap: 10,
+              paddingHorizontal: 18,
+              paddingTop: Math.max(insets.top, 16) + 6,
+              paddingBottom: 14,
+              borderBottomWidth: 1,
+              borderBottomColor: 'rgba(110,231,183,0.18)',
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
+              <FamlyLogo size={34} light />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={{
+                    color: '#FCA5A5',
+                    fontSize: 11.5,
+                    fontWeight: '700',
+                    letterSpacing: 0.2,
+                    lineHeight: 15,
+                  }}
+                >
+                  FamlyNest · ER Handover
                 </Text>
-                <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '900', marginTop: 2 }} numberOfLines={1}>
+                <Text
+                  style={{
+                    color: '#FFFFFF',
+                    fontSize: 18.5,
+                    lineHeight: 23,
+                    fontWeight: '900',
+                    marginTop: 2,
+                  }}
+                  numberOfLines={2}
+                >
                   {apiSummary?.memberName || `${member.fullName} (${member.callName})`}
                 </Text>
               </View>
             </View>
             <Pressable
               onPress={() => setErModeOpen(false)}
-              style={{ paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.14)' }}
+              hitSlop={8}
+              style={{
+                flexShrink: 0,
+                paddingHorizontal: 13,
+                paddingVertical: 7,
+                marginTop: 2,
+                borderRadius: 999,
+                backgroundColor: 'rgba(110,231,183,0.16)',
+                borderWidth: 1,
+                borderColor: 'rgba(110,231,183,0.28)',
+              }}
             >
               <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>Close</Text>
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={{ padding: 18, gap: 12 }}>
+          <ScrollView
+            contentContainerStyle={{
+              padding: 18,
+              paddingBottom: Math.max(insets.bottom, 16) + 20,
+              gap: 12,
+            }}
+          >
             {/* Top Critical Row: Blood Group + Allergies */}
             <View style={{ flexDirection: 'row', gap: 10 }}>
-              <View style={{ width: 92, backgroundColor: '#991B1B', borderRadius: 16, padding: 14, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={{ width: 92, backgroundColor: '#B91C1C', borderRadius: 16, padding: 14, alignItems: 'center', justifyContent: 'center' }}>
                 <Text style={{ color: '#FECACA', fontSize: 10, fontWeight: '800' }}>BLOOD</Text>
                 <Text style={{ color: '#FFFFFF', fontSize: 26, fontWeight: '900' }}>
                   {apiSummary?.bloodGroup || member.bloodGroup || '—'}
                 </Text>
               </View>
-              <View style={{ flex: 1, backgroundColor: '#1E293B', borderRadius: 16, padding: 14, justifyContent: 'center' }}>
+              <View style={{ flex: 1, backgroundColor: '#124E47', borderWidth: 1, borderColor: 'rgba(110,231,183,0.18)', borderRadius: 16, padding: 14, justifyContent: 'center' }}>
                 <Text style={{ color: '#FCA5A5', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 }}>
                   ALLERGIES &amp; CONDITIONS
                 </Text>
                 <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700', marginTop: 4 }}>
                   {apiSummary?.allergies || member.allergies || 'None logged'}
                 </Text>
-                <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 3 }}>
+                <Text style={{ color: '#C6E7E2', fontSize: 12, marginTop: 3 }}>
                   {apiSummary?.conditions || member.conditions || 'None logged'}
                 </Text>
               </View>
             </View>
 
             {/* Active Meds (Synced with Health / medical-service) */}
-            <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 14, gap: 6 }}>
+            <View style={{ backgroundColor: '#124E47', borderWidth: 1, borderColor: 'rgba(110,231,183,0.18)', borderRadius: 16, padding: 14, gap: 6 }}>
               <Text style={{ color: '#6EE7B7', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
                 ACTIVE MEDICATIONS ({effectiveMeds.length})
               </Text>
@@ -541,26 +619,26 @@ export const EmergencyWalletScreen: React.FC = () => {
 
             {/* Last 30 Days BP / Sugar Snapshot — ONLY when live data exists (zero fake vitals!) */}
             {apiSummary?.vitalsSnapshot30d ? (
-              <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 14, gap: 8 }}>
-                <Text style={{ color: '#93C5FD', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
+              <View style={{ backgroundColor: '#124E47', borderWidth: 1, borderColor: 'rgba(110,231,183,0.18)', borderRadius: 16, padding: 14, gap: 8 }}>
+                <Text style={{ color: '#A7F3D0', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
                   LAST 30 DAYS BP / SUGAR SNAPSHOT
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <View style={{ flex: 1, backgroundColor: '#0F172A', borderRadius: 12, padding: 10 }}>
-                    <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '700' }}>AVG BP</Text>
+                  <View style={{ flex: 1, backgroundColor: '#0B3B36', borderWidth: 1, borderColor: 'rgba(110,231,183,0.14)', borderRadius: 12, padding: 10 }}>
+                    <Text style={{ color: '#9ED8CE', fontSize: 10, fontWeight: '700' }}>AVG BP</Text>
                     <Text style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '900', marginTop: 2 }}>
                       {apiSummary.vitalsSnapshot30d.avgBp}
                     </Text>
-                    <Text style={{ color: '#64748B', fontSize: 10.5 }}>
+                    <Text style={{ color: '#9ED8CE', fontSize: 10.5 }}>
                       Range: {apiSummary.vitalsSnapshot30d.bpRange}
                     </Text>
                   </View>
-                  <View style={{ flex: 1, backgroundColor: '#0F172A', borderRadius: 12, padding: 10 }}>
-                    <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '700' }}>FASTING SUGAR</Text>
+                  <View style={{ flex: 1, backgroundColor: '#0B3B36', borderWidth: 1, borderColor: 'rgba(110,231,183,0.14)', borderRadius: 12, padding: 10 }}>
+                    <Text style={{ color: '#9ED8CE', fontSize: 10, fontWeight: '700' }}>FASTING SUGAR</Text>
                     <Text style={{ color: '#FFFFFF', fontSize: 17, fontWeight: '900', marginTop: 2 }}>
                       {apiSummary.vitalsSnapshot30d.avgFastingSugar}
                     </Text>
-                    <Text style={{ color: '#64748B', fontSize: 10.5 }}>
+                    <Text style={{ color: '#9ED8CE', fontSize: 10.5 }}>
                       HbA1c: {apiSummary.vitalsSnapshot30d.hba1c}
                     </Text>
                   </View>
@@ -568,8 +646,78 @@ export const EmergencyWalletScreen: React.FC = () => {
               </View>
             ) : null}
 
+            {/* Past Hospitalization & Discharge Summary */}
+            <View
+              style={{
+                backgroundColor: '#124E47',
+                borderWidth: 1,
+                borderColor: 'rgba(110,231,183,0.18)',
+                borderRadius: 16,
+                padding: 14,
+                gap: 8,
+              }}
+            >
+              <Text style={{ color: '#FED7AA', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
+                PAST HOSPITALIZATIONS ({pastHospitalizations.length})
+              </Text>
+              {pastHospitalizations.length === 0 ? (
+                <Text style={{ color: '#C6E7E2', fontSize: 12.5, lineHeight: 18 }}>
+                  No discharge summaries or hospital stays logged yet. Upload them in Health to appear here for ER doctors.
+                </Text>
+              ) : (
+                pastHospitalizations.map((stay, idx) => (
+                  <View
+                    key={stay.id}
+                    style={[
+                      { gap: 3 },
+                      idx > 0 && {
+                        borderTopWidth: 1,
+                        borderTopColor: 'rgba(110,231,183,0.16)',
+                        paddingTop: 8,
+                      },
+                    ]}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                      <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '700', flex: 1 }} numberOfLines={2}>
+                        {stay.title}
+                      </Text>
+                      <View
+                        style={{
+                          paddingHorizontal: 7,
+                          paddingVertical: 2,
+                          borderRadius: 999,
+                          backgroundColor:
+                            stay.category === 'Discharge Summary'
+                              ? 'rgba(251,146,60,0.22)'
+                              : 'rgba(110,231,183,0.18)',
+                        }}
+                      >
+                        <Text
+                          style={{
+                            color: stay.category === 'Discharge Summary' ? '#FED7AA' : '#A7F3D0',
+                            fontSize: 9.5,
+                            fontWeight: '800',
+                          }}
+                        >
+                          {stay.category === 'Discharge Summary' ? 'DISCHARGE' : 'VISIT'}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={{ color: '#C6E7E2', fontSize: 12 }}>
+                      {[stay.doctor, stay.specialty, stay.date].filter(Boolean).join(' · ')}
+                    </Text>
+                    {stay.summary ? (
+                      <Text style={{ color: '#9ED8CE', fontSize: 11.5, lineHeight: 16 }}>
+                        {stay.summary}
+                      </Text>
+                    ) : null}
+                  </View>
+                ))
+              )}
+            </View>
+
             {/* Insurance & TPA + Preferred Hospital */}
-            <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 14, gap: 6 }}>
+            <View style={{ backgroundColor: '#124E47', borderWidth: 1, borderColor: 'rgba(110,231,183,0.18)', borderRadius: 16, padding: 14, gap: 6 }}>
               <Text style={{ color: '#FDE68A', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
                 INSURANCE &amp; PREFERRED HOSPITAL
               </Text>
@@ -577,17 +725,17 @@ export const EmergencyWalletScreen: React.FC = () => {
                 {apiSummary?.insurancePolicy || emergencyProfile.insurancePolicy || 'Insurance not added yet'}
               </Text>
               {apiSummary?.insuranceTpa ? (
-                <Text style={{ color: '#CBD5E1', fontSize: 12 }}>{apiSummary.insuranceTpa}</Text>
+                <Text style={{ color: '#C6E7E2', fontSize: 12 }}>{apiSummary.insuranceTpa}</Text>
               ) : null}
-              <Text style={{ color: '#CBD5E1', fontSize: 12, marginTop: 4 }}>
+              <Text style={{ color: '#C6E7E2', fontSize: 12, marginTop: 4 }}>
                 🏥 {apiSummary?.preferredHospital || emergencyProfile.preferredHospital || 'Preferred hospital not set'}
               </Text>
             </View>
 
             {/* Shareable No-Login ER Link */}
-            <View style={{ backgroundColor: '#1E293B', borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <View style={{ backgroundColor: '#124E47', borderWidth: 1, borderColor: 'rgba(110,231,183,0.18)', borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <View style={{ flex: 1 }}>
-                <Text style={{ color: '#94A3B8', fontSize: 10, fontWeight: '800' }}>NO-LOGIN SHAREABLE ER LINK</Text>
+                <Text style={{ color: '#9ED8CE', fontSize: 10, fontWeight: '800' }}>NO-LOGIN SHAREABLE ER LINK</Text>
                 <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700', marginTop: 2 }} numberOfLines={1}>
                   {apiSummary?.erShareLink || `https://famlynest.app/er/${member.id}-live`}
                 </Text>
@@ -612,7 +760,9 @@ export const EmergencyWalletScreen: React.FC = () => {
                   paddingHorizontal: 12,
                   paddingVertical: 7,
                   borderRadius: 999,
-                  backgroundColor: erLinkCopied ? '#059669' : '#334155',
+                  backgroundColor: erLinkCopied ? '#059669' : '#0F766E',
+                  borderWidth: 1,
+                  borderColor: erLinkCopied ? '#34D399' : 'rgba(110,231,183,0.32)',
                   opacity: pressed ? 0.78 : 1,
                 })}
               >
@@ -644,6 +794,12 @@ export const EmergencyWalletScreen: React.FC = () => {
                   `Hospital: ${hospital}`,
                   `Blood: ${blood} · Allergies: ${allergies}`,
                   `Active Meds: ${effectiveMeds.map((m) => m.name).join(', ') || 'None logged'}`,
+                  pastHospitalizations.length > 0
+                    ? `Past Hospitalizations: ${pastHospitalizations
+                        .slice(0, 3)
+                        .map((h) => `${h.title} (${h.date})`)
+                        .join('; ')}`
+                    : '',
                   link ? `ER Card: ${link}` : '',
                   '(Sent via FamlyNest)',
                 ].filter(Boolean).join('\n');
@@ -668,7 +824,7 @@ export const EmergencyWalletScreen: React.FC = () => {
               </Text>
             </Pressable>
           </ScrollView>
-        </SafeAreaView>
+        </View>
       </Modal>
     </ScreenContainer>
   );

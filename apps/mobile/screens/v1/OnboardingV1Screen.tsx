@@ -56,9 +56,12 @@ export const OnboardingV1Screen: React.FC = () => {
     preferredStores,
     togglePreferredStore,
     completeOnboarding,
+    joinNestWithInviteCode,
   } = useFamlyV1();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [joinMode, setJoinMode] = useState(false);
+  const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [focusedField, setFocusedField] = useState<'name' | 'phone' | 'otp' | null>(null);
@@ -743,21 +746,79 @@ export const OnboardingV1Screen: React.FC = () => {
                     </View>
 
                     <Pressable
-                      onPress={handleSendChildOtp}
+                      onPress={() => {
+                        if (joinMode) {
+                          const res = joinNestWithInviteCode({
+                            code: inviteCodeInput,
+                            name: childName || undefined,
+                            phone: childPhone || undefined,
+                          });
+                          if (!res.ok) {
+                            showToast(res.error || 'Invalid invite code', 'warning');
+                            return;
+                          }
+                          completeOnboarding();
+                          showToast(`Welcome to the Nest, ${res.coordinator?.name}!`, 'success');
+                          return;
+                        }
+                        void handleSendChildOtp();
+                      }}
                       disabled={
-                        childName.trim().length < 2 ||
-                        childPhone.replace(/\D/g, '').length < 10
+                        joinMode
+                          ? inviteCodeInput.trim().length < 4
+                          : childName.trim().length < 2 ||
+                            childPhone.replace(/\D/g, '').length < 10
                       }
                       style={({ pressed }) => [
                         styles.loginPrimaryBtn,
-                        (childName.trim().length < 2 ||
-                          childPhone.replace(/\D/g, '').length < 10) &&
+                        (joinMode
+                          ? inviteCodeInput.trim().length < 4
+                          : childName.trim().length < 2 ||
+                            childPhone.replace(/\D/g, '').length < 10) &&
                           styles.loginPrimaryBtnDisabled,
                         pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
                       ]}
                     >
-                      <Text style={styles.loginPrimaryBtnText}>Send One-Time Code</Text>
+                      <Text style={styles.loginPrimaryBtnText}>
+                        {joinMode ? 'Join FamlyNest' : 'Send One-Time Code'}
+                      </Text>
                       <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
+                    </Pressable>
+
+                    {joinMode ? (
+                      <View style={{ gap: 4 }}>
+                        <View
+                          style={[
+                            styles.inputShell,
+                            { marginTop: 2, borderColor: '#99F6E4', backgroundColor: '#F0FDFA' },
+                          ]}
+                        >
+                          <Ionicons name="key-outline" size={16} color="#0F766E" />
+                          <TextInput
+                            value={inviteCodeInput}
+                            onChangeText={(t) => setInviteCodeInput(t.toUpperCase().slice(0, 8))}
+                            placeholder="6-character invite code (e.g. NEST4K)"
+                            placeholderTextColor="#64748B"
+                            autoCapitalize="characters"
+                            style={styles.shellInput}
+                          />
+                        </View>
+                        <Text style={{ fontSize: 11, color: '#64748B', textAlign: 'center' }}>
+                          Name &amp; phone are pre-filled automatically from your invite.
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    <Pressable
+                      onPress={() => setJoinMode((v) => !v)}
+                      style={{ alignSelf: 'center', paddingVertical: 4 }}
+                      hitSlop={8}
+                    >
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F766E' }}>
+                        {joinMode
+                          ? '← Start a new FamlyNest'
+                          : 'Join with an invite code'}
+                      </Text>
                     </Pressable>
                   </>
                 ) : (
@@ -827,7 +888,7 @@ export const OnboardingV1Screen: React.FC = () => {
                 <View style={styles.waveTrustRow}>
                   <Ionicons name="lock-closed" size={12} color="#64748B" />
                   <Text style={styles.waveTrustText}>
-                    Family uses WhatsApp · You approve every order
+                    No app needed for family · You stay in control
                   </Text>
                 </View>
               </View>

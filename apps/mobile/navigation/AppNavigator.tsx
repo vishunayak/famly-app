@@ -3,12 +3,13 @@ import { Platform, StyleSheet, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList } from '../types';
-import { useFamlyV1 } from '../context/FamlyV1Context';
+import { isCartItemOwnedBy, useFamlyV1 } from '../context/FamlyV1Context';
 import { COLORS, SHADOWS } from '../theme/colors';
 
 import { OnboardingV1Screen } from '../screens/v1/OnboardingV1Screen';
 import { HomeV1Screen } from '../screens/v1/HomeV1Screen';
 import { CartV1Screen } from '../screens/v1/CartV1Screen';
+import { BillsV1Screen } from '../screens/v1/BillsV1Screen';
 import { HealthV1Screen } from '../screens/v1/HealthV1Screen';
 import { EmergencyWalletScreen } from '../screens/v1/EmergencyWalletScreen';
 import { AccountV1Screen } from '../screens/v1/AccountV1Screen';
@@ -17,8 +18,11 @@ import { ProfileSheetModal } from '../components/ProfileSheetModal';
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 export const AppNavigator: React.FC = () => {
-  const { onboardingCompleted, cartBasket } = useFamlyV1();
-  const cartCount = cartBasket.filter((i) => i.status !== 'skipped').length;
+  const { onboardingCompleted, cartBasket, activeCoordinator, bills } = useFamlyV1();
+  const cartCount = cartBasket.filter(
+    (i) => i.status !== 'skipped' && isCartItemOwnedBy(i, activeCoordinator)
+  ).length;
+  const upcomingBillsCount = bills.filter((b) => b.status === 'upcoming').length;
   if (!onboardingCompleted) {
     return <OnboardingV1Screen />;
   }
@@ -46,6 +50,8 @@ export const AppNavigator: React.FC = () => {
           iconName = focused ? 'home' : 'home-outline';
         } else if (route.name === 'CartTab') {
           iconName = focused ? 'cart' : 'cart-outline';
+        } else if (route.name === 'BillsTab') {
+          iconName = focused ? 'receipt' : 'receipt-outline';
         } else if (route.name === 'HealthTab') {
           iconName = focused ? 'medkit' : 'medkit-outline';
         } else if (route.name === 'EmergencyTab') {
@@ -90,6 +96,25 @@ export const AppNavigator: React.FC = () => {
       }}
     />
     <Tab.Screen
+      name="BillsTab"
+      component={BillsV1Screen}
+      options={{
+        title: 'Bills',
+        tabBarBadge:
+          upcomingBillsCount > 0
+            ? upcomingBillsCount > 99
+              ? '99+'
+              : upcomingBillsCount
+            : undefined,
+        tabBarBadgeStyle: {
+          backgroundColor: '#0F766E',
+          color: '#FFFFFF',
+          fontSize: 10,
+          fontWeight: '800',
+        },
+      }}
+    />
+    <Tab.Screen
       name="HealthTab"
       component={HealthV1Screen}
       options={{ title: 'Health' }}
@@ -102,7 +127,11 @@ export const AppNavigator: React.FC = () => {
     <Tab.Screen
       name="AccountTab"
       component={AccountV1Screen}
-      options={{ title: 'Account' }}
+      options={{
+        title: 'Account',
+        tabBarButton: () => null,
+        tabBarItemStyle: { display: 'none' },
+      }}
     />
   </Tab.Navigator>
   <ProfileSheetModal />

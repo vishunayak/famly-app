@@ -4,6 +4,9 @@ import type {
   EmergencySummary,
   FamilyMember,
   GenericSaltAlternative,
+  HouseholdBill,
+  HouseholdCoordinator,
+  HouseholdInvite,
   MedicalRecord,
   PantryGuardrail,
   RecordParseRequest,
@@ -11,6 +14,7 @@ import type {
   SignedUploadResponse,
   SmartCart,
   SymptomLogEntry,
+  UtilityAccount,
   VoiceParseRequest,
 } from '@famly/shared';
 
@@ -124,9 +128,15 @@ export interface CatalogSearchHealthResponse {
 
 async function request<T>(
   path: string,
-  options: RequestInit & { householdId?: string; idToken?: string; timeoutMs?: number } = {}
+  options: RequestInit & {
+    householdId?: string;
+    coordinatorId?: string;
+    coordinatorName?: string;
+    idToken?: string;
+    timeoutMs?: number;
+  } = {}
 ): Promise<T> {
-  const { householdId, idToken, headers, timeoutMs = 2000, ...rest } = options;
+  const { householdId, coordinatorId, coordinatorName, idToken, headers, timeoutMs = 2000, ...rest } = options;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
@@ -137,6 +147,8 @@ async function request<T>(
       headers: {
         'content-type': 'application/json',
         ...(householdId ? { 'x-household-id': householdId } : {}),
+        ...(coordinatorId ? { 'x-coordinator-id': coordinatorId } : {}),
+        ...(coordinatorName ? { 'x-coordinator-name': coordinatorName } : {}),
         ...(idToken ? { authorization: `Bearer ${idToken}` } : {}),
         ...(headers || {}),
       },
@@ -168,6 +180,100 @@ export const apiClient = {
   listRules: (householdId?: string) => request<{ householdId: string; rules: CareRule[] }>('/v1/rules', { householdId }),
   createRule: (rule: Partial<CareRule>, householdId?: string) =>
     request<CareRule>('/v1/rules', { method: 'POST', body: JSON.stringify(rule), householdId }),
+
+  // Multi-Coordinator management (1 Owner + N Co-Coordinators)
+  listCoordinators: (householdId?: string) =>
+    request<{ householdId: string; coordinators: HouseholdCoordinator[]; pendingInvites: HouseholdInvite[] }>(
+      '/v1/coordinators',
+      { householdId }
+    ),
+  createCoordinatorInvite: (
+    payload: { invitedName?: string; invitedPhone?: string },
+    householdId?: string,
+    coordinatorId?: string
+  ) =>
+    request<HouseholdInvite>('/v1/coordinators/invites', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      householdId,
+      coordinatorId,
+    }),
+  revokeCoordinatorInvite: (inviteId: string, householdId?: string, coordinatorId?: string) =>
+    request<{ revoked: boolean; inviteId: string }>(
+      `/v1/coordinators/invites/${encodeURIComponent(inviteId)}`,
+      { method: 'DELETE', householdId, coordinatorId }
+    ),
+  joinNestAsCoordinator: (
+    payload: { code: string; name: string; phone: string; relationLabel?: string },
+    householdId?: string
+  ) =>
+    request<{ coordinator: HouseholdCoordinator; householdId: string }>('/v1/coordinators/join', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      householdId,
+    }),
+  updateCoordinator: (
+    targetCoordinatorId: string,
+    patch: { plannedSharePct?: number | null; monthlyBudgetInr?: number | null },
+    householdId?: string,
+    coordinatorId?: string
+  ) =>
+    request<HouseholdCoordinator>(
+      `/v1/coordinators/${encodeURIComponent(targetCoordinatorId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
+        householdId,
+        coordinatorId,
+      }
+    ),
+  removeCoordinator: (targetCoordinatorId: string, householdId?: string, coordinatorId?: string) =>
+    request<{ deleted: boolean; coordinatorId: string }>(
+      `/v1/coordinators/${encodeURIComponent(targetCoordinatorId)}`,
+      { method: 'DELETE', householdId, coordinatorId }
+    ),
+
+  // Household Bills & Bookings (zero in-app payments)
+  listBills: (householdId?: string) =>
+    request<{ householdId: string; bills: HouseholdBill[] }>('/v1/bills', { householdId }),
+  createBill: (bill: Partial<HouseholdBill>, householdId?: string) =>
+    request<HouseholdBill>('/v1/bills', { method: 'POST', body: JSON.stringify(bill), householdId }),
+  updateBill: (billId: string, patch: Partial<HouseholdBill>, householdId?: string) =>
+    request<HouseholdBill>(`/v1/bills/${encodeURIComponent(billId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+      householdId,
+    }),
+  deleteBill: (billId: string, householdId?: string) =>
+    request<{ deleted: boolean }>(`/v1/bills/${encodeURIComponent(billId)}`, {
+      method: 'DELETE',
+      householdId,
+    }),
+  listUtilityAccounts: (householdId?: string) =>
+    request<{ householdId: string; accounts: UtilityAccount[] }>('/v1/bills/accounts', {
+      householdId,
+    }),
+  createUtilityAccount: (account: Partial<UtilityAccount>, householdId?: string) =>
+    request<UtilityAccount>('/v1/bills/accounts', {
+      method: 'POST',
+      body: JSON.stringify(account),
+      householdId,
+    }),
+  updateUtilityAccount: (
+    accountId: string,
+    patch: Partial<UtilityAccount>,
+    householdId?: string
+  ) =>
+    request<UtilityAccount>(`/v1/bills/accounts/${encodeURIComponent(accountId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+      householdId,
+    }),
+  deleteUtilityAccount: (accountId: string, householdId?: string) =>
+    request<{ deleted: boolean }>(`/v1/bills/accounts/${encodeURIComponent(accountId)}`, {
+      method: 'DELETE',
+      householdId,
+    }),
 
   // Medical service
   listRecords: (memberId?: string, householdId?: string) =>
@@ -219,6 +325,20 @@ export const apiClient = {
     request<unknown>(`/v1/voice-notes/${encodeURIComponent(noteId)}`, {
       method: 'PATCH',
       body: JSON.stringify({ parsed: true }),
+      householdId,
+    }),
+  claimVoiceNote: (
+    noteId: string,
+    payload: {
+      handledBy: string | null;
+      claimedByCoordinatorId: string | null;
+      claimedByName: string | null;
+    },
+    householdId?: string
+  ) =>
+    request<unknown>(`/v1/voice-notes/${encodeURIComponent(noteId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
       householdId,
     }),
   parseVoiceNote: (payload: VoiceParseRequest, householdId?: string) =>

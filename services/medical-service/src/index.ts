@@ -220,7 +220,15 @@ app.post('/v1/records/symptoms', requireHouseholdAuth, async (req: AuthedRequest
 app.get('/v1/records/emergency/:memberId', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
   const memberId = String(req.params.memberId);
-  const activeRecords = (await db.list(collectionPath(householdId), { memberId })).filter((r) => r.status === 'active');
+  const allMemberRecords = await db.list(collectionPath(householdId), { memberId });
+  const activeRecords = allMemberRecords.filter((r) => r.status === 'active');
+  const hospitalizationRecords = allMemberRecords
+    .filter(
+      (r) =>
+        r.status !== 'archived' &&
+        (r.category === 'Discharge Summary' || r.category === 'Hospital Visit')
+    )
+    .slice(0, 6);
   const storedProfile = await emergencyDb.getById(emergencyCol(householdId), memberId);
 
   if (!storedProfile) {
@@ -238,6 +246,15 @@ app.get('/v1/records/emergency/:memberId', requireHouseholdAuth, async (req: Aut
     conditions: storedProfile.conditions,
     activeMedications: activeRecords.flatMap((r) => r.extractedMeds),
     recentVisits: activeRecords.slice(0, 5).map((r) => ({ title: r.title, doctor: r.doctor, specialty: r.specialty, date: r.date })),
+    pastHospitalizations: hospitalizationRecords.map((r) => ({
+      id: r.id,
+      title: r.title,
+      doctor: r.doctor,
+      specialty: r.specialty,
+      category: r.category,
+      date: r.date,
+      summary: r.overrideNote,
+    })),
     vitalsSnapshot30d: storedProfile.vitalsSnapshot30d,
     insurancePolicy: storedProfile.insurancePolicy,
     insuranceTpa: storedProfile.insuranceTpa,

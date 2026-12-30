@@ -17,6 +17,9 @@
     "services/careIntelligence.ts",
     "services/savingsIntelligence.ts",
     "services/liveCheckPlanner.ts",
+    "services/coordinatorLedger.ts",
+    "services/billProviders.ts",
+    "services/billScanner.ts",
     "services/__tests__/*.test.ts",
     "test-types/rn-stub.d.ts"
   ]

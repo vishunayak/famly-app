@@ -83,7 +83,7 @@ export const ErSummaryScreen: React.FC<Props> = ({ navigation }) => {
         <View style={styles.paper}>
           <View style={styles.paperHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.paperBrand}>FAMLYNEST • HEALTH HUB BRIEF</Text>
+              <Text style={styles.paperBrand}>FamlyNest · Health Hub Brief</Text>
               <Text style={styles.paperTitle}>{t.sheetTitle}</Text>
               <Text style={styles.paperSub}>{t.sheetSubtitle}</Text>
             </View>

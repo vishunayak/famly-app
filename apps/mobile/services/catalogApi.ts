@@ -629,6 +629,8 @@ export interface PersistedCartItemPayload {
   linkedHealthMedId?: string;
   url: string;
   verifiedAt?: string | null;
+  ownerCoordinatorId?: string | null;
+  ownerName?: string | null;
 }
 
 export interface PersistedOrderPayload {
@@ -642,6 +644,8 @@ export interface PersistedOrderPayload {
   external_order_id?: string | null;
   confirmed_via?: string | null;
   pincode?: string | null;
+  handled_by?: string | null;
+  placed_by_coordinator_id?: string | null;
   date: string;
   month_key: string;
   items: PersistedCartItemPayload[];

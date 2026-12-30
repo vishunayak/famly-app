@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SPACING, scaleFont } from '../theme/colors';
+import { COLORS, SPACING, scaleFont } from '../theme/colors';
 import { FamlyLogo } from './FamlyLogo';
 import { HeaderCartButton } from './HeaderCartButton';
 import { useApp, WhatsAppThreadKey } from '../context/AppContext';
@@ -143,6 +143,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.textPrimary,
     letterSpacing: -0.5,
+    flexShrink: 1,
   },
   subtitle: {
     color: COLORS.textMuted,

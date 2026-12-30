@@ -7,9 +7,43 @@ export type RelationTag =
   | 'Child'
   | 'Other';
 
+export type CoordinatorRole = 'owner' | 'coordinator';
+
+export interface HouseholdCoordinator {
+  id: string;
+  householdId: string;
+  uid?: string;
+  name: string;
+  phone: string;
+  role: CoordinatorRole;
+  relationLabel?: string;
+  plannedSharePct?: number | null;
+  monthlyBudgetInr?: number | null;
+  status: 'active' | 'invited';
+  invitedByCoordinatorId?: string;
+  joinedAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HouseholdInvite {
+  id: string;
+  householdId: string;
+  code: string;
+  invitedName?: string;
+  invitedPhone?: string;
+  createdByCoordinatorId: string;
+  createdAt: string;
+  expiresAt: string;
+  status: 'pending' | 'accepted' | 'revoked';
+  acceptedByCoordinatorId?: string;
+}
+
 export interface Household {
   id: string;
   coordinatorUid: string;
+  ownerUid?: string;
+  coordinatorUids?: string[];
   coordinatorPhone: string;
   displayName: string;
   createdAt: string;
@@ -30,6 +64,8 @@ export interface FamilyMember {
   allergies: string;
   whatsappLinked: boolean;
   emergencyContact?: string;
+  addedByCoordinatorId?: string;
+  addedByName?: string;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -130,6 +166,15 @@ export interface EmergencySummary {
     doctor: string;
     specialty: RecordSpecialty;
     date: string;
+  }>;
+  pastHospitalizations?: Array<{
+    id?: string;
+    title: string;
+    doctor: string;
+    specialty: RecordSpecialty;
+    category: RecordCategory;
+    date: string;
+    summary?: string;
   }>;
   vitalsSnapshot30d?: {
     avgBp: string;
@@ -248,6 +293,68 @@ export interface SignedUploadResponse {
   uploadUrl: string;
   expiresAt: string;
   provider: 'gcs' | 'local-mock';
+}
+
+export type BillCategory =
+  | 'electricity'
+  | 'gas'
+  | 'broadband'
+  | 'mobile'
+  | 'water'
+  | 'society'
+  | 'dth'
+  | 'other';
+
+export type BillActionType =
+  | 'copy_id'
+  | 'whatsapp_booking'
+  | 'official_portal'
+  | 'upi_handoff';
+
+export interface UtilityAccount {
+  id: string;
+  householdId?: string;
+  memberId?: string;
+  category: BillCategory;
+  providerKey: string;
+  providerName: string;
+  label?: string;
+  consumerNumber?: string;
+  bookingPhone?: string;
+  pinCode?: string;
+  cycleDays?: number | null;
+  lastPaidDate?: string;
+  lastPaidAmountInr?: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface HouseholdBill {
+  id: string;
+  householdId?: string;
+  memberId?: string;
+  utilityAccountId?: string | null;
+  category: BillCategory;
+  title: string;
+  providerKey?: string | null;
+  provider: string;
+  consumerNumber?: string;
+  bookingPhone?: string;
+  dueDate?: string;
+  lastPaidDate?: string;
+  lastPaidAmountInr?: number;
+  currentAmountInr?: number | null;
+  status: 'upcoming' | 'paid';
+  source: 'manual' | 'whatsapp_photo' | 'whatsapp_sms';
+  rawSnippet?: string;
+  claimedByCoordinatorId?: string | null;
+  claimedByName?: string | null;
+  paidByCoordinatorId?: string | null;
+  paidByName?: string | null;
+  paidMonthKey?: string | null;
+  paidViaNote?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface ApiResponse<T> {
