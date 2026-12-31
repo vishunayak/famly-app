@@ -211,8 +211,71 @@ app.post('/api/v1/catalog/snapshot', async (req: Request, res: Response) => {
 
     // 2. Price / stock / max-order-cap factual snapshot (strictly no descriptions, images, or PII)
     if (hasPriceSnapshot || hasCapSnapshot) {
-      const canonicalId = body.canonicalId!.trim();
-      const item = await repo.getCatalogItemById(canonicalId);
+      const rawId = body.canonicalId!.trim();
+      const normalizedSlug = (categoryHint: ItemCategory, label: string) => {
+        const prefix = categoryHint === 'medicine' ? 'med' : 'groc';
+        const core = label
+          .toLowerCase()
+          .replace(/\([^)]*\)/g, ' ')
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '')
+          .slice(0, 44);
+        return `${prefix}-${core || 'item'}`;
+      };
+      const isEphemeralSwapId = /^swap-\d+-\d+$/.test(rawId);
+      const inferredCategory: ItemCategory =
+        body.category === 'medicine' || rawId.startsWith('med-') ? 'medicine' : 'grocery';
+      const inferredName =
+        typeof body.itemName === 'string' && body.itemName.trim().length >= 2
+          ? body.itemName.trim().slice(0, 80)
+          : '';
+      const canonicalId =
+        isEphemeralSwapId && inferredName
+          ? normalizedSlug(inferredCategory, inferredName)
+          : rawId;
+
+      let item = await repo.getCatalogItemById(canonicalId);
+
+      // Auto-upsert newly discovered / swapped items on real verified snapshots
+      if (!item && hasPriceSnapshot && !/^swap-\d+-\d+$/.test(canonicalId)) {
+        const displayName =
+          inferredName ||
+          canonicalId
+            .replace(/^(med|groc)-/, '')
+            .replace(/-/g, ' ')
+            .replace(/\b\w/g, (ch) => ch.toUpperCase());
+        const aliasSet = new Set<string>([displayName.toLowerCase()]);
+        if (Array.isArray(body.aliases)) {
+          for (const a of body.aliases) {
+            if (typeof a === 'string' && a.trim().length >= 2) {
+              aliasSet.add(a.trim().toLowerCase().slice(0, 64));
+            }
+          }
+        }
+        const discoveredItem = {
+          id: canonicalId,
+          canonical_name: displayName,
+          category: inferredCategory,
+          aliases: Array.from(aliasSet),
+          salt_composition: null,
+          pack_size:
+            typeof body.packLabel === 'string' && body.packLabel.trim()
+              ? body.packLabel.trim().slice(0, 40)
+              : '1 unit',
+          dietary_tags: [],
+          origin: 'discovered' as const,
+          generic_alternative: null,
+          last_synced_at: observedAt,
+        };
+        await repo.upsertCatalogItem(discoveredItem);
+        item = discoveredItem;
+        responseData.discoveredItem = {
+          id: discoveredItem.id,
+          canonicalName: discoveredItem.canonical_name,
+          category: discoveredItem.category,
+        };
+      }
+
       if (!item) {
         res.status(404).json({ ok: false, error: `Unknown canonicalId: ${canonicalId}` });
         return;

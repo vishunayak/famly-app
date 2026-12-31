@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Alert,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -9,6 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
 import { apiClient } from '../services/apiClient';
@@ -49,6 +53,7 @@ const STORE_LABELS: {
 ];
 
 export const ProfileSheetModal: React.FC = () => {
+  const insets = useSafeAreaInsets();
   const { showToast } = useApp();
   const {
     profileSheetOpen,
@@ -144,9 +149,12 @@ export const ProfileSheetModal: React.FC = () => {
       animationType="slide"
       onRequestClose={closeProfileSheet}
     >
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={styles.backdrop}
+      >
         <Pressable style={{ flex: 1 }} onPress={closeProfileSheet} />
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 12 }]}>
           <View style={styles.handle} />
           <View style={styles.headerRow}>
             <View>
@@ -162,6 +170,7 @@ export const ProfileSheetModal: React.FC = () => {
 
           <ScrollView
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={styles.scrollContent}
           >
             {/* Coordinator Profile */}
@@ -210,8 +219,8 @@ export const ProfileSheetModal: React.FC = () => {
 
               {coordinators.length > 1 ? (
                 <View style={{ marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#E2E8F0', gap: 6 }}>
-                  <Text style={{ fontSize: 10, fontWeight: '800', color: '#64748B', letterSpacing: 0.4 }}>
-                    SWITCH ACTIVE COORDINATOR (TEST)
+                  <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#64748B', letterSpacing: 0.4 }}>
+                    SWITCH COORDINATOR VIEW
                   </Text>
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                     {coordinators.map((coord) => {
@@ -401,7 +410,7 @@ export const ProfileSheetModal: React.FC = () => {
                       <Pressable
                         key={`new-lang-${lang}`}
                         onPress={() => setPreferredLanguage(lang)}
-                        style={[styles.bgChip, active && styles.bgChipActive]}
+                        style={[styles.bgChip, active && styles.selectionChipActive]}
                       >
                         <Text
                           style={[
@@ -485,14 +494,27 @@ export const ProfileSheetModal: React.FC = () => {
                     {familyMembers.length > 1 ? (
                       <Pressable
                         onPress={() => {
-                          removeFamilyMember(m.id);
-                          showToast(`Removed ${m.callName}`, 'info');
+                          Alert.alert(
+                            `Remove ${m.callName}?`,
+                            `This removes ${m.callName} from your family circle.`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Remove',
+                                style: 'destructive',
+                                onPress: () => {
+                                  removeFamilyMember(m.id);
+                                  showToast(`Removed ${m.callName}`, 'info');
+                                },
+                              },
+                            ]
+                          );
                         }}
-                        hitSlop={8}
+                        hitSlop={10}
                       >
                         <Ionicons
                           name="trash-outline"
-                          size={16}
+                          size={17}
                           color={COLORS.textMuted}
                         />
                       </Pressable>
@@ -518,7 +540,7 @@ export const ProfileSheetModal: React.FC = () => {
                                 setEditingLangId(null);
                                 showToast(`${m.callName}'s WhatsApp language set to ${lang}`, 'success');
                               }}
-                              style={[styles.bgChip, active && styles.bgChipActive]}
+                              style={[styles.bgChip, active && styles.selectionChipActive]}
                             >
                               <Text
                                 style={[
@@ -592,12 +614,12 @@ export const ProfileSheetModal: React.FC = () => {
               }}
               style={styles.replayBtn}
             >
-              <Ionicons name="log-out-outline" size={15} color="#DC2626" />
-              <Text style={[styles.replayText, { color: '#DC2626' }]}>Sign Out</Text>
+              <Ionicons name="refresh-outline" size={15} color={COLORS.textSecondary} />
+              <Text style={[styles.replayText, { color: COLORS.textSecondary }]}>Replay Setup</Text>
             </Pressable>
           </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 };
@@ -775,6 +797,10 @@ const styles = StyleSheet.create({
   bgChipActive: {
     backgroundColor: '#BE123C',
     borderColor: '#BE123C',
+  },
+  selectionChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   bgChipText: {
     fontSize: 11.2,

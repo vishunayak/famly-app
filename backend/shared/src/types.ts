@@ -86,6 +86,7 @@ export interface CatalogItemRecord {
   pack_size: string;
   dietary_tags: string[];
   is_otc?: boolean;
+  origin?: 'curated' | 'discovered';
   generic_alternative?: GenericAlternative | null;
   last_synced_at: string;
 }
@@ -119,6 +120,9 @@ export interface CatalogOfferRecord {
  */
 export interface CatalogSnapshotPayload {
   canonicalId?: string;
+  itemName?: string;
+  category?: ItemCategory;
+  aliases?: string[];
   platform: PlatformKey;
   subStore?: string | null;
   packLabel?: string | null;

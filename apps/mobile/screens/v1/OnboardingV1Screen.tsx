@@ -137,8 +137,13 @@ export const OnboardingV1Screen: React.FC = () => {
     }
     const res = await authAdapter.sendOtp(digits);
     setOtpSent(true);
-    setOtpCode(res.devHint || '1234');
-    showToast(`OTP sent to +91 ${digits} (dev: ${res.devHint || '1234'})`, 'info');
+    setOtpCode(__DEV__ ? (res.devHint || '1234') : '');
+    showToast(
+      __DEV__
+        ? `OTP sent to +91 ${digits} (dev: ${res.devHint || '1234'})`
+        : `One-time code sent to +91 ${digits}`,
+      'info'
+    );
   };
 
   const handleVerifyChildOtp = () => {
@@ -198,7 +203,7 @@ export const OnboardingV1Screen: React.FC = () => {
           <Pressable
             onPress={() => {
               completeOnboarding();
-              showToast('Jumped straight into demo', 'info');
+              showToast('Skipped setup — configure anytime in Profile', 'info');
             }}
             hitSlop={10}
           >
@@ -258,7 +263,7 @@ export const OnboardingV1Screen: React.FC = () => {
                         <Pressable
                           key={rel}
                           onPress={() => setSelectedRelation(rel)}
-                          style={[styles.bgChip, active && styles.bgChipActive]}
+                          style={[styles.bgChip, active && styles.selectionChipActive]}
                         >
                           <Text style={[styles.bgChipText, active && { color: '#FFFFFF' }]}>
                             {rel}
@@ -359,7 +364,7 @@ export const OnboardingV1Screen: React.FC = () => {
                                 : [...prev, rule.key]
                             )
                           }
-                          style={[styles.bgChip, active && styles.bgChipActive]}
+                          style={[styles.bgChip, active && styles.selectionChipActive]}
                         >
                           <Text style={[styles.bgChipText, active && { color: '#FFFFFF' }]}>
                             {rule.label}
@@ -460,6 +465,14 @@ export const OnboardingV1Screen: React.FC = () => {
                     showToast(`Saved ${name}! Add another or tap Continue.`, 'success');
                   }}
                 />
+
+                {emergencyProfile.parentName.trim().length < 2 ||
+                parentPhone.replace(/\D/g, '').length < 10 ||
+                parentPinCode.replace(/\D/g, '').length !== 6 ? (
+                  <Text style={{ fontSize: 12, color: COLORS.textMuted, textAlign: 'center', marginTop: -4 }}>
+                    Enter name, 10-digit WhatsApp number &amp; 6-digit PIN to save.
+                  </Text>
+                ) : null}
 
                 {addedMembers.length > 0 ? (
                   <View style={styles.field}>
@@ -581,7 +594,7 @@ export const OnboardingV1Screen: React.FC = () => {
                 >
                   {connectedApps.length > 0
                     ? `${connectedApps.length} app${connectedApps.length > 1 ? 's' : ''} connected ✓`
-                    : 'Connect at least 1 app to continue.'}
+                    : 'Optional — you can also connect apps later in Settings.'}
                 </Text>
 
                 <Button
@@ -589,7 +602,6 @@ export const OnboardingV1Screen: React.FC = () => {
                   icon="checkmark-circle"
                   fullWidth
                   size="lg"
-                  disabled={connectedApps.length === 0}
                   onPress={handleFinish}
                   style={{ marginTop: 6 }}
                 />
@@ -893,17 +905,17 @@ export const OnboardingV1Screen: React.FC = () => {
                 </View>
               </View>
 
-              {authAdapter.mode === 'mock' ? (
+              {__DEV__ && authAdapter.mode === 'mock' ? (
                 <Pressable
                   onPress={() => {
                     setChildInfo('Arjun', '98200 11223');
                     completeOnboarding();
-                    showToast('Loaded Mock Demo — welcome home!', 'info');
+                    showToast('Entered preview mode', 'info');
                   }}
                   style={styles.demoLinkBtn}
                 >
                   <Text style={styles.demoLinkText}>
-                    Preview Demo Mode (skip setup) →
+                    Skip setup (preview) →
                   </Text>
                 </Pressable>
               ) : null}
@@ -1304,6 +1316,10 @@ const styles = StyleSheet.create({
   bgChipActive: {
     backgroundColor: '#DC2626',
     borderColor: '#DC2626',
+  },
+  selectionChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
   },
   bgChipText: {
     fontSize: 12.5,

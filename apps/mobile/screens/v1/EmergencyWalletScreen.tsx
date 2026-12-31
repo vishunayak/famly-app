@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import type { EmergencySummary } from '@famly/shared';
 import { apiClient } from '../../services/apiClient';
 import {
+  Alert,
   Linking,
   Modal,
   Pressable,
@@ -19,10 +20,22 @@ import { useApp } from '../../context/AppContext';
 import { useFamlyV1 } from '../../context/FamlyV1Context';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
+import { MemberPickerBar } from '../../components/ui/MemberPickerBar';
+import { ScreenHero } from '../../components/ui/ScreenHero';
 import { FamlyLogo } from '../../components/FamlyLogo';
+import { QrCodeSvg } from '../../components/QrCodeSvg';
+import {
+  buildErQrRedactedPayload,
+  buildFridgeQrCardHtml,
+  buildPublicShareUrl,
+  generateShareToken,
+} from '../../services/publicShares';
+import { buildQrSvgMarkup } from '../../services/qrMatrix';
+import { APP_CONFIG } from '../../services/apiClient';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { COLORS, RADIUS, SPACING } from '../../theme/colors';
+import { Switch } from 'react-native';
 
 const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
 
@@ -45,13 +58,38 @@ export const EmergencyWalletScreen: React.FC = () => {
   );
   const [editing, setEditing] = useState(false);
   const [erModeOpen, setErModeOpen] = useState(false);
+  const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [qrTokensByMember, setQrTokensByMember] = useState<Record<string, string>>(() => {
+    const initialId = familyMembers[0]?.id || 'fam_papa';
+    return { [initialId]: generateShareToken() };
+  });
+  const [qrIncludeInsurance, setQrIncludeInsurance] = useState(false);
   const [erLinkCopied, setErLinkCopied] = useState(false);
   const [erCopyError, setErCopyError] = useState<string | null>(null);
   const [apiSummary, setApiSummary] = useState<EmergencySummary | null>(null);
   const [apiLive, setApiLive] = useState(false);
 
   const member =
-    familyMembers.find((m) => m.id === selectedId) || familyMembers[0];
+    familyMembers.find((m) => m.id === selectedId) || familyMembers[0] || {
+      id: 'default',
+      callName: 'Family',
+      fullName: 'Add a family member',
+      relationTag: 'Member' as const,
+      phone: '',
+      age: '',
+      bloodGroup: '',
+      pinCode: '560066',
+      conditions: '',
+      allergies: '',
+      whatsappLinked: false,
+    };
+  useEffect(() => {
+    if (!member.id) return;
+    setQrTokensByMember((prev) =>
+      prev[member.id] ? prev : { ...prev, [member.id]: generateShareToken() }
+    );
+  }, [member.id]);
+  const qrToken = qrTokensByMember[member.id] || 'pending';
   const memberMeds = medicines.filter((m) => m.memberId === member.id);
   const memberDoctors = Array.from(
     new Set(
@@ -139,6 +177,43 @@ export const EmergencyWalletScreen: React.FC = () => {
         }))
       : localHospitalizations;
 
+  const erQrShareUrl = buildPublicShareUrl('er_qr', qrToken);
+
+  const erQrRedactedPayload = buildErQrRedactedPayload({
+    fullName: member.fullName,
+    callName: member.callName,
+    age: member.age,
+    bloodGroup: apiSummary?.bloodGroup || member.bloodGroup,
+    allergies: apiSummary?.allergies || member.allergies,
+    conditions: apiSummary?.conditions || member.conditions,
+    activeMeds: effectiveMeds.map((m) => ({
+      name: m.name,
+      dosage: m.dosage,
+      timing: m.timing,
+    })),
+    preferredHospital: apiSummary?.preferredHospital || emergencyProfile.preferredHospital,
+    emergencyContacts: emergencyProfile.contacts.map((c) => ({
+      name: c.name,
+      relation: c.relation,
+      phone: c.phone,
+    })),
+    insurancePolicy: apiSummary?.insurancePolicy || emergencyProfile.insurancePolicy,
+    includeInsurance: qrIncludeInsurance,
+  });
+
+  const publishErQrShare = (tokenToSave: string) => {
+    void apiClient
+      .createPublicShare({
+        token: tokenToSave,
+        memberId: member.id,
+        kind: 'er_qr',
+        title: `${member.callName} Emergency Card`,
+        redactedPayload: erQrRedactedPayload as unknown as Record<string, unknown>,
+        includeInsurance: qrIncludeInsurance,
+      })
+      .catch(() => undefined);
+  };
+
   const handleShare = async () => {
     await shareEmergencyCardOnWhatsApp();
     showToast(
@@ -168,86 +243,61 @@ export const EmergencyWalletScreen: React.FC = () => {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
-        {/* Option 1: Soft Segmented Family Member Switcher */}
-        <View style={styles.memberSegTrack}>
-          {familyMembers.map((m) => {
-            const active = m.id === member.id;
-            return (
-              <Pressable
-                key={m.id}
-                onPress={() => setSelectedId(m.id)}
-                style={[styles.memberSegBtn, active && styles.memberSegBtnActive]}
-              >
-                <Text
-                  style={[styles.memberSegText, active && styles.memberSegTextActive]}
-                  numberOfLines={1}
-                >
-                  {m.callName}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {/* Unified Scrollable Member Switcher (scales to 5+ members cleanly!) */}
+        <MemberPickerBar
+          members={familyMembers.map((m) => ({ id: m.id, label: m.callName }))}
+          selectedId={member.id}
+          onSelect={setSelectedId}
+          onAddMember={openProfileSheet}
+        />
 
-        {/* Option 1: Calm Medical ID Card (Hairline border + crimson top accent) */}
+        {/* Unified Calm ScreenHero (crimson accent strictly for Emergency!) */}
+        <ScreenHero
+          kicker={`MEDICAL ID · PIN ${memberPin}`}
+          title={member.fullName}
+          icon="medkit-outline"
+          accent="rose"
+          badge={{
+            label: member.bloodGroup || 'Blood?',
+            tone: member.bloodGroup ? 'rose' : 'neutral',
+          }}
+          subtitle={[member.relationTag, member.age].filter(Boolean).join(' · ') || 'Offline-ready ID'}
+          action={{
+            label: 'ER Mode',
+            icon: 'alert-circle',
+            tone: 'rose',
+            onPress: () => setErModeOpen(true),
+          }}
+          stats={[
+            { label: 'Allergies', value: hasRealAllergy ? member.allergies!.trim() : 'None', tone: hasRealAllergy ? 'rose' : 'default' },
+            { label: 'Active Meds', value: effectiveMeds.length, tone: 'teal' },
+            { label: 'Contacts', value: emergencyProfile.contacts.length },
+          ]}
+        />
+
+        {/* Calm Medical Details Card */}
         <View style={styles.medIdCard}>
-          <View style={styles.medIdTopAccent} />
-          <View style={styles.medIdSection}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.medIdName}>{member.fullName}</Text>
-                <Text style={styles.medIdSub}>
-                  {member.relationTag} · {member.age} · PIN {memberPin}
-                </Text>
-              </View>
-              <View
+          <View style={[styles.medIdSection, { flexDirection: 'row', gap: 14 }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.medIdKicker}>ALLERGIES</Text>
+              <Text
                 style={[
-                  styles.bloodBadgeClean,
-                  member.bloodGroup
-                    ? { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' }
-                    : { backgroundColor: '#F1F5F9', borderColor: '#E2E8F0' },
+                  styles.medIdValBold,
+                  { color: hasRealAllergy ? '#BE123C' : '#334155' },
                 ]}
               >
-                <Text
-                  style={[
-                    styles.bloodBadgeLbl,
-                    { color: member.bloodGroup ? '#9F1239' : '#64748B' },
-                  ]}
-                >
-                  BLOOD
-                </Text>
-                <Text
-                  style={[
-                    styles.bloodBadgeVal,
-                    { color: member.bloodGroup ? '#BE123C' : '#475569' },
-                  ]}
-                >
-                  {member.bloodGroup || 'Not set'}
-                </Text>
-              </View>
+                {member.allergies?.trim() || 'None logged'}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.medIdKicker}>CONDITIONS</Text>
+              <Text style={styles.medIdVal}>
+                {member.conditions?.trim() || 'None logged'}
+              </Text>
             </View>
           </View>
 
-          <View style={styles.medIdSection}>
-            <Text style={styles.medIdKicker}>ALLERGIES</Text>
-            <Text
-              style={[
-                styles.medIdValBold,
-                { color: hasRealAllergy ? '#BE123C' : '#334155' },
-              ]}
-            >
-              {member.allergies?.trim() || 'None logged'}
-            </Text>
-          </View>
-
-          <View style={styles.medIdSection}>
-            <Text style={styles.medIdKicker}>CONDITIONS</Text>
-            <Text style={styles.medIdVal}>
-              {member.conditions?.trim() || 'None logged'}
-            </Text>
-          </View>
-
-          <View style={styles.medIdSection}>
+          <View style={[styles.medIdSection, { borderBottomWidth: 0 }]}>
             <Text style={styles.medIdKicker}>
               ACTIVE MEDICINES ({effectiveMeds.length})
             </Text>
@@ -265,72 +315,31 @@ export const EmergencyWalletScreen: React.FC = () => {
               <Text style={styles.medIdMuted}>No active medicines added yet</Text>
             )}
           </View>
+        </View>
 
-          {/* Real Doctors on File (with 1-tap Call when phone is saved!) */}
-          <View style={styles.medIdSection}>
-            <Text style={styles.medIdKicker}>
-              DOCTORS ON FILE ({memberDoctors.length})
+        {/* Secondary Share & Emergency QR row */}
+        <View style={{ flexDirection: 'row', gap: 9 }}>
+          <Pressable
+            onPress={() => {
+              publishErQrShare(qrToken);
+              setQrModalOpen(true);
+            }}
+            style={({ pressed }) => [styles.shareSecondaryBtn, { flex: 1 }, pressed && { opacity: 0.85 }]}
+          >
+            <Ionicons name="qr-code-outline" size={16} color="#0F766E" />
+            <Text style={styles.shareSecondaryBtnText} numberOfLines={1}>
+              Emergency QR
             </Text>
-            {memberDoctors.length === 0 ? (
-              <Text style={styles.medIdMuted}>
-                Add prescriptions in Health to see {member.callName}&apos;s doctors here.
-              </Text>
-            ) : (
-              <View style={{ gap: 8, marginTop: 6 }}>
-                {memberDoctors.map((doc) => {
-                  const docPhone = doctorPhones[doc]?.trim();
-                  return (
-                    <View key={doc} style={styles.contactInlineRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.contactInlineName}>{doc}</Text>
-                        <Text style={styles.contactInlineSub}>
-                          {docPhone || 'Tap Edit above to add number'}
-                        </Text>
-                      </View>
-                      {docPhone ? (
-                        <Pressable
-                          onPress={() => dialNumber(docPhone)}
-                          style={styles.callCircleBtn}
-                          hitSlop={8}
-                        >
-                          <Ionicons name="call" size={14} color="#059669" />
-                        </Pressable>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-
-          {/* Hospital & Insurance */}
-          <View style={styles.medIdSection}>
-            <View style={{ flexDirection: 'row', gap: 12 }}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.medIdKicker}>PREFERRED HOSPITAL</Text>
-                <Text style={styles.medIdVal}>
-                  {emergencyProfile.preferredHospital?.trim() || 'Not set'}
-                </Text>
-                {emergencyProfile.preferredHospitalPhone?.trim() ? (
-                  <Pressable
-                    onPress={() => dialNumber(emergencyProfile.preferredHospitalPhone!)}
-                    style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}
-                  >
-                    <Ionicons name="call-outline" size={12} color="#0F766E" />
-                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#0F766E' }}>
-                      {emergencyProfile.preferredHospitalPhone}
-                    </Text>
-                  </Pressable>
-                ) : null}
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.medIdKicker}>INSURANCE</Text>
-                <Text style={styles.medIdVal}>
-                  {emergencyProfile.insurancePolicy?.trim() || 'Not set'}
-                </Text>
-              </View>
-            </View>
-          </View>
+          </Pressable>
+          <Pressable
+            onPress={handleShare}
+            style={({ pressed }) => [styles.shareSecondaryBtn, { flex: 1 }, pressed && { opacity: 0.85 }]}
+          >
+            <Ionicons name="logo-whatsapp" size={16} color="#0F766E" />
+            <Text style={styles.shareSecondaryBtnText} numberOfLines={1}>
+              Share Card
+            </Text>
+          </Pressable>
         </View>
 
         {/* Live Nearby Hospitals (PIN-based Google Maps) + National Ambulance 108 */}
@@ -339,7 +348,7 @@ export const EmergencyWalletScreen: React.FC = () => {
             onPress={openNearbyHospitals}
             style={({ pressed }) => [styles.nearbyBtn, pressed && { opacity: 0.85 }]}
           >
-            <Ionicons name="location-outline" size={16} color="#0F766E" />
+            <Ionicons name="location-outline" size={17} color="#0F766E" />
             <View style={{ flex: 1 }}>
               <Text style={styles.nearbyBtnTitle} numberOfLines={1}>
                 Hospitals near {memberPin}
@@ -354,6 +363,71 @@ export const EmergencyWalletScreen: React.FC = () => {
             <Ionicons name="call" size={15} color="#BE123C" />
             <Text style={styles.ambulanceBtnText}>Call 108</Text>
           </Pressable>
+        </View>
+
+        {/* Hospital, Insurance & Doctors Card */}
+        <View style={styles.contactsCard}>
+          <View style={{ flexDirection: 'row', gap: 12, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.medIdKicker}>PREFERRED HOSPITAL</Text>
+              <Text style={styles.medIdVal}>
+                {emergencyProfile.preferredHospital?.trim() || 'Not set'}
+              </Text>
+              {emergencyProfile.preferredHospitalPhone?.trim() ? (
+                <Pressable
+                  onPress={() => dialNumber(emergencyProfile.preferredHospitalPhone!)}
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}
+                >
+                  <Ionicons name="call-outline" size={12} color="#0F766E" />
+                  <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F766E' }}>
+                    {emergencyProfile.preferredHospitalPhone}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.medIdKicker}>INSURANCE</Text>
+              <Text style={styles.medIdVal}>
+                {emergencyProfile.insurancePolicy?.trim() || 'Not set'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={{ paddingTop: 12 }}>
+            <Text style={styles.medIdKicker}>DOCTORS ON FILE ({memberDoctors.length})</Text>
+            {memberDoctors.length === 0 ? (
+              <Text style={styles.medIdMuted}>
+                Add prescriptions in Health to see {member.callName}&apos;s doctors here.
+              </Text>
+            ) : (
+              <View style={{ gap: 8, marginTop: 6 }}>
+                {memberDoctors.map((doc) => {
+                  const docPhone = doctorPhones[doc]?.trim();
+                  return (
+                    <Pressable
+                      key={doc}
+                      onPress={() => (docPhone ? dialNumber(docPhone) : setEditing(true))}
+                      style={styles.contactInlineRow}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.contactInlineName}>{doc}</Text>
+                        <Text style={styles.contactInlineSub}>
+                          {docPhone || 'Tap to add phone number'}
+                        </Text>
+                      </View>
+                      {docPhone ? (
+                        <View style={styles.callCircleBtn}>
+                          <Ionicons name="call" size={14} color="#059669" />
+                        </View>
+                      ) : (
+                        <Ionicons name="add-circle-outline" size={20} color="#0F766E" />
+                      )}
+                    </Pressable>
+                  );
+                })}
+              </View>
+            )}
+          </View>
         </View>
 
         {/* Emergency Contacts Card with 1-tap Call */}
@@ -385,26 +459,6 @@ export const EmergencyWalletScreen: React.FC = () => {
             ))}
           </View>
         ) : null}
-
-        {/* Primary ER Mode CTA */}
-        <Pressable
-          onPress={() => setErModeOpen(true)}
-          style={({ pressed }) => [styles.erPrimaryBtn, pressed && { opacity: 0.9 }]}
-        >
-          <Ionicons name="alert-circle" size={18} color="#FFFFFF" />
-          <Text style={styles.erPrimaryBtnText}>Open ER Handover Mode</Text>
-        </Pressable>
-
-        {/* Secondary Share on WhatsApp */}
-        <Pressable
-          onPress={handleShare}
-          style={({ pressed }) => [styles.shareSecondaryBtn, pressed && { opacity: 0.85 }]}
-        >
-          <Ionicons name="logo-whatsapp" size={16} color="#0F766E" />
-          <Text style={styles.shareSecondaryBtnText}>
-            Share {member.callName}&apos;s Card on WhatsApp
-          </Text>
-        </Pressable>
 
         {/* Inline Editor (opened by header Edit button) */}
         {editing ? (
@@ -610,11 +664,17 @@ export const EmergencyWalletScreen: React.FC = () => {
               <Text style={{ color: '#6EE7B7', fontSize: 10.5, fontWeight: '800', letterSpacing: 0.5 }}>
                 ACTIVE MEDICATIONS ({effectiveMeds.length})
               </Text>
-              {effectiveMeds.map((m) => (
-                <Text key={m.id} style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '600' }}>
-                  • {m.name} — {m.dosage} ({m.timing})
+              {effectiveMeds.length === 0 ? (
+                <Text style={{ color: '#C6E7E2', fontSize: 12.5 }}>
+                  No active medicines recorded yet.
                 </Text>
-              ))}
+              ) : (
+                effectiveMeds.map((m) => (
+                  <Text key={m.id} style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '600' }}>
+                    • {m.name} — {m.dosage} ({m.timing})
+                  </Text>
+                ))
+              )}
             </View>
 
             {/* Last 30 Days BP / Sugar Snapshot — ONLY when live data exists (zero fake vitals!) */}
@@ -727,23 +787,27 @@ export const EmergencyWalletScreen: React.FC = () => {
               {apiSummary?.insuranceTpa ? (
                 <Text style={{ color: '#C6E7E2', fontSize: 12 }}>{apiSummary.insuranceTpa}</Text>
               ) : null}
-              <Text style={{ color: '#C6E7E2', fontSize: 12, marginTop: 4 }}>
-                🏥 {apiSummary?.preferredHospital || emergencyProfile.preferredHospital || 'Preferred hospital not set'}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 4 }}>
+                <Ionicons name="business-outline" size={14} color="#C6E7E2" />
+                <Text style={{ color: '#C6E7E2', fontSize: 12.5, flex: 1 }}>
+                  {apiSummary?.preferredHospital || emergencyProfile.preferredHospital || 'Preferred hospital not set'}
+                </Text>
+              </View>
             </View>
 
             {/* Shareable No-Login ER Link */}
             <View style={{ backgroundColor: '#124E47', borderWidth: 1, borderColor: 'rgba(110,231,183,0.18)', borderRadius: 16, padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
               <View style={{ flex: 1 }}>
-                <Text style={{ color: '#9ED8CE', fontSize: 10, fontWeight: '800' }}>NO-LOGIN SHAREABLE ER LINK</Text>
+                <Text style={{ color: '#C6E7E2', fontSize: 11, fontWeight: '800' }}>NO-LOGIN SHAREABLE ER LINK</Text>
                 <Text style={{ color: '#6EE7B7', fontSize: 12.5, fontWeight: '700', marginTop: 2 }} numberOfLines={1}>
-                  {apiSummary?.erShareLink || `https://famlynest.app/er/${member.id}-live`}
+                  {apiSummary?.erShareLink || erQrShareUrl}
                 </Text>
               </View>
               <Pressable
                 hitSlop={8}
                 onPress={async () => {
-                  const link = apiSummary?.erShareLink || `https://famlynest.app/er/${member.id}-live`;
+                  const link = apiSummary?.erShareLink || erQrShareUrl;
+                  if (!apiSummary?.erShareLink) publishErQrShare(qrToken);
                   setErCopyError(null);
                   try {
                     await Clipboard.setStringAsync(link);
@@ -804,8 +868,9 @@ export const EmergencyWalletScreen: React.FC = () => {
                   '(Sent via FamlyNest)',
                 ].filter(Boolean).join('\n');
                 await Clipboard.setStringAsync(draft).catch(() => undefined);
-                Linking.openURL(`https://wa.me/?text=${encodeURIComponent(draft)}`).catch(() => undefined);
-                showToast('ER alert copied & WhatsApp draft opened!', 'success');
+                Linking.openURL(`https://wa.me/?text=${encodeURIComponent(draft)}`)
+                  .then(() => showToast('ER alert copied & WhatsApp opened!', 'success'))
+                  .catch(() => showToast('ER alert copied — paste in WhatsApp', 'info'));
               }}
               style={{
                 flexDirection: 'row',
@@ -824,6 +889,307 @@ export const EmergencyWalletScreen: React.FC = () => {
               </Text>
             </Pressable>
           </ScrollView>
+        </View>
+      </Modal>
+
+      {/* Free Standalone Printable Fridge Emergency QR Modal */}
+      <Modal
+        visible={qrModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setQrModalOpen(false)}
+      >
+        <View style={{ flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end' }}>
+          <Pressable style={{ flex: 0.14 }} onPress={() => setQrModalOpen(false)} />
+          <View
+            style={{
+              flex: 0.86,
+              backgroundColor: '#FFFFFF',
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              paddingHorizontal: 18,
+              paddingTop: 10,
+              paddingBottom: Math.max(insets.bottom, 16) + 12,
+              gap: 10,
+            }}
+          >
+            <View style={{ alignSelf: 'center', width: 38, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1' }} />
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#0F766E', letterSpacing: 0.5 }}>
+                  FREE EMERGENCY QR CARD
+                </Text>
+                <Text style={{ fontSize: 18.5, fontWeight: '800', color: COLORS.textPrimary }}>
+                  {member.callName}&apos;s Printable Card
+                </Text>
+                <Text style={{ fontSize: 12, color: '#64748B', marginTop: 1 }}>
+                  Keep printed at home or in a wallet — anyone can scan with no login.
+                </Text>
+              </View>
+              <Pressable onPress={() => setQrModalOpen(false)} hitSlop={10}>
+                <Ionicons name="close-circle" size={26} color={COLORS.textMuted} />
+              </Pressable>
+            </View>
+
+            <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
+              {/* Live Card Preview with Real Scannable QR */}
+              <View
+                style={{
+                  backgroundColor: '#0B3B36',
+                  borderRadius: 18,
+                  overflow: 'hidden',
+                  borderWidth: 1.5,
+                  borderColor: '#0F766E',
+                }}
+              >
+                <View
+                  style={{
+                    backgroundColor: '#B91C1C',
+                    paddingHorizontal: 16,
+                    paddingVertical: 12,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                  }}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ color: '#FECACA', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6 }}>
+                      {APP_CONFIG.appName} · EMERGENCY CARE CARD
+                    </Text>
+                    <Text style={{ color: '#FFFFFF', fontSize: 16.5, fontWeight: '900' }} numberOfLines={1}>
+                      {member.fullName}
+                    </Text>
+                  </View>
+                  <View style={{ backgroundColor: '#FFFFFF', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 }}>
+                    <Text style={{ color: '#B91C1C', fontSize: 18, fontWeight: '900' }}>
+                      {erQrRedactedPayload.bloodGroup}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+                  <View style={{ backgroundColor: '#FFFFFF', padding: 8, borderRadius: 12 }}>
+                    <QrCodeSvg value={erQrShareUrl} size={136} quietZone={3} />
+                  </View>
+                  <View style={{ flex: 1, gap: 5 }}>
+                    <Text style={{ color: '#6EE7B7', fontSize: 10, fontWeight: '800', letterSpacing: 0.4 }}>
+                      ALLERGIES
+                    </Text>
+                    <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>
+                      {erQrRedactedPayload.allergies}
+                    </Text>
+                    <Text style={{ color: '#6EE7B7', fontSize: 10, fontWeight: '800', letterSpacing: 0.4, marginTop: 4 }}>
+                      ACTIVE MEDS ({erQrRedactedPayload.activeMeds.length})
+                    </Text>
+                    <Text style={{ color: '#C6E7E2', fontSize: 11.5 }} numberOfLines={3}>
+                      {erQrRedactedPayload.activeMeds.map((m) => m.name).join(', ') || 'None logged'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+
+              {/* Privacy Controls */}
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 10,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  backgroundColor: '#F8FAFC',
+                  borderWidth: 1,
+                  borderColor: '#E2E8F0',
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: COLORS.textPrimary }}>
+                    Include insurance policy number
+                  </Text>
+                  <Text style={{ fontSize: 11.5, color: '#64748B' }}>
+                    Off by default for privacy. You can reset this link anytime.
+                  </Text>
+                </View>
+                <Switch
+                  value={qrIncludeInsurance}
+                  onValueChange={(next) => {
+                    setQrIncludeInsurance(next);
+                    if (qrToken && qrToken !== 'pending') {
+                      void apiClient
+                        .createPublicShare({
+                          token: qrToken,
+                          memberId: member.id,
+                          kind: 'er_qr',
+                          title: `${member.callName} Emergency Card`,
+                          redactedPayload: buildErQrRedactedPayload({
+                            fullName: member.fullName,
+                            callName: member.callName,
+                            age: member.age,
+                            bloodGroup: apiSummary?.bloodGroup || member.bloodGroup,
+                            allergies: apiSummary?.allergies || member.allergies,
+                            conditions: apiSummary?.conditions || member.conditions,
+                            activeMeds: effectiveMeds.map((m) => ({
+                              name: m.name,
+                              dosage: m.dosage,
+                              timing: m.timing,
+                            })),
+                            preferredHospital: apiSummary?.preferredHospital || emergencyProfile.preferredHospital,
+                            emergencyContacts: emergencyProfile.contacts.map((c) => ({
+                              name: c.name,
+                              relation: c.relation,
+                              phone: c.phone,
+                            })),
+                            insurancePolicy: apiSummary?.insurancePolicy || emergencyProfile.insurancePolicy,
+                            includeInsurance: next,
+                          }) as unknown as Record<string, unknown>,
+                          includeInsurance: next,
+                        })
+                        .catch(() => undefined);
+                    }
+                  }}
+                  trackColor={{ false: '#CBD5E1', true: '#99F6E4' }}
+                  thumbColor={qrIncludeInsurance ? '#0F766E' : '#FFFFFF'}
+                />
+              </View>
+
+              <View
+                style={{
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 8,
+                  paddingHorizontal: 12,
+                  paddingVertical: 10,
+                  borderRadius: 12,
+                  backgroundColor: '#F0FDFA',
+                  borderWidth: 1,
+                  borderColor: '#CCFBF1',
+                }}
+              >
+                <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '700', color: '#0F766E' }} numberOfLines={1}>
+                  {erQrShareUrl}
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    Alert.alert(
+                      `Reset ${member.callName}'s QR?`,
+                      'Any previously printed card for this member will stop working immediately.',
+                      [
+                        { text: 'Cancel', style: 'cancel' },
+                        {
+                          text: 'Reset QR',
+                          style: 'destructive',
+                          onPress: () => {
+                            void apiClient.revokePublicShare(qrToken).catch(() => undefined);
+                            const next = generateShareToken();
+                            setQrTokensByMember((prev) => ({ ...prev, [member.id]: next }));
+                            publishErQrShare(next);
+                            showToast(`New QR link created for ${member.callName}`, 'info');
+                          },
+                        },
+                      ]
+                    );
+                  }}
+                  hitSlop={8}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: '800', color: '#DC2626' }}>Reset</Text>
+                </Pressable>
+              </View>
+
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Pressable
+                  onPress={async () => {
+                    publishErQrShare(qrToken);
+                    await Clipboard.setStringAsync(erQrShareUrl).catch(() => undefined);
+                    showToast('Emergency card link copied!', 'success');
+                  }}
+                  style={{
+                    flex: 1,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 5,
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                    backgroundColor: '#F1F5F9',
+                    borderWidth: 1,
+                    borderColor: '#CBD5E1',
+                  }}
+                >
+                  <Ionicons name="copy-outline" size={15} color={COLORS.textPrimary} />
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: COLORS.textPrimary }}>Copy Link</Text>
+                </Pressable>
+                <Pressable
+                  onPress={async () => {
+                    publishErQrShare(qrToken);
+                    const html = buildFridgeQrCardHtml({
+                      appName: APP_CONFIG.appName,
+                      shareUrl: erQrShareUrl,
+                      payload: erQrRedactedPayload,
+                      qrSvgMarkup: buildQrSvgMarkup(erQrShareUrl, 136, 3),
+                    });
+                    await Clipboard.setStringAsync(html).catch(() => undefined);
+                    showToast('Printable Emergency Card HTML copied — open & print!', 'success');
+                  }}
+                  style={{
+                    flex: 1.2,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 5,
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                    backgroundColor: '#0F766E',
+                  }}
+                >
+                  <Ionicons name="print-outline" size={15} color="#FFFFFF" />
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' }}>Copy Print Card</Text>
+                </Pressable>
+              </View>
+
+              {familyMembers.length > 1 ? (
+                <Pressable
+                  onPress={async () => {
+                    const cardsHtml = familyMembers
+                      .map((m) => {
+                        const meds = medicines.filter((x) => x.memberId === m.id);
+                        return `<section style="border:2px solid #0f766e;border-radius:14px;padding:12px;background:#fff;break-inside:avoid;">
+                          <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #e2e8f0;padding-bottom:6px;margin-bottom:6px;">
+                            <div><strong style="font-size:16px;">${m.fullName}</strong><br/><span style="font-size:11px;color:#475569;">${m.relationTag || ''} · ${m.age || ''}</span></div>
+                            <span style="background:#fff1f2;color:#be123c;border:1px solid #fecdd3;border-radius:8px;padding:4px 9px;font-weight:900;">${m.bloodGroup || '—'}</span>
+                          </div>
+                          <div style="font-size:12px;margin-bottom:4px;"><strong>Allergies:</strong> ${m.allergies?.trim() || 'None logged'}</div>
+                          <div style="font-size:12px;margin-bottom:4px;"><strong>Conditions:</strong> ${m.conditions?.trim() || 'None logged'}</div>
+                          <div style="font-size:12px;"><strong>Meds:</strong> ${meds.map((x) => `${x.name}${x.dosage ? ` (${x.dosage})` : ''}`).join(', ') || 'None logged'}</div>
+                        </section>`;
+                      })
+                      .join('');
+                    const contactsLine = emergencyProfile.contacts
+                      .map((c) => `${c.name} (${c.relation}): ${c.phone}`)
+                      .join(' · ');
+                    const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><title>${APP_CONFIG.appName} — Family Emergency Sheet</title></head><body style="font-family:-apple-system,Segoe UI,sans-serif;background:#f3f6f4;padding:24px;color:#0f172a;"><h1 style="margin:0 0 4px;font-size:20px;color:#0b3b36;">${APP_CONFIG.appName} · Family Emergency Sheet</h1><p style="margin:0 0 16px;font-size:12px;color:#475569;">Preferred Hospital: ${emergencyProfile.preferredHospital || 'Not set'} · Contacts: ${contactsLine || 'Not set'} · Ambulance: 108</p><div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">${cardsHtml}</div></body></html>`;
+                    await Clipboard.setStringAsync(html).catch(() => undefined);
+                    showToast(`All ${familyMembers.length} members copied as 1 A4 Family Sheet!`, 'success');
+                  }}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 6,
+                    paddingVertical: 11,
+                    borderRadius: 12,
+                    backgroundColor: '#F0FDFA',
+                    borderWidth: 1,
+                    borderColor: '#99F6E4',
+                  }}
+                >
+                  <Ionicons name="people-outline" size={16} color="#0F766E" />
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#0F766E' }}>
+                    Print All {familyMembers.length} Members on 1 Family Sheet
+                  </Text>
+                </Pressable>
+              ) : null}
+            </ScrollView>
+          </View>
         </View>
       </Modal>
     </ScreenContainer>

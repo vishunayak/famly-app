@@ -1,0 +1,42 @@
+{
+  "01_distance": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\v2_vo\\01_distance.wav",
+    "duration": 13.96,
+    "clauses": 2
+  },
+  "02_brand_reveal": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\v2_vo\\02_brand_reveal.wav",
+    "duration": 9.24,
+    "clauses": 2
+  },
+  "03_whatsapp_magic": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\v2_vo\\03_whatsapp_magic.wav",
+    "duration": 14.4,
+    "clauses": 2
+  },
+  "04_medical_guardrail": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\v2_vo\\04_medical_guardrail.wav",
+    "duration": 19,
+    "clauses": 2
+  },
+  "05_smart_split_sync": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\v2_vo\\05_smart_split_sync.wav",
+    "duration": 21.91,
+    "clauses": 2
+  },
+  "06_health_brain": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\v2_vo\\06_health_brain.wav",
+    "duration": 10.99,
+    "clauses": 1
+  },
+  "07_er_handover": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\v2_vo\\07_er_handover.wav",
+    "duration": 18.02,
+    "clauses": 2
+  },
+  "08_finale": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\v2_vo\\08_finale.wav",
+    "duration": 12.04,
+    "clauses": 2
+  }
+}

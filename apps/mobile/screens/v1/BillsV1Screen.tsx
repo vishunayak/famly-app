@@ -1,8 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { RouteProp, useRoute } from '@react-navigation/native';
 import {
+  Alert,
+  KeyboardAvoidingView,
   Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -11,7 +14,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import type { BillCategory, HouseholdBill, UtilityAccount } from '@famly/shared';
 import { MainTabParamList } from '../../types';
@@ -34,8 +39,10 @@ import {
 } from '../../services/billScanner';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
+import { ScreenHero } from '../../components/ui/ScreenHero';
+import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { AttributionChip, resolveAttributionTone } from '../../components/AttributionChip';
-import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
+import { COLORS, GRADIENTS, RADIUS, SHADOWS } from '../../theme/colors';
 
 type BillsSegment = 'upcoming' | 'accounts' | 'history';
 type SheetMode = 'add' | 'scan';
@@ -88,6 +95,7 @@ function categoryIcon(cat: BillCategory): keyof typeof Ionicons.glyphMap {
 }
 
 export const BillsV1Screen: React.FC = () => {
+  const insets = useSafeAreaInsets();
   const route = useRoute<RouteProp<MainTabParamList, 'BillsTab'>>();
   const { showToast } = useApp();
   const {
@@ -340,62 +348,41 @@ export const BillsV1Screen: React.FC = () => {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
-        {/* Calm zero-fintech notice */}
-        <View style={styles.safeBanner}>
-          <Ionicons name="shield-checkmark-outline" size={15} color="#0F766E" />
-          <Text style={styles.safeBannerText}>
-            Zero payments inside {APP_CONFIG.appName} — save IDs once, pay via PhonePe, GPay, bank, or official gas WhatsApp.
-          </Text>
-        </View>
+        {/* Unified Calm ScreenHero */}
+        {(() => {
+          const totalDueInr = upcomingBills.reduce((sum, b) => sum + (b.currentAmountInr || 0), 0);
+          const openCount = upcomingBills.filter((b) => !b.claimedByName).length;
+          const claimedCount = upcomingBills.length - openCount;
+          const totalPaidInr = paidBills.reduce((sum, b) => sum + (b.lastPaidAmountInr || 0), 0);
+          return (
+            <ScreenHero
+              kicker={segment === 'history' ? 'TOTAL PAID' : 'UPCOMING BILLS'}
+              title={`₹${(segment === 'history' ? totalPaidInr : totalDueInr).toLocaleString('en-IN')}`}
+              icon={segment === 'history' ? 'checkmark-done-outline' : 'receipt-outline'}
+              action={{
+                label: 'Paste SMS',
+                icon: 'document-text-outline',
+                onPress: () => openAddSheet('scan'),
+              }}
+              stats={[
+                { label: 'Open', value: openCount, tone: openCount > 0 ? 'amber' : 'default' },
+                { label: 'Handled', value: claimedCount, tone: claimedCount > 0 ? 'teal' : 'default' },
+                { label: 'Saved IDs', value: utilityAccounts.length },
+              ]}
+            />
+          );
+        })()}
 
-        {/* Primary Quick Actions */}
-        <View style={styles.actionBar}>
-          <Pressable
-            onPress={() => openAddSheet('scan')}
-            style={styles.scanPrimaryBtn}
-          >
-            <Ionicons name="scan-outline" size={16} color="#FFFFFF" />
-            <Text style={styles.scanPrimaryText}>Scan SMS / Photo</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => openAddSheet('add', 'electricity', true)}
-            style={styles.saveOnceBtn}
-          >
-            <Ionicons name="bookmark-outline" size={15} color="#0F766E" />
-            <Text style={styles.saveOnceText}>Save Account</Text>
-          </Pressable>
-        </View>
-
-        {/* Soft 3-tab segmented switcher */}
-        <View style={styles.segRow}>
-          {(
-            [
-              {
-                key: 'upcoming',
-                label: upcomingBills.length > 0 ? `Upcoming (${upcomingBills.length})` : 'Upcoming',
-              },
-              {
-                key: 'accounts',
-                label: utilityAccounts.length > 0 ? `Saved (${utilityAccounts.length})` : 'Saved',
-              },
-              {
-                key: 'history',
-                label: paidBills.length > 0 ? `History (${paidBills.length})` : 'History',
-              },
-            ] as const
-          ).map((tab) => {
-            const active = segment === tab.key;
-            return (
-              <Pressable
-                key={tab.key}
-                onPress={() => setSegment(tab.key)}
-                style={[styles.segBtn, active && styles.segBtnActive]}
-              >
-                <Text style={[styles.segText, active && styles.segTextActive]}>{tab.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        {/* Unified 3-tab segmented switcher */}
+        <SegmentedTabs
+          value={segment}
+          onChange={setSegment}
+          options={[
+            { key: 'upcoming', label: 'Upcoming', count: upcomingBills.length },
+            { key: 'accounts', label: 'Saved', count: utilityAccounts.length },
+            { key: 'history', label: 'History', count: paidBills.length },
+          ]}
+        />
 
         {/* TAB 1: UPCOMING BILLS & BOOKINGS */}
         {segment === 'upcoming' ? (
@@ -534,8 +521,24 @@ export const BillsV1Screen: React.FC = () => {
                       <Ionicons name="checkmark-circle-outline" size={14} color="#FFFFFF" />
                       <Text style={styles.paidBtnText}>Mark Paid</Text>
                     </Pressable>
-                    <Pressable onPress={() => deleteBill(bill.id)} hitSlop={8}>
-                      <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                    <Pressable
+                      onPress={() => {
+                        Alert.alert(
+                          `Remove "${bill.title}"?`,
+                          'This removes the bill reminder from your list.',
+                          [
+                            { text: 'Cancel', style: 'cancel' },
+                            {
+                              text: 'Remove',
+                              style: 'destructive',
+                              onPress: () => deleteBill(bill.id),
+                            },
+                          ]
+                        );
+                      }}
+                      hitSlop={10}
+                    >
+                      <Ionicons name="trash-outline" size={17} color="#94A3B8" />
                     </Pressable>
                   </View>
 
@@ -777,8 +780,24 @@ export const BillsV1Screen: React.FC = () => {
                           </Text>
                         </Pressable>
                       ) : null}
-                      <Pressable onPress={() => deleteUtilityAccount(acc.id)} hitSlop={8}>
-                        <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                      <Pressable
+                        onPress={() => {
+                          Alert.alert(
+                            `Remove "${acc.label}"?`,
+                            'Your saved consumer ID will be removed.',
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Remove',
+                                style: 'destructive',
+                                onPress: () => deleteUtilityAccount(acc.id),
+                              },
+                            ]
+                          );
+                        }}
+                        hitSlop={10}
+                      >
+                        <Ionicons name="trash-outline" size={17} color="#94A3B8" />
                       </Pressable>
                     </View>
                   </View>
@@ -836,6 +855,14 @@ export const BillsV1Screen: React.FC = () => {
             )}
           </View>
         ) : null}
+
+        {/* Quiet Trust Footer */}
+        <View style={styles.trustFooter}>
+          <Ionicons name="shield-checkmark-outline" size={13} color={COLORS.textMuted} />
+          <Text style={styles.trustFooterText}>
+            No payments inside {APP_CONFIG.appName} — pay via PhonePe, GPay, bank, or official gas WhatsApp.
+          </Text>
+        </View>
       </ScrollView>
 
       {/* Add / Save-Once / Scan Bottom Sheet */}
@@ -845,15 +872,18 @@ export const BillsV1Screen: React.FC = () => {
         transparent
         onRequestClose={() => setSheetOpen(false)}
       >
-        <View style={styles.backdrop}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.backdrop}
+        >
           <Pressable style={{ flex: 0.12 }} onPress={() => setSheetOpen(false)} />
-          <View style={styles.sheet}>
+          <View style={[styles.sheet, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
             <View style={styles.handle} />
             <View style={styles.sheetHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.sheetTitle}>
                   {sheetMode === 'scan'
-                    ? 'Scan Bill SMS / Photo'
+                    ? 'Paste Bill SMS / Text'
                     : saveAccountOnly
                     ? 'Save Utility Account'
                     : 'Add Bill or Booking'}
@@ -881,23 +911,30 @@ export const BillsV1Screen: React.FC = () => {
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setSheetMode('scan')}
+                onPress={() => {
+                  setSheetMode('scan');
+                  setSaveAccountOnly(false);
+                }}
                 style={[styles.segBtn, sheetMode === 'scan' && styles.segBtnActive]}
               >
                 <Text style={[styles.segText, sheetMode === 'scan' && styles.segTextActive]}>
-                  Scan SMS / Photo
+                  Paste SMS / Text
                 </Text>
               </Pressable>
             </View>
 
-            <ScrollView contentContainerStyle={styles.sheetScroll} showsVerticalScrollIndicator={false}>
+            <ScrollView
+              contentContainerStyle={styles.sheetScroll}
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+            >
               {/* SCAN MODE */}
               {sheetMode === 'scan' ? (
                 <View style={{ gap: 10 }}>
                   <View style={styles.scanHintBox}>
-                    <Ionicons name="camera-outline" size={16} color="#0F766E" />
+                    <Ionicons name="document-text-outline" size={16} color="#0F766E" />
                     <Text style={styles.scanHintText}>
-                      Forwarded bill photos from the FamlyNest WhatsApp Bot feed into this exact review screen. Paste an SMS/OCR text below or try a sample.
+                      Paste a utility SMS or message below to auto-fill provider, consumer ID, amount, and due date.
                     </Text>
                   </View>
 
@@ -1204,7 +1241,7 @@ export const BillsV1Screen: React.FC = () => {
               ) : null}
             </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </ScreenContainer>
   );
@@ -1215,7 +1252,87 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 112,
+    gap: 14,
+  },
+  heroSummaryCard: {
+    borderRadius: 22,
+    padding: 18,
+    gap: 16,
+    ...SHADOWS.card,
+  },
+  heroTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 12,
+  },
+  heroKicker: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.78)',
+    letterSpacing: 0.7,
+  },
+  heroAmount: {
+    fontSize: 30,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.8,
+    marginTop: 2,
+  },
+  heroScanPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+  },
+  heroScanText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#0F766E',
+  },
+  heroStatsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.16)',
+    paddingTop: 12,
+  },
+  heroStatItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 1,
+  },
+  heroStatNum: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  heroStatLbl: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.76)',
+  },
+  heroStatDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
+  trustFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 8,
+  },
+  trustFooterText: {
+    fontSize: 11.5,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    flexShrink: 1,
   },
   headerAddBtn: {
     flexDirection: 'row',

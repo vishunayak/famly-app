@@ -11,6 +11,7 @@ test('detectMessageLanguage classifies scripts and Hinglish/Roman Indic accurate
   assert.equal(detectMessageLanguage('1 kg palak, 500g dahi, mangwa do.'), 'hinglish');
   assert.equal(detectMessageLanguage('1 kg पालक और दही भेज दो'), 'hi_mr');
   assert.equal(detectMessageLanguage('2 ಪಾಲಕ್ ಮತ್ತು ಹಾಲು ಕಳಿಸಿ'), 'kn');
+  assert.equal(detectMessageLanguage('Telma 40 theernd, kadapule bodu'), 'tulu');
   assert.equal(detectMessageLanguage('தயிர் மற்றும் பால் வேணும்'), 'ta');
   assert.equal(detectMessageLanguage('పెరుగు మరియు పాలు కావాలి'), 'te');
   assert.equal(detectMessageLanguage('പാൽ വേണം'), 'ml');

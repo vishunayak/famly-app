@@ -9,7 +9,9 @@ import { isCartItemOwnedBy, useFamlyV1 } from '../../context/FamlyV1Context';
 import { MainTabParamList } from '../../types';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
+import { ScreenHero } from '../../components/ui/ScreenHero';
 import { AttributionChip, resolveAttributionTone } from '../../components/AttributionChip';
+import { NestSnapshotModal } from '../../components/NestSnapshotModal';
 import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
 
 export const HomeV1Screen: React.FC = () => {
@@ -66,6 +68,7 @@ export const HomeV1Screen: React.FC = () => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [nestBoardOpen, setNestBoardOpen] = useState(false);
   const upcomingBills = useMemo(() => bills.filter((b) => b.status === 'upcoming'), [bills]);
   const [apiNotifs, setApiNotifs] = useState<
     Array<{
@@ -196,6 +199,30 @@ export const HomeV1Screen: React.FC = () => {
   const memberNameById = (id: string) =>
     familyMembers.find((m) => m.id === id)?.callName || 'Family';
 
+  const waveBars = [6, 10, 15, 9, 18, 13, 21, 16, 11, 20, 14, 17, 9, 12, 19, 13, 8, 14, 10, 7, 11, 6];
+  const activeWaveCount = Math.round((progressPct / 100) * waveBars.length);
+
+  type UpNextItem =
+    | { kind: 'refill'; key: string; med: (typeof dueRefills)[number] }
+    | { kind: 'bill'; key: string; bill: (typeof upcomingBills)[number] }
+    | { kind: 'team'; key: string; note: (typeof teamActivityNotes)[number] };
+
+  const upNextItems: UpNextItem[] = [
+    ...dueRefills.slice(0, 2).map((med) => ({ kind: 'refill' as const, key: `refill-${med.id}`, med })),
+    ...upcomingBills.slice(0, 2).map((bill) => ({ kind: 'bill' as const, key: `bill-${bill.id}`, bill })),
+    ...teamActivityNotes.slice(0, 2).map((note) => ({ kind: 'team' as const, key: `team-${note.id}`, note })),
+  ];
+
+  const handleUpNextSeeAll = () => {
+    if (dueRefills.length > 0) {
+      navigation.navigate('HealthTab', { openRxId: dueRefills[0]?.sourceRxId });
+    } else if (upcomingBills.length > 0) {
+      navigation.navigate('BillsTab', { initialTab: 'upcoming' });
+    } else {
+      navigation.navigate('CartTab', { initialTab: 'requests' });
+    }
+  };
+
   return (
     <ScreenContainer>
       <Header
@@ -222,32 +249,46 @@ export const HomeV1Screen: React.FC = () => {
       />
 
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* 1. Quiet 3-Column Summary Row */}
-        <View style={styles.summaryRow}>
-          <Pressable
-            onPress={() => navigation.navigate('CartTab', { initialTab: 'requests' })}
-            style={({ pressed }) => [styles.summaryTile, pressed && { opacity: 0.78 }]}
-          >
-            <Text style={[styles.summaryNum, { color: '#0F766E' }]}>{pendingNotes.length}</Text>
-            <Text style={styles.summaryLbl}>Requests</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => navigation.navigate('HealthTab')}
-            style={({ pressed }) => [styles.summaryTile, pressed && { opacity: 0.78 }]}
-          >
-            <Text style={[styles.summaryNum, { color: '#D97706' }]}>{dueRefills.length}</Text>
-            <Text style={styles.summaryLbl}>Refills due</Text>
-          </Pressable>
-          <Pressable
-            onPress={() => navigation.navigate('CartTab', { initialTab: 'history' })}
-            style={({ pressed }) => [styles.summaryTile, pressed && { opacity: 0.78 }]}
-          >
-            <Text style={[styles.summaryNum, { color: '#475569' }]}>{handledTotal}</Text>
-            <Text style={styles.summaryLbl}>Orders placed</Text>
-          </Pressable>
-        </View>
+        {/* 1. Unified Calm ScreenHero for Home */}
+        <ScreenHero
+          kicker="TODAY AT A GLANCE"
+          title={
+            pendingNotes.length + dueRefills.length + upcomingBills.length === 0
+              ? 'All clear'
+              : `${pendingNotes.length + dueRefills.length + upcomingBills.length} to check`
+          }
+          icon="sunny-outline"
+          action={{
+            label: 'Board',
+            icon: 'share-outline',
+            onPress: () => setNestBoardOpen(true),
+          }}
+          stats={[
+            {
+              label: pendingNotes.length === 1 ? 'Request' : 'Requests',
+              value: pendingNotes.length,
+              tone: pendingNotes.length > 0 ? 'teal' : 'default',
+              onPress: () => navigation.navigate('CartTab', { initialTab: 'requests' }),
+            },
+            {
+              label: dueRefills.length === 1 ? 'Refill' : 'Refills',
+              value: dueRefills.length,
+              tone: dueRefills.length > 0 ? 'amber' : 'default',
+              onPress: () => navigation.navigate('HealthTab'),
+            },
+            {
+              label: upcomingBills.length === 1 ? 'Bill due' : 'Bills due',
+              value: upcomingBills.length,
+              onPress: () =>
+                navigation.navigate(
+                  'BillsTab',
+                  upcomingBills.length > 0 ? { initialTab: 'upcoming' } : undefined
+                ),
+            },
+          ]}
+        />
 
-        {/* 2. Primary WhatsApp Focus Card */}
+        {/* 2. Primary WhatsApp Focus Hero Card */}
         {activeVoiceNote ? (
           <View
             style={[
@@ -259,10 +300,13 @@ export const HomeV1Screen: React.FC = () => {
             ]}
           >
             <View style={styles.focusHeaderRow}>
-              <Text style={styles.focusKicker} numberOfLines={1}>
-                NEW FROM {activeVoiceNote.sender.toUpperCase()} ·{' '}
-                {activeVoiceNote.messageType === 'text' ? 'WHATSAPP TEXT' : 'WHATSAPP VOICE'}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
+                <Text style={styles.focusKicker} numberOfLines={1}>
+                  FROM {activeVoiceNote.sender.toUpperCase()} ·{' '}
+                  {activeVoiceNote.messageType === 'text' ? 'WHATSAPP TEXT' : 'WHATSAPP VOICE'}
+                </Text>
+                <Ionicons name="logo-whatsapp" size={14} color="#16A34A" />
+              </View>
               {pendingNotes.length > 1 ? (
                 <Pressable
                   onPress={() => navigation.navigate('CartTab', { initialTab: 'requests' })}
@@ -304,13 +348,27 @@ export const HomeV1Screen: React.FC = () => {
                 >
                   <Ionicons
                     name={isPlaying ? 'pause' : 'play'}
-                    size={14}
+                    size={15}
                     color="#FFFFFF"
                     style={isPlaying ? undefined : { marginLeft: 2 }}
                   />
                 </Pressable>
-                <View style={styles.cleanTrack}>
-                  <View style={[styles.cleanTrackFill, { width: `${progressPct}%` }]} />
+                <View style={styles.waveRow}>
+                  {waveBars.map((h, idx) => (
+                    <View
+                      key={idx}
+                      style={[
+                        styles.waveBar,
+                        {
+                          height: h,
+                          backgroundColor:
+                            idx < activeWaveCount || (isPlaying && idx === activeWaveCount)
+                              ? '#0F766E'
+                              : '#CBD5E1',
+                        },
+                      ]}
+                    />
+                  ))}
                 </View>
                 <Text style={styles.cleanTime}>
                   {isPlaying || elapsedSec > 0 ? formatSec(elapsedSec) : activeVoiceNote.duration}
@@ -380,93 +438,49 @@ export const HomeV1Screen: React.FC = () => {
           </View>
         )}
 
-        {/* 2b. Recently Handled / Being Handled by Family Coordinators */}
-        {teamActivityNotes.length > 0 ? (
-          <View style={styles.sectionBlock}>
-            <View style={styles.sectionHeadRow}>
-              <Text style={styles.sectionHeading}>RECENT REQUESTS</Text>
-              <Pressable
-                onPress={() => navigation.navigate('CartTab', { initialTab: 'requests' })}
-                hitSlop={8}
-              >
-                <Text style={styles.viewAllLink}>View all</Text>
-              </Pressable>
-            </View>
-            <View style={styles.groupedListCard}>
-              {teamActivityNotes.map((note, idx) => {
-                const isLast = idx === teamActivityNotes.length - 1;
-                const handler = note.handledBy?.trim() || '';
-                const tone = handler
-                  ? resolveAttributionTone(coordinators, handler, note.claimedByCoordinatorId)
-                  : 'neutral';
-                return (
-                  <Pressable
-                    key={note.id}
-                    onPress={() => navigation.navigate('CartTab', { initialTab: 'requests' })}
-                    style={({ pressed }) => [
-                      styles.refillRow,
-                      isLast && { borderBottomWidth: 0 },
-                      pressed && { backgroundColor: '#F8FAFC' },
-                    ]}
-                  >
-                    <View style={{ flex: 1, gap: 4, paddingRight: 8 }}>
-                      <Text style={styles.refillName} numberOfLines={1}>
-                        {note.sender} · {note.receivedAt}
-                      </Text>
-                      <Text style={styles.refillMeta} numberOfLines={1}>
-                        “{note.transcript}”
-                      </Text>
-                    </View>
-                    {handler ? (
-                      <AttributionChip
-                        compact
-                        prefix={note.parsed ? 'Handled by' : undefined}
-                        suffix={note.parsed ? undefined : 'handling'}
-                        name={handler}
-                        tone={tone}
-                      />
-                    ) : (
-                      <View style={styles.inCartPill}>
-                        <Text style={styles.inCartPillText}>Done ✓</Text>
-                      </View>
-                    )}
-                  </Pressable>
-                );
-              })}
-            </View>
+        {/* 3. Unified "UP NEXT" Card (Refills + Bills + Recent Team Updates) */}
+        <View style={styles.groupedListCard}>
+          <View style={styles.upNextHeader}>
+            <Text style={styles.sectionHeading}>UP NEXT</Text>
+            <Pressable onPress={handleUpNextSeeAll} hitSlop={8}>
+              <Text style={styles.viewAllLink}>See all</Text>
+            </Pressable>
           </View>
-        ) : null}
 
-        {/* 3. Refills Due Soon (Grouped Clean White List Card) */}
-        {dueRefills.length > 0 ? (
-          <View style={styles.sectionBlock}>
-            <View style={styles.sectionHeadRow}>
-              <Text style={styles.sectionHeading}>REFILLS DUE SOON</Text>
+          {upNextItems.length === 0 ? (
+            <View style={[styles.upNextRow, { borderBottomWidth: 0 }]}>
+              <View style={[styles.rowIconCircle, { backgroundColor: '#ECFDF5' }]}>
+                <Ionicons name="checkmark-circle-outline" size={18} color="#059669" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.refillName}>All caught up</Text>
+                <Text style={styles.refillMeta}>No refills or bills due right now</Text>
+              </View>
               <Pressable
-                onPress={() =>
-                  navigation.navigate('HealthTab', {
-                    openRxId: dueRefills[0]?.sourceRxId,
-                  })
-                }
-                hitSlop={8}
+                onPress={() => navigation.navigate('BillsTab', { openScan: true })}
+                style={({ pressed }) => [styles.softAddBtn, pressed && { opacity: 0.78 }]}
               >
-                <Text style={styles.viewAllLink}>View Rx</Text>
+                <Text style={styles.softAddBtnText}>+ Bill</Text>
               </Pressable>
             </View>
+          ) : (
+            upNextItems.map((item, idx) => {
+              const isLast = idx === upNextItems.length - 1;
 
-            <View style={styles.groupedListCard}>
-              {dueRefills.map((med, idx) => {
+              if (item.kind === 'refill') {
+                const { med } = item;
                 const alreadyInCart = activeCartItems.some((i) => i.linkedHealthMedId === med.id);
-                const isLast = idx === dueRefills.length - 1;
                 return (
-                  <View
-                    key={med.id}
-                    style={[styles.refillRow, isLast && { borderBottomWidth: 0 }]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.refillName}>{med.shortLabel}</Text>
+                  <View key={item.key} style={[styles.upNextRow, isLast && { borderBottomWidth: 0 }]}>
+                    <View style={[styles.rowIconCircle, { backgroundColor: '#CCFBF1' }]}>
+                      <Ionicons name="medkit-outline" size={17} color="#0F766E" />
+                    </View>
+                    <View style={{ flex: 1, paddingRight: 6 }}>
+                      <Text style={styles.refillName} numberOfLines={1}>
+                        {med.shortLabel} · {memberNameById(med.memberId)}
+                      </Text>
                       <Text style={styles.refillMeta}>
-                        {memberNameById(med.memberId)} · {med.refillInDays} days left
+                        Refill due in {med.refillInDays} {med.refillInDays === 1 ? 'day' : 'days'}
                       </Text>
                     </View>
                     {alreadyInCart ? (
@@ -489,127 +503,123 @@ export const HomeV1Screen: React.FC = () => {
                     )}
                   </View>
                 );
-              })}
-            </View>
-          </View>
-        ) : null}
-
-        {/* 3b. Bills & Bookings (Electricity, LPG Gas, Broadband — Zero In-App Payments) */}
-        <View style={styles.sectionBlock}>
-          <View style={styles.sectionHeadRow}>
-            <Text style={styles.sectionHeading}>BILLS &amp; BOOKINGS</Text>
-            <Pressable
-              onPress={() =>
-                navigation.navigate(
-                  'BillsTab',
-                  upcomingBills.length > 0 ? { initialTab: 'upcoming' } : { openScan: true }
-                )
               }
-              hitSlop={8}
-            >
-              <Text style={styles.viewAllLink}>
-                {upcomingBills.length > 0 ? `Manage (${upcomingBills.length})` : 'Open Bills'}
-              </Text>
-            </Pressable>
-          </View>
-          <View style={styles.groupedListCard}>
-            {upcomingBills.length === 0 ? (
-              <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.refillName}>Electricity, LPG Gas &amp; WiFi</Text>
-                  <Text style={styles.refillMeta}>
-                    Save utility IDs once or scan an SMS/photo — pay via your own UPI app.
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => navigation.navigate('BillsTab', { openScan: true })}
-                  style={styles.softAddBtn}
-                >
-                  <Text style={styles.softAddBtnText}>+ Bill</Text>
-                </Pressable>
-              </View>
-            ) : (
-              upcomingBills.slice(0, 3).map((bill, idx) => {
-                const isLast = idx === Math.min(upcomingBills.length, 3) - 1;
+
+              if (item.kind === 'bill') {
+                const { bill } = item;
+                const statusLabel = bill.claimedByName
+                  ? `${bill.claimedByName} handling`
+                  : 'Open';
                 return (
                   <Pressable
-                    key={bill.id}
+                    key={item.key}
                     onPress={() => navigation.navigate('BillsTab', { initialTab: 'upcoming' })}
-                    style={[styles.refillRow, isLast && { borderBottomWidth: 0 }]}
+                    style={({ pressed }) => [
+                      styles.upNextRow,
+                      isLast && { borderBottomWidth: 0 },
+                      pressed && { backgroundColor: '#F8FAFC' },
+                    ]}
                   >
-                    <View style={{ flex: 1, paddingRight: 8 }}>
+                    <View style={[styles.rowIconCircle, { backgroundColor: '#FEF3C7' }]}>
+                      <Ionicons name="flash-outline" size={17} color="#D97706" />
+                    </View>
+                    <View style={{ flex: 1, paddingRight: 6 }}>
                       <Text style={styles.refillName} numberOfLines={1}>
                         {bill.title}
-                        {bill.currentAmountInr ? ` · ₹${bill.currentAmountInr}` : ''}
+                        {bill.currentAmountInr ? ` · ₹${bill.currentAmountInr.toLocaleString('en-IN')}` : ''}
                       </Text>
                       <Text style={styles.refillMeta} numberOfLines={1}>
-                        {memberNameById(bill.memberId || '')}
-                        {bill.dueDate ? ` · Due ${bill.dueDate}` : ''}
+                        {bill.dueDate ? `Due ${bill.dueDate}` : memberNameById(bill.memberId || '')} · {statusLabel}
                       </Text>
                     </View>
-                    {bill.claimedByName ? (
-                      <AttributionChip
-                        compact
-                        name={bill.claimedByName}
-                        suffix="handling"
-                        tone={resolveAttributionTone(
-                          coordinators,
-                          bill.claimedByName,
-                          bill.claimedByCoordinatorId
-                        )}
-                      />
-                    ) : (
-                      <View style={styles.inCartPill}>
-                        <Text style={styles.inCartPillText}>Open</Text>
-                      </View>
-                    )}
+                    <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
                   </Pressable>
                 );
-              })
-            )}
-          </View>
+              }
+
+              const { note } = item;
+              const handler = note.handledBy?.trim() || '';
+              const titleText = handler
+                ? `${handler} ${note.parsed ? 'handled' : 'handling'} ${note.sender}’s note`
+                : `${note.sender}’s request completed`;
+              return (
+                <Pressable
+                  key={item.key}
+                  onPress={() => navigation.navigate('CartTab', { initialTab: 'requests' })}
+                  style={({ pressed }) => [
+                    styles.upNextRow,
+                    isLast && { borderBottomWidth: 0 },
+                    pressed && { backgroundColor: '#F8FAFC' },
+                  ]}
+                >
+                  <View style={[styles.rowIconCircle, { backgroundColor: '#DBEAFE' }]}>
+                    <Ionicons name="notifications-outline" size={16} color="#1D4ED8" />
+                  </View>
+                  <View style={{ flex: 1, paddingRight: 6 }}>
+                    <Text style={styles.refillName} numberOfLines={1}>
+                      {titleText}
+                    </Text>
+                    <Text style={styles.refillMeta} numberOfLines={1}>
+                      {note.receivedAt}
+                    </Text>
+                  </View>
+                  <Ionicons
+                    name={note.parsed ? 'checkmark' : 'chevron-forward'}
+                    size={16}
+                    color={note.parsed ? '#059669' : '#94A3B8'}
+                  />
+                </Pressable>
+              );
+            })
+          )}
         </View>
 
-        {/* 4. Quiet Savings Section (Real Orders Only) */}
-        <View style={styles.sectionBlock}>
-          <Text style={styles.sectionHeading}>SAVINGS</Text>
-          <View style={styles.groupedListCard}>
-            <View style={{ padding: 16, gap: 10 }}>
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Text style={styles.cardTitleLarge}>
-                  ₹{savingsMetrics.tillDate.toLocaleString('en-IN')}
-                  <Text style={{ fontSize: 13.5, fontWeight: '600', color: '#64748B' }}> saved</Text>
-                </Text>
-                <View style={styles.trendBadge}>
-                  <Text style={styles.trendBadgeText}>
-                    {orderHistory.length === 0
-                      ? 'Starts on order 1'
-                      : `${savingsMetrics.momPct >= 0 ? '↑' : '↓'} ${Math.abs(savingsMetrics.momPct)}% MoM`}
-                  </Text>
-                </View>
-              </View>
-              {orderHistory.length > 0 ? (
-                <View style={{ gap: 9 }}>
-                  {savingsMetrics.rows.map((row) => (
-                    <View key={row.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                      <Text style={{ width: 32, fontSize: 12, fontWeight: '700', color: '#64748B' }}>{row.label}</Text>
-                      <View style={styles.barTrack}>
-                        <View style={{ width: `${row.pct}%`, height: '100%', borderRadius: 999, backgroundColor: row.color }} />
-                      </View>
-                      <Text style={{ width: 54, textAlign: 'right', fontSize: 12.5, fontWeight: '700', color: COLORS.obsidian }}>
-                        ₹{row.value.toLocaleString('en-IN')}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              ) : (
-                <Text style={{ fontSize: 12.5, color: '#64748B', lineHeight: 18 }}>
-                  Savings are calculated automatically once you complete your first live-verified order.
-                </Text>
-              )}
-            </View>
+        {/* 4. Family Care Board Share Card */}
+        <Pressable
+          onPress={() => setNestBoardOpen(true)}
+          style={({ pressed }) => [styles.boardCard, pressed && { opacity: 0.88 }]}
+        >
+          <View style={styles.boardIconBox}>
+            <Ionicons name="clipboard-outline" size={18} color="#0F766E" />
           </View>
-        </View>
+          <View style={{ flex: 1, paddingRight: 8 }}>
+            <Text style={styles.refillName}>Family Care Board</Text>
+            <Text style={styles.refillMeta}>
+              Shows what&apos;s low, open requests &amp; bills — keeps siblings in sync with no app needed.
+            </Text>
+          </View>
+          <View style={styles.softAddBtn}>
+            <Text style={styles.softAddBtnText}>Share</Text>
+          </View>
+        </Pressable>
+
+        {/* 5. Quiet Savings Strip (Only shown once real orders exist) */}
+        {orderHistory.length > 0 ? (
+          <Pressable
+            onPress={() => navigation.navigate('CartTab', { initialTab: 'history' })}
+            style={({ pressed }) => [styles.savingsStrip, pressed && { opacity: 0.85 }]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+              <View style={[styles.rowIconCircle, { backgroundColor: '#ECFDF5', width: 32, height: 32 }]}>
+                <Ionicons name="trending-down-outline" size={16} color="#047857" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.refillName}>
+                  ₹{savingsMetrics.tillDate.toLocaleString('en-IN')} saved
+                </Text>
+                <Text style={styles.refillMeta}>
+                  Across {handledTotal} past {handledTotal === 1 ? 'order' : 'orders'}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.trendBadge}>
+              <Text style={styles.trendBadgeText}>
+                {`${savingsMetrics.momPct >= 0 ? '↑' : '↓'} ${Math.abs(savingsMetrics.momPct)}% MoM`}
+              </Text>
+            </View>
+            <Ionicons name="chevron-forward" size={15} color="#94A3B8" />
+          </Pressable>
+        ) : null}
       </ScrollView>
 
       {/* Coordinator Notifications Sheet */}
@@ -716,12 +726,99 @@ export const HomeV1Screen: React.FC = () => {
           </View>
         </View>
       </Modal>
+      <NestSnapshotModal visible={nestBoardOpen} onClose={() => setNestBoardOpen(false)} />
     </ScreenContainer>
   );
 };
 
 const styles = StyleSheet.create({
-  scroll: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 112, gap: 18 },
+  scroll: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 112, gap: 14 },
+  statusStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: '#E5ECE9',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    gap: 10,
+  },
+  statusSegment: { paddingVertical: 2, paddingHorizontal: 2 },
+  statusText: { fontSize: 13, fontWeight: '600', color: '#334155' },
+  statusCountTeal: { fontWeight: '800', color: '#0F766E' },
+  statusCountAmber: { fontWeight: '800', color: '#D97706' },
+  statusCountSlate: { fontWeight: '800', color: '#0F172A' },
+  statusDot: { fontSize: 13, fontWeight: '800', color: '#94A3B8' },
+  waveRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 26,
+    paddingHorizontal: 2,
+  },
+  waveBar: {
+    width: 3,
+    borderRadius: 2,
+  },
+  upNextHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 6,
+  },
+  upNextRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 12,
+  },
+  rowIconCircle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  boardCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#E5ECE9',
+    paddingVertical: 14,
+    paddingHorizontal: 15,
+    gap: 12,
+  },
+  boardIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  savingsStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#E5ECE9',
+    paddingVertical: 12,
+    paddingHorizontal: 15,
+    gap: 8,
+  },
   summaryRow: { flexDirection: 'row', gap: 10 },
   summaryTile: {
     flex: 1,

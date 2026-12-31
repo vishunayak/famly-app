@@ -19,10 +19,17 @@ service cloud.firestore {
       allow update: if isNestCoordinator(householdId);
       allow delete: if request.auth != null && request.auth.uid == householdId;
 
-      // Subcollections: members, records, voice_notes, carts, orders, coordinators, invites.
+      // Subcollections: members, records, voice_notes, carts, orders, coordinators, invites, bills, utility_accounts.
       match /{document=**} {
         allow read, write: if isNestCoordinator(householdId);
       }
+    }
+
+    // Public tokenized shares (/er/<token>, /brief/<token>, /nest/<token>):
+    // Strictly get-by-unguessable-token only (never listable!). Writes go through backend API only.
+    match /public_shares/{token} {
+      allow get: if resource.data.active == true;
+      allow list, write: if false;
     }
 
     // Deny everything else by default.

@@ -143,6 +143,16 @@ export const SHADOWS = {
   }),
 };
 
+export const TYPE = {
+  kicker: { fontSize: 11, fontWeight: '700' as const, letterSpacing: 0.6 },
+  meta: { fontSize: 12, fontWeight: '500' as const, lineHeight: 17 },
+  body: { fontSize: 14, fontWeight: '500' as const, lineHeight: 20 },
+  bodyStrong: { fontSize: 14, fontWeight: '700' as const, lineHeight: 20 },
+  heading: { fontSize: 16, fontWeight: '800' as const, letterSpacing: -0.2 },
+  title: { fontSize: 20, fontWeight: '800' as const, letterSpacing: -0.4 },
+  display: { fontSize: 24, fontWeight: '800' as const, letterSpacing: -0.6 },
+} as const;
+
 export const scaleFont = (size: number, isParentMode: boolean): number => {
   if (!isParentMode) return size;
   return Math.round(size * 1.13);

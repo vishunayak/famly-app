@@ -187,6 +187,25 @@ function deriveCatalogBaseUrl(): string {
 
 export const CATALOG_API_URL = deriveCatalogBaseUrl();
 
+/**
+ * Generates a deterministic, reusable catalog slug ID matching the backend
+ * (never ephemeral `swap-<timestamp>` or undefined), so live-verified prices
+ * persist cleanly for newly discovered items and health/diet swaps alike.
+ */
+export function toCanonicalSlugId(
+  category: 'medicine' | 'grocery',
+  name: string
+): string {
+  const prefix = category === 'medicine' ? 'med' : 'groc';
+  const core = String(name || '')
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 44);
+  return `${prefix}-${core || 'item'}`;
+}
+
 function buildFallbackUrl(platform: CatalogPlatformKey, query: string): string {
   const q = encodeURIComponent(query.trim() || 'essentials');
   switch (platform) {
@@ -207,36 +226,73 @@ function buildFallbackUrl(platform: CatalogPlatformKey, query: string): string {
   }
 }
 
+function splitOfflineQueryItems(rawQuery: string): string[] {
+  const cleaned = rawQuery
+    .replace(/\b(please|pls|mangwa\s+do|bhej\s+dena|la\s+dena|bhej\s+do|de\s+dena|chahiye|shaam\s+tak|send|order|get)\b/gi, ' ')
+    .replace(/[.!?]+$/g, '')
+    .trim();
+
+  const parts = cleaned
+    .split(/[,;\n&]+|\s+\b(?:and|aur|plus|bhi)\b\s+/i)
+    .map((p) => p.replace(/\s+/g, ' ').trim())
+    .filter((p) => p.length >= 2);
+
+  return parts.length > 0 ? parts : [rawQuery.trim()];
+}
+
 function buildOfflineMockSearch(payload: {
   rawQuery: string;
   pincode: string;
   householdRules?: string[];
   activeConditions?: string[];
 }): CatalogSearchResult {
-  const lower = payload.rawQuery.toLowerCase();
-  const isMed = ['telma', 'ecosprin', 'dolo', 'glycomet', 'shelcal', 'bp', 'tablet'].some((k) =>
-    lower.includes(k)
-  );
-  const platforms: CatalogPlatformKey[] = isMed
-    ? ['tata1mg', 'amazon_pharmacy']
-    : ['blinkit', 'amazon_now', 'flipkart', 'firstclub', 'zepto'];
-  const fallbackSearchUrls: Record<string, string> = {};
-  const platformResults: CatalogPlatformResult[] = platforms.map((p) => {
-    const url = buildFallbackUrl(p, payload.rawQuery);
-    fallbackSearchUrls[p] = url;
+  const chunks = splitOfflineQueryItems(payload.rawQuery);
+  const medKeywords = [
+    'telma', 'ecosprin', 'dolo', 'glycomet', 'shelcal', 'bp', 'goli', 'tablet',
+    'tab', 'capsule', 'syrup', 'insulin', 'thyronorm', 'ibuprofen', 'combiflam',
+    'sugar test', 'strips', 'medicine', 'dawai', 'strip', 'pan ', 'crocin',
+  ];
+
+  const results: CatalogSearchGroup[] = chunks.map((chunk) => {
+    const lower = chunk.toLowerCase();
+    const isMed = medKeywords.some((k) => lower.includes(k));
+    const platforms: CatalogPlatformKey[] = isMed
+      ? ['tata1mg', 'amazon_pharmacy']
+      : ['amazon_now', 'blinkit', 'flipkart', 'firstclub', 'zepto'];
+    const fallbackSearchUrls: Record<string, string> = {};
+    const platformResults: CatalogPlatformResult[] = platforms.map((p) => {
+      const url = buildFallbackUrl(p, chunk);
+      fallbackSearchUrls[p] = url;
+      return {
+        platform: p,
+        status: 'empty',
+        circuitState: 'closed',
+        storeUrl: null,
+        fallbackSearchUrl: url,
+        lastSeenPrice: null,
+        mrpPrice: null,
+        inStock: null,
+        etaLabel: null,
+        lastSyncedAt: null,
+        isStale: true,
+        ageHours: null,
+      };
+    });
+
     return {
-      platform: p,
-      status: 'empty',
-      circuitState: 'closed',
-      storeUrl: null,
-      fallbackSearchUrl: url,
-      lastSeenPrice: null,
-      mrpPrice: null,
-      inStock: null,
-      etaLabel: null,
-      lastSyncedAt: null,
-      isStale: true,
-      ageHours: null,
+      intent: {
+        raw: chunk,
+        type: isMed ? 'medicine' : 'grocery',
+        canonicalQuery: chunk,
+        qty: '1',
+      },
+      matched: false,
+      catalogItem: null,
+      smartSwapSuggestion: null,
+      dietaryFlags: [],
+      platformResults,
+      fallbackSearchUrls,
+      needsDiscovery: false,
     };
   });
 
@@ -247,38 +303,29 @@ function buildOfflineMockSearch(payload: {
       pincodeCluster:
         payload.pincode === '560066'
           ? 'blr-east'
-          : payload.pincode === '576106'
+          : payload.pincode === '576106' || payload.pincode === '576107'
           ? 'udupi-cluster'
           : null,
-      inCoverage: payload.pincode === '560066' || payload.pincode === '576106',
+      inCoverage:
+        payload.pincode === '560066' ||
+        payload.pincode === '576106' ||
+        payload.pincode === '576107',
       householdRules: payload.householdRules || [],
       activeConditions: payload.activeConditions || [],
       adapterMode: 'mock',
     },
-    results: [
-      {
-        intent: {
-          raw: payload.rawQuery,
-          type: isMed ? 'medicine' : 'grocery',
-          canonicalQuery: payload.rawQuery,
-          qty: '1',
-        },
-        matched: false,
-        catalogItem: null,
-        smartSwapSuggestion: null,
-        dietaryFlags: [],
-        platformResults,
-        fallbackSearchUrls,
-        needsDiscovery: false,
-      },
-    ],
+    results,
     summary: {
-      totalIntents: 1,
+      totalIntents: results.length,
       catalogHits: 0,
-      catalogMisses: 1,
+      catalogMisses: results.length,
       degradedPlatforms: [],
       staleOffers: 0,
-      outOfCoverage: !(payload.pincode === '560066' || payload.pincode === '576106'),
+      outOfCoverage: !(
+        payload.pincode === '560066' ||
+        payload.pincode === '576106' ||
+        payload.pincode === '576107'
+      ),
       totalLatencyMs: 0,
     },
     source: 'offline_mock',
@@ -355,6 +402,9 @@ export const catalogApi = {
 
   submitSnapshot(payload: {
     canonicalId?: string;
+    itemName?: string;
+    category?: 'medicine' | 'grocery';
+    aliases?: string[];
     platform: CatalogPlatformKey;
     subStore?: string | null;
     packLabel?: string | null;

@@ -364,4 +364,19 @@ export interface ApiResponse<T> {
   timestamp: string;
 }
 
+export type PublicShareKind = 'er_qr' | 'doctor_brief' | 'nest_snapshot';
+
+export interface PublicShareRecord {
+  token: string;
+  householdId: string;
+  memberId?: string;
+  kind: PublicShareKind;
+  title: string;
+  redactedPayload: Record<string, unknown>;
+  includeInsurance?: boolean;
+  active: boolean;
+  createdAt: string;
+  revokedAt?: string;
+}
+
 export * from './config';

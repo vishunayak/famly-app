@@ -9,6 +9,7 @@ import type {
   HouseholdInvite,
   MedicalRecord,
   PantryGuardrail,
+  PublicShareRecord,
   RecordParseRequest,
   RecordParseResponse,
   SignedUploadResponse,
@@ -271,6 +272,21 @@ export const apiClient = {
     }),
   deleteUtilityAccount: (accountId: string, householdId?: string) =>
     request<{ deleted: boolean }>(`/v1/bills/accounts/${encodeURIComponent(accountId)}`, {
+      method: 'DELETE',
+      householdId,
+    }),
+
+  // Public Tokenized Shares (Fridge ER QR, Doctor Visit Brief, Family Nest Snapshot)
+  listPublicShares: (householdId?: string) =>
+    request<{ householdId: string; shares: PublicShareRecord[] }>('/v1/shares', { householdId }),
+  createPublicShare: (payload: Partial<PublicShareRecord>, householdId?: string) =>
+    request<PublicShareRecord>('/v1/shares', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      householdId,
+    }),
+  revokePublicShare: (token: string, householdId?: string) =>
+    request<{ revoked: boolean; token: string }>(`/v1/shares/${encodeURIComponent(token)}`, {
       method: 'DELETE',
       householdId,
     }),

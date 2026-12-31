@@ -72,6 +72,8 @@ async function proxyRequest(targetBase: string, req: Request, res: Response, ove
 app.use('/v1/family', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
 app.use('/v1/coordinators', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
 app.use('/v1/bills', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
+app.use('/v1/shares', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
+app.use('/v1/public/shares', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
 app.use('/v1/rules', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.family, req, res));
 app.use('/v1/records', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.medical, req, res));
 app.use('/v1/voice-notes', (req: Request, res: Response) => void proxyRequest(UPSTREAMS.aiCart, req, res));

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useNavigation } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import {
+  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -12,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { CareRule } from '@famly/shared';
@@ -25,10 +27,10 @@ import {
   validatePlannedShares,
 } from '../../services/coordinatorLedger';
 import { PlatformLogo } from '../../components/PlatformLogo';
-import { FamlyLogo } from '../../components/FamlyLogo';
-import { HeaderCartButton } from '../../components/HeaderCartButton';
+import { Header } from '../../components/Header';
+import { ScreenHero } from '../../components/ui/ScreenHero';
 import { AttributionChip, resolveAttributionTone } from '../../components/AttributionChip';
-import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
+import { COLORS, GRADIENTS, RADIUS, SHADOWS } from '../../theme/colors';
 
 const DEFAULT_REFINEMENTS = [
   { id: 'rule_low_sodium', label: 'Low Sodium', description: 'Prefer low-sodium staples for BP care', active: true },
@@ -139,50 +141,53 @@ export const AccountV1Screen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
+      <Header
+        title="Account & Family"
+        subtitle={`${APP_CONFIG.appName} Coordinator Settings`}
+        showBack
+        onBack={() => {
+          if (navigation.canGoBack()) {
+            navigation.goBack();
+          } else {
+            navigation.navigate('HomeTab');
+          }
+        }}
+        showBrand
+        showProfile
+        showCart={false}
+      />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        <View style={styles.headerRow}>
-          <View style={styles.headerLeft}>
-            <Pressable
-              onPress={() => navigation.navigate('HomeTab')}
-              hitSlop={10}
-              style={{
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                backgroundColor: '#FFFFFF',
-                borderWidth: 1,
-                borderColor: '#E2E8F0',
-                alignItems: 'center',
-                justifyContent: 'center',
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Back to Home"
-            >
-              <Ionicons name="chevron-back" size={18} color={COLORS.textPrimary} />
-            </Pressable>
-            <FamlyLogo size={28} />
-            <View style={{ flex: 1 }}>
-              <Text style={styles.title} numberOfLines={1}>
-                Account & Family
-              </Text>
-              <Text style={styles.subtitle} numberOfLines={1}>
-                {APP_CONFIG.appName} Coordinator Settings
-              </Text>
-            </View>
-          </View>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <View style={[styles.badge, apiConnected ? styles.badgeLive : styles.badgeOffline]}>
-              <Text style={styles.badgeText}>{apiConnected ? 'API Live' : 'Local Mode'}</Text>
-            </View>
-            <HeaderCartButton />
-          </View>
-        </View>
 
         {statusMsg ? (
           <View style={styles.notice}>
             <Text style={styles.noticeText}>{statusMsg}</Text>
           </View>
         ) : null}
+
+        {/* Unified Calm ScreenHero */}
+        <ScreenHero
+          kicker={`${APP_CONFIG.appName.toUpperCase()} HOUSEHOLD`}
+          title={monthlyCareBudgetInr ? `₹${monthlyCareBudgetInr.toLocaleString('en-IN')}` : 'Shared Nest'}
+          titleSuffix={monthlyCareBudgetInr ? '/mo' : undefined}
+          icon="home-outline"
+          action={
+            isNestOwner
+              ? {
+                  label: inviteFormOpen ? 'Close' : 'Invite',
+                  icon: inviteFormOpen ? 'close' : 'person-add-outline',
+                  onPress: () => {
+                    setJoinFormOpen(false);
+                    setInviteFormOpen((v) => !v);
+                  },
+                }
+              : undefined
+          }
+          stats={[
+            { label: 'Coordinators', value: coordinators.length, tone: 'teal' },
+            { label: 'Members', value: familyMembers.length },
+            { label: 'Stores', value: platforms.filter((p) => p.connected).length },
+          ]}
+        />
 
         {/* Coordinators (App Users — 1 Owner + Multiple Co-Coordinators) */}
         <View style={styles.card}>
@@ -372,22 +377,35 @@ export const AccountV1Screen: React.FC = () => {
                       <Pressable
                         onPress={() => {
                           switchActiveCoordinator(coord.id);
-                          setStatusMsg(`Switched active coordinator to ${coord.name} for testing.`);
+                          setStatusMsg(`Viewing as ${coord.name}.`);
                         }}
-                        style={{ paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, borderWidth: 1, borderColor: '#CBD5E1' }}
+                        style={{ paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, borderWidth: 1, borderColor: '#CBD5E1' }}
                       >
-                        <Text style={{ fontSize: 10.5, fontWeight: '700', color: '#334155' }}>Switch</Text>
+                        <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#334155' }}>Switch</Text>
                       </Pressable>
                     ) : null}
                     {isNestOwner && !isOwner ? (
                       <Pressable
                         onPress={() => {
-                          removeCoordinator(coord.id);
-                          setStatusMsg(`Removed ${coord.name} from coordinators.`);
+                          Alert.alert(
+                            `Remove ${coord.name}?`,
+                            `${coord.name} will lose coordinator access to this household.`,
+                            [
+                              { text: 'Cancel', style: 'cancel' },
+                              {
+                                text: 'Remove',
+                                style: 'destructive',
+                                onPress: () => {
+                                  removeCoordinator(coord.id);
+                                  setStatusMsg(`Removed ${coord.name} from coordinators.`);
+                                },
+                              },
+                            ]
+                          );
                         }}
-                        hitSlop={8}
+                        hitSlop={10}
                       >
-                        <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                        <Ionicons name="trash-outline" size={17} color="#94A3B8" />
                       </Pressable>
                     ) : null}
                   </View>
@@ -751,12 +769,25 @@ export const AccountV1Screen: React.FC = () => {
                 {familyMembers.length > 1 ? (
                   <Pressable
                     onPress={() => {
-                      removeFamilyMember(m.id);
-                      setStatusMsg(`Removed ${m.callName} from your family circle.`);
+                      Alert.alert(
+                        `Remove ${m.callName}?`,
+                        `This removes ${m.callName} from your family circle on this device.`,
+                        [
+                          { text: 'Cancel', style: 'cancel' },
+                          {
+                            text: 'Remove',
+                            style: 'destructive',
+                            onPress: () => {
+                              removeFamilyMember(m.id);
+                              setStatusMsg(`Removed ${m.callName} from your family circle.`);
+                            },
+                          },
+                        ]
+                      );
                     }}
-                    hitSlop={8}
+                    hitSlop={10}
                   >
-                    <Ionicons name="trash-outline" size={16} color="#94A3B8" />
+                    <Ionicons name="trash-outline" size={17} color="#94A3B8" />
                   </Pressable>
                 ) : null}
               </View>
@@ -764,11 +795,11 @@ export const AccountV1Screen: React.FC = () => {
           )}
         </View>
 
-        {/* Refinement Preferences */}
+        {/* Care Preferences */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Refinement Preferences</Text>
+          <Text style={styles.cardTitle}>Care Preferences</Text>
           <Text style={styles.cardSub}>
-            Applied automatically by the Recommendation Engine when parsing voice notes & building carts.
+            Applied automatically when building smart lists &amp; checking items for your family.
           </Text>
           {rules.map((rule) => (
             <View key={rule.id} style={styles.ruleRow}>
@@ -791,30 +822,28 @@ export const AccountV1Screen: React.FC = () => {
             </Pressable>
           </View>
           <Text style={styles.cardSub}>
-            Select from system-onboarded platforms for price compare, smart swaps & split-cart checkout.
+            Choose which stores you use for price checks, swaps &amp; split-cart orders.
           </Text>
 
-          {platforms
-            .filter((p) => p.connected)
-            .map((p) => (
-              <View key={p.key} style={styles.ruleRow}>
-                <PlatformLogo platformKey={p.key} size={34} />
-                <View style={{ flex: 1, paddingHorizontal: 10 }}>
-                  <Text style={styles.ruleLabel}>{p.name}</Text>
-                  <Text style={styles.ruleDesc}>
-                    {p.category} · Search mode: {p.mode}
-                  </Text>
-                </View>
-                <Switch
-                  value={p.connected}
-                  onValueChange={() =>
-                    setPlatforms((prev) =>
-                      prev.map((item) => (item.key === p.key ? { ...item, connected: false } : item))
-                    )
-                  }
-                />
+          {platforms.map((p) => (
+            <View key={p.key} style={[styles.ruleRow, !p.connected && { opacity: 0.62 }]}>
+              <PlatformLogo platformKey={p.key} size={34} />
+              <View style={{ flex: 1, paddingHorizontal: 10 }}>
+                <Text style={styles.ruleLabel}>{p.name}</Text>
+                <Text style={styles.ruleDesc}>
+                  {p.category} · {p.connected ? 'Active' : 'Paused'}
+                </Text>
               </View>
-            ))}
+              <Switch
+                value={p.connected}
+                onValueChange={(next) =>
+                  setPlatforms((prev) =>
+                    prev.map((item) => (item.key === p.key ? { ...item, connected: next } : item))
+                  )
+                }
+              />
+            </View>
+          ))}
 
           {showAddPlatform ? (
             <View style={{ marginTop: 6, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#E2E8F0', gap: 8 }}>
@@ -868,7 +897,7 @@ export const AccountV1Screen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: '#F8FAFC' },
+  safe: { flex: 1, backgroundColor: COLORS.background },
   scroll: { padding: 16, paddingBottom: 110, gap: 14 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 },

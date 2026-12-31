@@ -29,7 +29,7 @@ export const Header: React.FC<HeaderProps> = ({
   whatsAppThread,
   showBrand = true,
   showProfile = true,
-  showCart = true,
+  showCart = false,
   rightElement,
 }) => {
   const { openWhatsAppPreview } = useApp();
@@ -156,9 +156,9 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   waIconBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#E7FAF2',
     borderWidth: 1,
     borderColor: '#A7F3D0',
@@ -166,9 +166,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: COLORS.obsidian,
     alignItems: 'center',
     justifyContent: 'center',

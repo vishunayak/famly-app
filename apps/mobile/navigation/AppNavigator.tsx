@@ -1,10 +1,11 @@
 import React from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList } from '../types';
 import { isCartItemOwnedBy, useFamlyV1 } from '../context/FamlyV1Context';
-import { COLORS, SHADOWS } from '../theme/colors';
+import { COLORS } from '../theme/colors';
 
 import { OnboardingV1Screen } from '../screens/v1/OnboardingV1Screen';
 import { HomeV1Screen } from '../screens/v1/HomeV1Screen';
@@ -18,6 +19,7 @@ import { ProfileSheetModal } from '../components/ProfileSheetModal';
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
 export const AppNavigator: React.FC = () => {
+  const insets = useSafeAreaInsets();
   const { onboardingCompleted, cartBasket, activeCoordinator, bills } = useFamlyV1();
   const cartCount = cartBasket.filter(
     (i) => i.status !== 'skipped' && isCartItemOwnedBy(i, activeCoordinator)
@@ -26,21 +28,22 @@ export const AppNavigator: React.FC = () => {
   if (!onboardingCompleted) {
     return <OnboardingV1Screen />;
   }
+  const dockBottom = Math.max(insets.bottom, Platform.OS === 'web' ? 10 : 12);
   return (
   <View style={{ flex: 1 }}>
   <Tab.Navigator
     screenOptions={({ route }) => ({
       headerShown: false,
-      tabBarActiveTintColor: '#FFFFFF',
-      tabBarInactiveTintColor: 'rgba(255, 255, 255, 0.58)',
+      tabBarActiveTintColor: route.name === 'EmergencyTab' ? COLORS.coral : COLORS.primary,
+      tabBarInactiveTintColor: '#64748B',
       tabBarShowLabel: true,
       tabBarLabelStyle: {
-        fontSize: 10.5,
+        fontSize: 11,
         fontWeight: '700',
         marginTop: -2,
         marginBottom: 4,
       },
-      tabBarStyle: styles.floatingDock,
+      tabBarStyle: [styles.floatingDock, { bottom: dockBottom }],
       tabBarItemStyle: {
         paddingTop: 5,
       },
@@ -88,7 +91,7 @@ export const AppNavigator: React.FC = () => {
         title: 'Cart',
         tabBarBadge: cartCount > 0 ? (cartCount > 99 ? '99+' : cartCount) : undefined,
         tabBarBadgeStyle: {
-          backgroundColor: '#10B981',
+          backgroundColor: COLORS.primary,
           color: '#FFFFFF',
           fontSize: 10,
           fontWeight: '800',
@@ -144,27 +147,31 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 12,
     right: 12,
-    bottom: Platform.OS === 'web' ? 10 : 14,
+    bottom: Platform.OS === 'web' ? 10 : 12,
     height: 66,
-    backgroundColor: COLORS.obsidian,
-    borderRadius: 28,
-    borderTopWidth: 0,
+    backgroundColor: 'rgba(255, 255, 255, 0.97)',
+    borderRadius: 26,
+    borderTopWidth: 1,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.08)',
+    borderColor: '#E5ECE9',
     paddingHorizontal: 8,
-    ...SHADOWS.floating,
+    shadowColor: '#072220',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 20,
+    elevation: 6,
   },
   iconPill: {
-    width: 44,
-    height: 28,
-    borderRadius: 14,
+    width: 46,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconPillActive: {
-    backgroundColor: 'rgba(16, 185, 129, 0.30)',
+    backgroundColor: '#E6F7F4',
   },
   iconPillEmergency: {
-    backgroundColor: 'rgba(225, 29, 72, 0.38)',
+    backgroundColor: '#FFF1F3',
   },
 });

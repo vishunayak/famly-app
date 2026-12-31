@@ -234,8 +234,34 @@ app.get('/webhooks/whatsapp', (req: Request, res: Response) => {
 });
 
 app.post('/webhooks/whatsapp', (req: Request, res: Response) => {
-  logInfo(SERVICE_NAME, 'Received WhatsApp webhook event', { hasEntries: Array.isArray(req.body?.entry) });
-  res.status(200).json({ ok: true, received: true });
+  const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
+  const routed: Array<{ type: string; route: 'voice_intake' | 'media_vision_router' | 'text_intake' | 'ignored' }> = [];
+
+  for (const entry of entries) {
+    const changes = Array.isArray(entry?.changes) ? entry.changes : [];
+    for (const change of changes) {
+      const messages = Array.isArray(change?.value?.messages) ? change.value.messages : [];
+      for (const msg of messages) {
+        const msgType = String(msg?.type || 'unknown');
+        if (msgType === 'audio' || msgType === 'voice') {
+          routed.push({ type: msgType, route: 'voice_intake' });
+        } else if (msgType === 'image' || msgType === 'document') {
+          // Vision router dispatches to utility bill OCR, Rx/lab vault, or pill-strip salt matcher
+          routed.push({ type: msgType, route: 'media_vision_router' });
+        } else if (msgType === 'text') {
+          routed.push({ type: msgType, route: 'text_intake' });
+        } else {
+          routed.push({ type: msgType, route: 'ignored' });
+        }
+      }
+    }
+  }
+
+  logInfo(SERVICE_NAME, 'Received WhatsApp webhook event', {
+    hasEntries: entries.length > 0,
+    routedCount: routed.length,
+  });
+  res.status(200).json({ ok: true, received: true, routed });
 });
 
 startService(app, { serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });

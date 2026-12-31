@@ -174,9 +174,9 @@ $env:FIREBASE_PROJECT_ID = "famly-app-2026"
 $env:CATALOG_SEARCH_PORT = "4010"
 $env:SYNC_WORKER_PORT = "4011"
 $env:SYNC_PINCODES = "560066,576106"
-$checkPopulated = node -e "const { Firestore } = require('@google-cloud/firestore'); const db = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID }); Promise.all([db.collection('catalog_items').get(), db.collection('catalog_offers').get(), db.collection('platform_serviceability').get()]).then(([i, o, s]) => console.log(JSON.stringify({ items: i.size, offers: o.size, serv: s.size }))).catch(() => console.log(JSON.stringify({ items: 0, offers: 0, serv: 0 })));" | ConvertFrom-Json
-if ($SimulateFailure -or $checkPopulated.items -lt 10 -or $checkPopulated.offers -lt 40 -or $checkPopulated.serv -lt 14) {
-  Write-Host "  Seeding & syncing standalone backend/ catalog + serviceability (560066 & 576106)..." -ForegroundColor Cyan
+$checkPopulated = node -e "const { Firestore } = require('@google-cloud/firestore'); const { buildValidationCatalogItems } = require('./backend/dist/shared/src/validationCatalog.js'); const expected = buildValidationCatalogItems().map((x) => x.id); const db = new Firestore({ projectId: process.env.FIREBASE_PROJECT_ID }); Promise.all([db.collection('catalog_items').get(), db.collection('catalog_offers').get(), db.collection('platform_serviceability').get()]).then(([i, o, s]) => { const ids = new Set(i.docs.map((d) => d.id)); const missingCurated = expected.filter((id) => !ids.has(id)).length; console.log(JSON.stringify({ items: i.size, expectedItems: expected.length, missingCurated, offers: o.size, serv: s.size })); }).catch(() => console.log(JSON.stringify({ items: 0, expectedItems: expected.length, missingCurated: expected.length, offers: 0, serv: 0 })));" | ConvertFrom-Json
+if ($SimulateFailure -or $checkPopulated.missingCurated -gt 0 -or $checkPopulated.items -lt $checkPopulated.expectedItems -or $checkPopulated.offers -lt 40 -or $checkPopulated.serv -lt 14) {
+  Write-Host "  Seeding curated catalog items ($($checkPopulated.missingCurated) new) & syncing serviceability (560066 & 576106)..." -ForegroundColor Cyan
   $env:SYNC_JITTER_MIN_MS = "0"
   $env:SYNC_JITTER_MAX_MS = "0"
   node backend/dist/shared/src/seed.js | Out-Null
@@ -184,7 +184,7 @@ if ($SimulateFailure -or $checkPopulated.items -lt 10 -or $checkPopulated.offers
   $env:SYNC_JITTER_MIN_MS = "1500"
   $env:SYNC_JITTER_MAX_MS = "4000"
 } else {
-  Write-Host "  Catalog already populated ($($checkPopulated.items) items, $($checkPopulated.offers) offers, $($checkPopulated.serv) serviceability rules) — skipping seed & sync." -ForegroundColor Green
+  Write-Host "  Catalog already populated ($($checkPopulated.items) items, all $($checkPopulated.expectedItems) curated present, $($checkPopulated.offers) offers, $($checkPopulated.serv) serviceability rules) — skipping seed & sync." -ForegroundColor Green
   $env:SYNC_JITTER_MIN_MS = "1500"
   $env:SYNC_JITTER_MAX_MS = "4000"
 }

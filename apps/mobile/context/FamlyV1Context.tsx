@@ -9,7 +9,7 @@ import type {
 } from '@famly/shared';
 import { PoCPlatformKey, PoCMatchSpec } from '../screens/poc/types';
 import { apiClient } from '../services/apiClient';
-import { catalogApi, type PersistedCartItemPayload } from '../services/catalogApi';
+import { catalogApi, toCanonicalSlugId, type PersistedCartItemPayload } from '../services/catalogApi';
 import { generateNestInviteCode } from '../services/coordinatorLedger';
 import { findMatchingUtilityAccount, findProviderByKey } from '../services/billProviders';
 
@@ -41,6 +41,7 @@ export type FamilyLanguage =
   | 'Hinglish'
   | 'Marathi'
   | 'Kannada'
+  | 'Tulu'
   | 'Tamil'
   | 'Telugu'
   | 'Malayalam'
@@ -53,6 +54,7 @@ export const SUPPORTED_FAMILY_LANGUAGES: FamilyLanguage[] = [
   'Hinglish',
   'Marathi',
   'Kannada',
+  'Tulu',
   'Tamil',
   'Telugu',
   'Malayalam',
@@ -1805,7 +1807,10 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
               url: item.url,
               whySuggested: item.whySuggested,
             },
-            canonicalId: undefined,
+            canonicalId: toCanonicalSlugId(
+              item.category === 'Medicine' ? 'medicine' : 'grocery',
+              newName
+            ),
             name: newName,
             shortLabel: newName,
             price: 0,

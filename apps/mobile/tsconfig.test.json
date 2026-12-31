@@ -20,6 +20,9 @@
     "services/coordinatorLedger.ts",
     "services/billProviders.ts",
     "services/billScanner.ts",
+    "services/publicShares.ts",
+    "services/pillChecker.ts",
+    "services/qrMatrix.ts",
     "services/__tests__/*.test.ts",
     "test-types/rn-stub.d.ts"
   ]

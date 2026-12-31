@@ -14,6 +14,7 @@ import type {
   HouseholdBill,
   HouseholdCoordinator,
   HouseholdInvite,
+  PublicShareRecord,
   UtilityAccount,
 } from '@famly/shared';
 
@@ -27,6 +28,7 @@ const coordinatorDb = createDatabaseAdapter<HouseholdCoordinator>();
 const inviteDb = createDatabaseAdapter<HouseholdInvite>();
 const billDb = createDatabaseAdapter<HouseholdBill>();
 const utilityAccountDb = createDatabaseAdapter<UtilityAccount>();
+const publicShareDb = createDatabaseAdapter<PublicShareRecord & { id: string }>();
 
 const membersCol = (householdId: string) => `households/${householdId}/members`;
 const rulesCol = (householdId: string) => `households/${householdId}/rules`;
@@ -34,6 +36,16 @@ const coordinatorsCol = (householdId: string) => `households/${householdId}/coor
 const invitesCol = (householdId: string) => `households/${householdId}/invites`;
 const billsCol = (householdId: string) => `households/${householdId}/bills`;
 const utilityAccountsCol = (householdId: string) => `households/${householdId}/utility_accounts`;
+const PUBLIC_SHARES_COL = 'public_shares';
+
+function generateShareToken(): string {
+  const chars = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let out = '';
+  for (let i = 0; i < 24; i += 1) {
+    out += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return out;
+}
 
 function generateInviteCode(): string {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -450,6 +462,76 @@ app.delete('/v1/bills/:billId', requireHouseholdAuth, async (req: AuthedRequest,
     return;
   }
   okResponse(res, SERVICE_NAME, { deleted: true, billId: req.params.billId });
+});
+
+// --- Public Tokenized Shares (/er/<token>, /brief/<token>, /nest/<token>) ---
+// Strictly stores a pre-redacted snapshot under an unguessable token (zero private household reads).
+app.get('/v1/shares', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const all = await publicShareDb.list(PUBLIC_SHARES_COL);
+  const shares = all.filter((s) => s.householdId === householdId && s.active);
+  okResponse(res, SERVICE_NAME, { householdId, shares });
+});
+
+app.post('/v1/shares', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const token =
+    typeof req.body?.token === 'string' && req.body.token.trim().length >= 16
+      ? req.body.token.trim()
+      : generateShareToken();
+  const kind =
+    req.body?.kind === 'doctor_brief' || req.body?.kind === 'nest_snapshot'
+      ? req.body.kind
+      : 'er_qr';
+  const record: PublicShareRecord & { id: string } = {
+    id: token,
+    token,
+    householdId,
+    memberId: req.body?.memberId ? String(req.body.memberId) : undefined,
+    kind,
+    title: String(req.body?.title || 'Shared Card'),
+    redactedPayload:
+      req.body?.redactedPayload && typeof req.body.redactedPayload === 'object'
+        ? req.body.redactedPayload
+        : {},
+    includeInsurance: Boolean(req.body?.includeInsurance ?? false),
+    active: true,
+    createdAt: new Date().toISOString(),
+  };
+  await publicShareDb.put(PUBLIC_SHARES_COL, record);
+  okResponse(res, SERVICE_NAME, record, 201);
+});
+
+app.delete('/v1/shares/:token', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const token = String(req.params.token);
+  const existing = await publicShareDb.getById(PUBLIC_SHARES_COL, token);
+  if (!existing || existing.householdId !== householdId) {
+    res.status(404).json({ ok: false, service: SERVICE_NAME, error: 'Share link not found' });
+    return;
+  }
+  await publicShareDb.put(PUBLIC_SHARES_COL, {
+    ...existing,
+    id: token,
+    active: false,
+    revokedAt: new Date().toISOString(),
+  } as PublicShareRecord & { id: string });
+  okResponse(res, SERVICE_NAME, { revoked: true, token });
+});
+
+app.get('/v1/public/shares/:token', async (req, res: Response) => {
+  const token = String(req.params.token);
+  const existing = await publicShareDb.getById(PUBLIC_SHARES_COL, token);
+  if (!existing || !existing.active) {
+    res.status(404).json({ ok: false, service: SERVICE_NAME, error: 'Share link expired or revoked' });
+    return;
+  }
+  okResponse(res, SERVICE_NAME, {
+    kind: existing.kind,
+    title: existing.title,
+    payload: existing.redactedPayload,
+    createdAt: existing.createdAt,
+  });
 });
 
 startService(app, { serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });

@@ -3,6 +3,7 @@ import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -30,6 +31,7 @@ import {
   CatalogOverviewResult,
   CatalogPlatformKey,
   CatalogSearchResult,
+  toCanonicalSlugId,
 } from '../../services/catalogApi';
 import { APP_CONFIG, apiClient } from '../../services/apiClient';
 import { ScreenContainer } from '../../components/ScreenContainer';
@@ -60,6 +62,8 @@ import {
   summarizeMonthlyCareSpend,
 } from '../../services/coordinatorLedger';
 import { Card } from '../../components/Card';
+import { ScreenHero } from '../../components/ui/ScreenHero';
+import { SegmentedTabs } from '../../components/ui/SegmentedTabs';
 import { CoPilotWebViewModal } from '../poc/CoPilotWebViewModal';
 import {
   DEFAULT_PARENT_PIN,
@@ -67,7 +71,7 @@ import {
   PoCFixtureItem,
   PoCPlatformKey,
 } from '../poc/types';
-import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
+import { COLORS, GRADIENTS, RADIUS, SHADOWS } from '../../theme/colors';
 
 const SEARCH_PLATFORM_LABELS: Record<CatalogPlatformKey, string> = {
   tata1mg: 'Tata 1mg',
@@ -680,11 +684,18 @@ export const CartV1Screen: React.FC = () => {
           catalogItem: g.catalogItem
             ? {
                 ...g.catalogItem,
-                id: `swap-${groupIndex}-${Date.now()}`,
+                id: toCanonicalSlugId(g.intent.type, swap.targetName),
                 canonicalName: swap.targetName,
                 saltComposition: null,
               }
-            : null,
+            : {
+                id: toCanonicalSlugId(g.intent.type, swap.targetName),
+                canonicalName: swap.targetName,
+                category: g.intent.type,
+                saltComposition: null,
+                packSize: g.intent.qty || '1 unit',
+                dietaryTags: [],
+              },
           dietaryFlags: [],
           smartSwapSuggestion: null,
           fallbackSearchUrls: Object.fromEntries(
@@ -950,7 +961,7 @@ export const CartV1Screen: React.FC = () => {
       autoOpenCreateCart: undefined,
       targetMember: undefined,
     });
-    void handleRunPlatformSearch(transcript, notePin);
+    void handleRunPlatformSearch(transcript, notePin, route.params.pendingNoteId || null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route.params?.pendingNoteId, route.params?.pendingTranscript]);
 
@@ -972,11 +983,16 @@ export const CartV1Screen: React.FC = () => {
     };
   }, []);
 
-  const handleRunPlatformSearch = async (queryOverride?: string, pinOverride?: string) => {
+  const handleRunPlatformSearch = async (
+    queryOverride?: string,
+    pinOverride?: string,
+    sourceNoteIdOverride?: string | null
+  ) => {
     const query = (queryOverride ?? onDemandText).trim();
     if (query.length < 2) return;
     if (queryOverride) setOnDemandText(queryOverride);
     const activePin = pinOverride || selectedPin;
+    const effectiveNoteId = sourceNoteIdOverride !== undefined ? sourceNoteIdOverride : activeSourceNoteId;
     lastSearchedPinRef.current = activePin;
     Keyboard.dismiss();
     setSearchLoading(true);
@@ -1000,7 +1016,148 @@ export const CartV1Screen: React.FC = () => {
         householdRules,
         activeConditions,
       });
-      setSearchResult(res);
+
+      // Enrich voice-note phrases (e.g. "BP wali goli") with the member's real linked Health med
+      // And if backend was unreachable while a structured voice note exists, use ALL parsed note items
+      const sourceNote = effectiveNoteId
+        ? voiceNotes.find((n) => n.id === effectiveNoteId)
+        : undefined;
+
+      const baseResults =
+        res.source === 'offline_mock' && sourceNote && sourceNote.items.length > res.results.length
+          ? sourceNote.items.map((ni) => {
+              const linkedMed = ni.linkedHealthMedId
+                ? medicines.find((m) => m.id === ni.linkedHealthMedId)
+                : undefined;
+              const isMed = ni.category === 'Medicine' || Boolean(linkedMed);
+              const display = linkedMed ? linkedMed.shortLabel || linkedMed.name : ni.baseName || ni.spokenPhrase;
+              const qEnc = encodeURIComponent(display);
+              const platforms: CatalogPlatformKey[] = isMed
+                ? ['tata1mg', 'amazon_pharmacy']
+                : ['amazon_now', 'blinkit', 'flipkart', 'firstclub', 'zepto'];
+              const fallbackSearchUrls: Record<string, string> = {};
+              const platformResults = platforms.map((p) => {
+                const url =
+                  p === 'tata1mg'
+                    ? `https://www.1mg.com/search/all?name=${qEnc}`
+                    : p === 'amazon_now'
+                    ? `https://www.amazon.in/s?k=${qEnc}&i=nowstore`
+                    : p === 'flipkart'
+                    ? `https://www.flipkart.com/search?q=${qEnc}`
+                    : p === 'blinkit'
+                    ? `https://blinkit.com/s/?q=${qEnc}`
+                    : p === 'zepto'
+                    ? `https://www.zeptonow.com/search?query=${qEnc}`
+                    : p === 'firstclub'
+                    ? 'https://www.firstclub.site/'
+                    : `https://www.amazon.in/s?k=${qEnc}`;
+                fallbackSearchUrls[p] = url;
+                return {
+                  platform: p,
+                  status: 'empty' as const,
+                  circuitState: 'closed' as const,
+                  storeUrl: null,
+                  fallbackSearchUrl: url,
+                  lastSeenPrice: null,
+                  mrpPrice: null,
+                  inStock: null,
+                  etaLabel: null,
+                  lastSyncedAt: null,
+                  isStale: true,
+                  ageHours: null,
+                };
+              });
+              return {
+                intent: {
+                  raw: ni.spokenPhrase,
+                  type: (isMed ? 'medicine' : 'grocery') as 'medicine' | 'grocery',
+                  canonicalQuery: display,
+                  qty: ni.packLabel || '1',
+                },
+                matched: false,
+                catalogItem: {
+                  id: linkedMed?.id || ni.id,
+                  canonicalName: display,
+                  category: (isMed ? 'medicine' : 'grocery') as 'medicine' | 'grocery',
+                  saltComposition: null,
+                  packSize: ni.packLabel || '1',
+                  dietaryTags: [],
+                },
+                smartSwapSuggestion: null,
+                dietaryFlags: [],
+                platformResults,
+                fallbackSearchUrls,
+                needsDiscovery: false,
+              };
+            })
+          : res.results;
+
+      const enrichedResults = sourceNote
+        ? baseResults.map((group) => {
+            const rawLower = (group.intent.raw || group.intent.canonicalQuery || '').toLowerCase().trim();
+            const matchedNoteItem = sourceNote.items.find((ni) => {
+              const phrase = ni.spokenPhrase.toLowerCase().trim();
+              if (phrase.length < 3) return false;
+              // Never let a single phrase swallow an entire multi-item sentence
+              if (rawLower.includes(',') && rawLower.length > phrase.length * 2) return false;
+              return rawLower === phrase || rawLower.includes(phrase) || phrase.includes(rawLower);
+            });
+            if (!matchedNoteItem?.linkedHealthMedId) return group;
+            const linkedMed = medicines.find((m) => m.id === matchedNoteItem.linkedHealthMedId);
+            if (!linkedMed) return group;
+            const medDisplay = linkedMed.shortLabel || linkedMed.name;
+            const qEnc = encodeURIComponent(medDisplay);
+            const medFirst = medDisplay.toLowerCase().split(/\s+/)[0];
+            const matchedAlt = genericAlts.find((g) => {
+              const gFirst = g.brandedName.toLowerCase().split(/\s+/)[0];
+              return gFirst.length >= 3 && (medFirst.includes(gFirst) || g.brandedName.toLowerCase().includes(medFirst));
+            });
+            return {
+              ...group,
+              intent: {
+                ...group.intent,
+                type: 'medicine' as const,
+                canonicalQuery: medDisplay,
+              },
+              catalogItem: group.catalogItem
+                ? { ...group.catalogItem, canonicalName: medDisplay, category: 'medicine' as const }
+                : {
+                    id: linkedMed.id,
+                    canonicalName: medDisplay,
+                    category: 'medicine' as const,
+                    saltComposition: matchedAlt?.saltComposition ?? null,
+                    packSize: group.intent.qty || '1 pack',
+                    dietaryTags: [],
+                  },
+              smartSwapSuggestion:
+                group.smartSwapSuggestion ||
+                (matchedAlt
+                  ? {
+                      brandedName: matchedAlt.brandedName,
+                      genericName: matchedAlt.genericName,
+                      saltComposition: matchedAlt.saltComposition,
+                      manufacturer: matchedAlt.genericManufacturer,
+                      packSize: matchedAlt.packLabel,
+                      genericPriceInr: matchedAlt.genericPriceInr,
+                      savingsEstimateInr: matchedAlt.savingsInr,
+                      inStock: matchedAlt.inStock,
+                      requiresConfirmation: true as const,
+                    }
+                  : null),
+              fallbackSearchUrls: {
+                ...group.fallbackSearchUrls,
+                tata1mg: `https://www.1mg.com/search/all?name=${qEnc}`,
+                amazon_pharmacy: `https://www.amazon.in/s?k=${qEnc}`,
+              },
+            };
+          })
+        : baseResults;
+
+      setSearchResult({
+        ...res,
+        results: enrichedResults,
+        summary: { ...res.summary, totalIntents: enrichedResults.length },
+      });
       setSwappedOrigins({});
       setEditingListInput(false);
       setPinPickerOpen(false);
@@ -1280,9 +1437,9 @@ export const CartV1Screen: React.FC = () => {
               onPress={() => setHealthModalOpen(true)}
               hitSlop={8}
               style={{
-                width: 30,
-                height: 30,
-                borderRadius: 15,
+                width: 36,
+                height: 36,
+                borderRadius: 18,
                 backgroundColor: '#FFFFFF',
                 borderWidth: 1,
                 borderColor: '#E5ECE9',
@@ -1291,10 +1448,26 @@ export const CartV1Screen: React.FC = () => {
               }}
               accessibilityLabel="Store status and price history"
             >
+              <Ionicons
+                name="pulse-outline"
+                size={18}
+                color={
+                  !searchHealth?.reachable
+                    ? '#94A3B8'
+                    : searchHealth.status === 'degraded'
+                    ? '#D97706'
+                    : '#0F766E'
+                }
+              />
               <View
                 style={[
                   styles.searchStatusDot,
                   {
+                    position: 'absolute',
+                    top: 6,
+                    right: 6,
+                    borderWidth: 1,
+                    borderColor: '#FFFFFF',
                     backgroundColor: !searchHealth?.reachable
                       ? '#94A3B8'
                       : searchHealth.status === 'degraded'
@@ -1315,58 +1488,87 @@ export const CartV1Screen: React.FC = () => {
         }
       />
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
-        {/* Option 1: Soft Segmented 3-Tab Switcher (No heavy dark hero box!) */}
-        <View style={styles.tabs}>
-          {(
-            [
-              { key: 'active', label: activeItems.length > 0 ? `Carts (${activeItems.length})` : 'Carts' },
-              {
-                key: 'requests',
-                label: pendingNotesCount > 0 ? `Requests (${pendingNotesCount})` : 'Requests',
-              },
-              { key: 'history', label: orderHistory.length > 0 ? `Past Orders (${orderHistory.length})` : 'Past Orders' },
-            ] as Array<{ key: CartTab; label: string }>
-          ).map((t) => (
-            <Pressable
-              key={t.key}
-              onPress={() => setTab(t.key)}
-              style={[styles.tabPill, tab === t.key && styles.tabPillActive]}
-            >
-              <Text style={[styles.tabText, tab === t.key && styles.tabTextActive]}>{t.label}</Text>
-            </Pressable>
-          ))}
-        </View>
+        {/* Unified Calm ScreenHero */}
+        {(() => {
+          const verified = activeItems.filter((i) => i.priceVerified !== false && i.price > 0);
+          const cartSubtotal = verified.reduce((sum, i) => {
+            const u = i.swapApplied && i.swapOptionPrice ? i.swapOptionPrice : i.price;
+            return sum + u * i.qty;
+          }, 0);
+          const cartSaved = verified.reduce((sum, i) => {
+            const u = i.swapApplied && i.swapOptionPrice ? i.swapOptionPrice : i.price;
+            return sum + Math.max(0, i.mrp - u) * i.qty;
+          }, 0);
+          const storeCount = (['tata_1mg', 'amazon_pharmacy', 'amazon_now', 'firstclub'] as StoreKeyLocal[]).filter(
+            (k) => groupedActive[k].length > 0
+          ).length;
+          const pastTotalSaved = orderHistory.reduce((sum, o) => sum + o.saved, 0);
+          return (
+            <ScreenHero
+              kicker={
+                tab === 'history'
+                  ? 'PAST ORDERS SAVED'
+                  : tab === 'requests'
+                  ? 'WHATSAPP REQUESTS'
+                  : 'ACTIVE CART'
+              }
+              title={
+                tab === 'history'
+                  ? `₹${pastTotalSaved.toLocaleString('en-IN')}`
+                  : tab === 'requests'
+                  ? `${pendingNotesCount} open`
+                  : `₹${cartSubtotal.toLocaleString('en-IN')}`
+              }
+              icon={
+                tab === 'history'
+                  ? 'bag-check-outline'
+                  : tab === 'requests'
+                  ? 'chatbubble-ellipses-outline'
+                  : 'cart-outline'
+              }
+              action={{
+                label: activeItems.length > 0 ? 'Compare' : 'New Cart',
+                icon: activeItems.length > 0 ? 'swap-horizontal-outline' : 'add',
+                onPress: activeItems.length > 0 ? () => setCompareOpen(true) : openFreshCreateCart,
+              }}
+              stats={[
+                { label: 'Items', value: activeItems.length },
+                { label: storeCount === 1 ? 'Store' : 'Stores', value: storeCount },
+                { label: 'Saved', value: `₹${cartSaved.toLocaleString('en-IN')}`, tone: cartSaved > 0 ? 'teal' : 'default' },
+              ]}
+            />
+          );
+        })()}
 
-        {/* Quiet Single-Line Rx & Preferences Strip */}
-        <View style={styles.quietStrip}>
-          <Pressable
-            onPress={() => setBaseCartOpen(true)}
-            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}
-            hitSlop={6}
-          >
+        {/* Unified 3-Tab Segmented Switcher */}
+        <SegmentedTabs
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: 'active', label: 'Carts', count: activeItems.length },
+            { key: 'requests', label: 'Requests', count: pendingNotesCount },
+            { key: 'history', label: 'Past Orders', count: orderHistory.length },
+          ]}
+        />
+
+        {/* Quiet Single-Line Rx & Preferences Strip (no duplicate tap target) */}
+        <Pressable
+          onPress={() => setBaseCartOpen(true)}
+          style={({ pressed }) => [styles.quietStrip, pressed && { opacity: 0.8 }]}
+          hitSlop={4}
+        >
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
             <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
             <Text style={styles.quietStripText} numberOfLines={1}>
               {totalSwapOptions - swappedCount > 0
-                ? `Safety & Rx · ${totalSwapOptions - swappedCount} swap${totalSwapOptions - swappedCount === 1 ? '' : 's'}`
+                ? `${totalSwapOptions - swappedCount} swap${totalSwapOptions - swappedCount === 1 ? '' : 's'} ready · Saved Basics & Rx on`
                 : rules.filter((r) => r.enabled).length > 0
-                ? `${rules.filter((r) => r.enabled).length} diet rule${rules.filter((r) => r.enabled).length === 1 ? '' : 's'} active`
+                ? `${rules.filter((r) => r.enabled).length} care rule${rules.filter((r) => r.enabled).length === 1 ? '' : 's'} active`
                 : 'Safety & Rx checks on'}
             </Text>
-          </Pressable>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-            {activeItems.length > 0 ? (
-              <>
-                <Pressable onPress={() => setCompareOpen(true)} hitSlop={8}>
-                  <Text style={styles.quietStripLink}>Compare</Text>
-                </Pressable>
-                <View style={{ width: 1, height: 12, backgroundColor: '#99F6E4' }} />
-              </>
-            ) : null}
-            <Pressable onPress={() => setBaseCartOpen(true)} hitSlop={8}>
-              <Text style={styles.quietStripLink}>Preferences</Text>
-            </Pressable>
           </View>
-        </View>
+          <Text style={styles.quietStripLink}>Saved Basics ›</Text>
+        </Pressable>
 
         {/* TAB 1: Active Cart Grouped by Store */}
         {tab === 'active' ? (
@@ -1376,17 +1578,17 @@ export const CartV1Screen: React.FC = () => {
                 <Ionicons name="cart-outline" size={30} color="#94A3B8" />
                 <Text style={styles.emptyTitle}>Your active cart is empty</Text>
                 <Text style={styles.emptySub}>
-                  Load due refills &amp; essentials via Base Cart or add items with New Cart.
+                  Load due refills &amp; staples from Saved Basics, or start a fresh cart.
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
                   <Pressable
                     onPress={() => {
                       const added = rebuildBaseCart();
-                      showToast(added > 0 ? `Added ${added} refill(s) to Active Cart` : 'Base rules refreshed', 'success');
+                      showToast(added > 0 ? `Added ${added} refill(s) to Active Cart` : 'Saved basics refreshed', 'success');
                     }}
                     style={styles.buildBtn}
                   >
-                    <Text style={styles.buildBtnText}>Load Base Cart</Text>
+                    <Text style={styles.buildBtnText}>Load Saved Basics</Text>
                   </Pressable>
                   <Pressable onPress={openFreshCreateCart} style={[styles.buildBtn, { backgroundColor: '#0F766E' }]}>
                     <Text style={[styles.buildBtnText, { color: '#FFFFFF' }]}>+ New Cart</Text>
@@ -1607,16 +1809,63 @@ export const CartV1Screen: React.FC = () => {
                               </Text>
                             </Pressable>
 
-                            <View style={styles.qtyBox}>
-                              <Pressable onPress={() => updateBasketQty(item.id, -1)} hitSlop={6}>
-                                <Ionicons name="remove-circle-outline" size={22} color="#64748B" />
-                              </Pressable>
-                              <Text style={styles.qtyText}>{item.qty}</Text>
-                              <Pressable onPress={() => updateBasketQty(item.id, 1)} hitSlop={6}>
-                                <Ionicons name="add-circle-outline" size={22} color="#0F766E" />
-                              </Pressable>
-                              <Pressable onPress={() => removeBasketItem(item.id)} hitSlop={6} style={{ marginLeft: 6 }}>
-                                <Ionicons name="trash-outline" size={18} color="#EF4444" />
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                              <View style={styles.qtyBox}>
+                                <Pressable
+                                  onPress={() => updateBasketQty(item.id, -1)}
+                                  disabled={item.qty <= 1}
+                                  style={({ pressed }) => [
+                                    styles.qtyStepBtn,
+                                    item.qty <= 1 && { opacity: 0.4 },
+                                    pressed && item.qty > 1 && { opacity: 0.7 },
+                                  ]}
+                                  accessibilityRole="button"
+                                  accessibilityLabel="Decrease quantity"
+                                >
+                                  <Ionicons name="remove" size={16} color="#334155" />
+                                </Pressable>
+                                <Text style={styles.qtyText}>{item.qty}</Text>
+                                <Pressable
+                                  onPress={() => updateBasketQty(item.id, 1)}
+                                  style={({ pressed }) => [styles.qtyStepBtn, styles.qtyStepBtnPlus, pressed && { opacity: 0.7 }]}
+                                  accessibilityRole="button"
+                                  accessibilityLabel="Increase quantity"
+                                >
+                                  <Ionicons name="add" size={17} color="#FFFFFF" />
+                                </Pressable>
+                              </View>
+                              <Pressable
+                                onPress={() => {
+                                  Alert.alert(
+                                    `Remove ${item.name}?`,
+                                    'This removes the item from your active cart.',
+                                    [
+                                      { text: 'Cancel', style: 'cancel' },
+                                      {
+                                        text: 'Remove',
+                                        style: 'destructive',
+                                        onPress: () => removeBasketItem(item.id),
+                                      },
+                                    ]
+                                  );
+                                }}
+                                style={({ pressed }) => [
+                                  {
+                                    width: 34,
+                                    height: 34,
+                                    borderRadius: 17,
+                                    backgroundColor: '#FFF1F2',
+                                    borderWidth: 1,
+                                    borderColor: '#FECDD3',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  },
+                                  pressed && { opacity: 0.75 },
+                                ]}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Remove ${item.name}`}
+                              >
+                                <Ionicons name="trash-outline" size={16} color="#DC2626" />
                               </Pressable>
                             </View>
                           </View>
@@ -1851,16 +2100,18 @@ export const CartV1Screen: React.FC = () => {
         {/* TAB 2: Voice Notes (Active on Top + Previous 3 + History Toggle) */}
         {tab === 'requests' ? (
           <View style={{ gap: 10 }}>
-            <Pressable
-              onPress={() => {
-                const created = simulateIncomingVoiceNote();
-                showToast(`New voice note received from ${created.sender}`, 'info');
-              }}
-              style={styles.simulateBar}
-            >
-              <Ionicons name="mic-outline" size={16} color="#0F766E" />
-              <Text style={styles.simulateBarText}>Simulate Incoming WhatsApp Voice Note</Text>
-            </Pressable>
+            {__DEV__ ? (
+              <Pressable
+                onPress={() => {
+                  const created = simulateIncomingVoiceNote();
+                  showToast(`New voice note received from ${created.sender}`, 'info');
+                }}
+                style={styles.simulateBar}
+              >
+                <Ionicons name="mic-outline" size={16} color="#0F766E" />
+                <Text style={styles.simulateBarText}>+ Test WhatsApp Voice Note</Text>
+              </Pressable>
+            ) : null}
 
             {/* Active (Unparsed) Voice Notes on Top */}
             {pendingNotes.length > 0 ? (
@@ -1964,7 +2215,7 @@ export const CartV1Screen: React.FC = () => {
                           setPinPickerOpen(false);
                           setSelectedGeneric(null);
                           setOnDemandOpen(true);
-                          void handleRunPlatformSearch(note.transcript, notePin);
+                          void handleRunPlatformSearch(note.transcript, notePin, note.id);
                         }}
                         style={[
                           styles.buildBtn,
@@ -2771,7 +3022,7 @@ export const CartV1Screen: React.FC = () => {
                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                       <View style={{ flex: 1 }}>
                         <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#047857', letterSpacing: 0.4 }}>
-                          BIGGEST SAVING · 0 EXTRA CHECKS
+                          GENERIC ALTERNATIVES · ASK YOUR DOCTOR
                         </Text>
                         <Text style={{ fontSize: 13, fontWeight: '800', color: '#065F46', marginTop: 1 }}>
                           Save ~₹{totalGenSave} with {batchedCartGenericMatches.length} same-salt option{batchedCartGenericMatches.length === 1 ? '' : 's'}
@@ -2883,7 +3134,7 @@ export const CartV1Screen: React.FC = () => {
                                 openBrowserFromSheet({
                                   url: searchUrl,
                                   title: `${otherLabel} · ${displayName}`,
-                                  subtitle: 'Manual check (only runs when you tap)',
+                                  subtitle: 'Live store price check',
                                   platform: otherStore === 'tata_1mg' ? 'tata1mg' : 'amazon_pharmacy',
                                   pincode: selectedPin,
                                   canonicalId: item.canonicalId,
@@ -4058,7 +4309,7 @@ export const CartV1Screen: React.FC = () => {
                     setInAppBrowser({
                       url: 'https://www.1mg.com/cart',
                       title: 'Tata 1mg Session',
-                      subtitle: 'Sign out in Tata 1mg to test logged-out recovery',
+                      subtitle: 'Refresh or re-login to your Tata 1mg account',
                       platform: 'tata1mg',
                       showServiceabilityPrompt: false,
                       reopenCreateCart: false,
@@ -4091,14 +4342,27 @@ export const CartV1Screen: React.FC = () => {
                 : `pin-${pin}`;
             // Never auto-poison Firestore serviceability from a mobile-web guest/fallback screen.
             if (item.status === 'not_serviceable') return;
+            const stableCanonicalId =
+              item.task.canonicalId && !/^swap-\d+-\d+$/.test(item.task.canonicalId)
+                ? item.task.canonicalId
+                : toCanonicalSlugId(item.task.category, item.task.itemName);
+            const discoveryAliases = Array.from(
+              new Set(
+                [item.task.itemName, item.task.query, item.matchedTitle]
+                  .filter((v): v is string => Boolean(v && v.trim().length >= 2))
+                  .map((v) => v.trim())
+              )
+            );
             if (
-              item.task.canonicalId &&
               item.status === 'captured' &&
               item.price !== null &&
               /^https:\/\//i.test(item.sourceUrl)
             ) {
               catalogApi.submitSnapshot({
-                canonicalId: item.task.canonicalId,
+                canonicalId: stableCanonicalId,
+                itemName: item.task.itemName,
+                category: item.task.category,
+                aliases: discoveryAliases,
                 platform: item.task.platform,
                 subStore: item.subStoreLabel,
                 packLabel: item.matchedPack || item.task.packLabel || null,
@@ -4112,9 +4376,12 @@ export const CartV1Screen: React.FC = () => {
                 maxOrderQty: item.maxOrderQty,
                 sourceUrl: item.sourceUrl,
               });
-            } else if (item.task.canonicalId && item.status === 'out_of_stock') {
+            } else if (item.status === 'out_of_stock') {
               catalogApi.submitSnapshot({
-                canonicalId: item.task.canonicalId,
+                canonicalId: stableCanonicalId,
+                itemName: item.task.itemName,
+                category: item.task.category,
+                aliases: discoveryAliases,
                 platform: item.task.platform,
                 subStore: item.subStoreLabel,
                 packLabel: item.matchedPack || item.task.packLabel || null,
@@ -4449,7 +4716,62 @@ export const CartV1Screen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  scroll: { padding: 16, paddingBottom: 110, gap: 12 },
+  scroll: { padding: 16, paddingBottom: 120, gap: 12 },
+  cartHeroCard: {
+    borderRadius: 22,
+    padding: 18,
+    gap: 14,
+    ...SHADOWS.card,
+  },
+  cartHeroKicker: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: 'rgba(255,255,255,0.78)',
+    letterSpacing: 0.7,
+  },
+  cartHeroAmount: {
+    fontSize: 28,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.7,
+    marginTop: 2,
+  },
+  cartHeroPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+  },
+  cartHeroPillText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#0F766E',
+  },
+  cartHeroStats: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.16)',
+    paddingTop: 12,
+  },
+  cartHeroStatNum: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  cartHeroStatLbl: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: 'rgba(255,255,255,0.76)',
+  },
+  cartHeroDivider: {
+    width: 1,
+    height: 24,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+  },
   heroCard: { borderRadius: 18, padding: 16 },
   heroRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   heroKicker: { color: 'rgba(255,255,255,0.72)', fontSize: 11, fontWeight: '700', letterSpacing: 0.5 },
@@ -4628,8 +4950,31 @@ const styles = StyleSheet.create({
   cmpPrice: { fontSize: 16, fontWeight: '800', color: COLORS.obsidian },
   cmpSummary: { fontSize: 11.5, fontWeight: '600', color: '#334155', marginTop: 2 },
   cmpBullet: { fontSize: 11, color: '#475569' },
-  qtyBox: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  qtyText: { fontSize: 14, fontWeight: '700', color: COLORS.obsidian, minWidth: 16, textAlign: 'center' },
+  qtyBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 999,
+    padding: 3,
+    gap: 2,
+  },
+  qtyStepBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qtyStepBtnPlus: {
+    backgroundColor: '#0F766E',
+    borderColor: '#0F766E',
+  },
+  qtyText: { fontSize: 14, fontWeight: '800', color: COLORS.obsidian, minWidth: 28, textAlign: 'center' },
   simulateBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: 12, backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' },
   simulateBarText: { fontSize: 12.5, fontWeight: '700', color: '#047857' },
   voiceCard: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#F1F5F9', gap: 8 },
@@ -4811,8 +5156,8 @@ const styles = StyleSheet.create({
   doctorTipIconWrap: { width: 26, height: 26, borderRadius: 8, backgroundColor: '#DCFCE7', alignItems: 'center', justifyContent: 'center' },
   doctorTipTitle: { fontSize: 12.5, fontWeight: '700', color: '#065F46', lineHeight: 17 },
   doctorTipSub: { fontSize: 11.5, color: '#047857', fontWeight: '500', marginTop: 1, lineHeight: 16 },
-  inlineSheetBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15,23,42,0.48)', justifyContent: 'flex-end', zIndex: 40 },
-  swapSheetCard: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 4 },
+  inlineSheetBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15,23,42,0.52)', justifyContent: 'flex-end', zIndex: 100, elevation: 60 },
+  swapSheetCard: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 4, zIndex: 101, elevation: 62 },
   swapSheetIconCircle: { width: 34, height: 34, borderRadius: 11, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   detailsDisclosureRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
   detailsDisclosureBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },

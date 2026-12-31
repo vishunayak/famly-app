@@ -5,6 +5,7 @@ export type DetectedMessageLanguage =
   | 'hinglish'
   | 'hi_mr'
   | 'kn'
+  | 'tulu'
   | 'ta'
   | 'te'
   | 'ml'
@@ -59,6 +60,14 @@ const FILLER_PHRASES = [
   /\btanni\b/gi,
   /\btandu kodi\b/gi,
   /\bbeku\b/gi,
+  // Tulu (coastal Karnataka / Mangalore / Udupi)
+  /\bkadapu\b/gi,
+  /\bkadapule\b/gi,
+  /\bkadapud\b/gi,
+  /\bbodu\b/gi,
+  /\btheernd\b/gi,
+  /\btheernad\b/gi,
+  /\bkondopule\b/gi,
   // Tamil / Tanglish
   /\bmudinjiduchi\b/gi,
   /\bmudinjiruchu\b/gi,
@@ -99,7 +108,7 @@ const QUERY_SYNONYMS: Array<[RegExp, string]> = [
   [/(\b(dahi|curd|mosaru|thayir|perugu)\b|दही|ಮೊಸರು|தயிர்|పెరుగు)/i, 'Fresh Curd (Dahi)'],
   [/(\b(atta|aata|wheat atta|chakki atta|godhi hittu)\b|आटा|आत्ता|गव्हाचे पीठ|ಗೋಧಿ ಹಿಟ್ಟು|கோதுமை மாவு|గోధుమ పిండి)/i, 'Whole Wheat Atta'],
   [/(\b(palak|spinach|palak soppu|keerai)\b|पालक|ಪಾಲಕ್|கீரை|పాలకూర)/i, 'Fresh Spinach (Palak)'],
-  [/(\b(doodh|dudh|milk|haalu|paal|paalu)\b|दूध|ಹಾಲು|பால்|పాలు)/i, 'Fresh Milk'],
+  [/(\b(doodh|dudh|milk|haalu|paal|paalu|per|peer)\b|दूध|ಹಾಲು|பால்|పాలు)/i, 'Fresh Milk'],
   [/(\b(namak|salt|meeth|uppu)\b|नमक|मीठ|ಉಪ್ಪು|உப்பு|ఉప్పు)/i, 'Salt'],
   [/(\b(alsi|flax|flaxseed|flaxseeds|agase)\b|अलसी|ಅಗಸೆ)/i, 'Flaxseeds (Alsi)'],
   [/(\b(adrak|ginger|aale|shunti|inji|allam)\b|अदरक|आले|ಶುಂಠಿ|இஞ்சி|అల్లం)/i, 'Fresh Ginger'],
@@ -108,6 +117,8 @@ const QUERY_SYNONYMS: Array<[RegExp, string]> = [
   [/(\b(kela|banana|bananas|balehannu|vazhapazham|aratipandu)\b|केला|केळी|ಬಾಳೆಹಣ್ಣು|வாழைப்பழம்|అరటిపండు)/i, 'Bananas'],
   [/(\b(aloo|batata|potato|potatoes|urulaikizhangu|bangaladumpa)\b|आलू|बटाटा|ಆಲೂಗಡ್ಡೆ|உருளைக்கிழங்கு|బంగాళదుంప)/i, 'Potatoes'],
 ];
+
+const TULU_HINTS = /\b(kadapule|kadapud|kadapu|bodu|theernd|theernad|kondopule|kudupule)\b/i;
 
 const ROMAN_INDIC_HINTS =
   /\b(mangwa|bhej|khatam|chahiye|pahije|pathva|dahi|palak|alsi|doodh|namak|atta|aata|goli|beku|kalisi|kalsu|mugide|mosaru|haalu|venum|anuppu|thayir|kavali|pampinchu|perugu|ayipoyindi)\b/i;
@@ -121,6 +132,7 @@ export function detectMessageLanguage(rawQuery: string): DetectedMessageLanguage
   if (/[\u0A80-\u0AFF]/.test(s)) return 'gu';
   if (/[\u0980-\u09FF]/.test(s)) return 'bn';
   if (/[\u0900-\u097F]/.test(s)) return 'hi_mr';
+  if (TULU_HINTS.test(s)) return 'tulu';
   if (ROMAN_INDIC_HINTS.test(s)) return 'hinglish';
   return 'en';
 }
