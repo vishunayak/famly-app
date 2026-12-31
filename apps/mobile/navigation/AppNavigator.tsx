@@ -30,11 +30,11 @@ export const AppNavigator: React.FC = () => {
   }
   const dockBottom = Math.max(insets.bottom, Platform.OS === 'web' ? 10 : 12);
   return (
-  <View style={{ flex: 1 }}>
+  <View style={{ flex: 1, backgroundColor: COLORS.background }}>
   <Tab.Navigator
     screenOptions={({ route }) => ({
       headerShown: false,
-      tabBarActiveTintColor: route.name === 'EmergencyTab' ? COLORS.coral : COLORS.primary,
+      tabBarActiveTintColor: route.name === 'EmergencyTab' ? '#BE123C' : COLORS.primary,
       tabBarInactiveTintColor: '#64748B',
       tabBarShowLabel: true,
       tabBarLabelStyle: {
@@ -149,17 +149,18 @@ const styles = StyleSheet.create({
     right: 12,
     bottom: Platform.OS === 'web' ? 10 : 12,
     height: 66,
-    backgroundColor: 'rgba(255, 255, 255, 0.97)',
-    borderRadius: 26,
-    borderTopWidth: 1,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
+    borderRadius: 28,
+    borderTopWidth: 1.5,
     borderWidth: 1,
-    borderColor: '#E5ECE9',
+    borderTopColor: 'rgba(255, 255, 255, 0.98)',
+    borderColor: 'rgba(15, 118, 110, 0.14)',
     paddingHorizontal: 8,
-    shadowColor: '#072220',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.08,
-    shadowRadius: 20,
-    elevation: 6,
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.14,
+    shadowRadius: 24,
+    elevation: 9,
   },
   iconPill: {
     width: 46,
@@ -169,9 +170,13 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   iconPillActive: {
-    backgroundColor: '#E6F7F4',
+    backgroundColor: '#E3F6F1',
+    borderWidth: 1,
+    borderColor: 'rgba(15, 118, 110, 0.16)',
   },
   iconPillEmergency: {
     backgroundColor: '#FFF1F3',
+    borderWidth: 1,
+    borderColor: 'rgba(225, 29, 72, 0.18)',
   },
 });

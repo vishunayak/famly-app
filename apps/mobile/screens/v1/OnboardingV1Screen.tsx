@@ -11,7 +11,6 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Path } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../../context/AppContext';
 import { useFamlyV1 } from '../../context/FamlyV1Context';
@@ -64,7 +63,7 @@ export const OnboardingV1Screen: React.FC = () => {
   const [inviteCodeInput, setInviteCodeInput] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
-  const [focusedField, setFocusedField] = useState<'name' | 'phone' | 'otp' | null>(null);
+  const [focusedField, setFocusedField] = useState<'name' | 'phone' | 'otp' | 'invite' | null>(null);
   const [parentLinked, setParentLinked] = useState(false);
   const [selectedRelation, setSelectedRelation] = useState('');
   const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
@@ -613,148 +612,255 @@ export const OnboardingV1Screen: React.FC = () => {
   );
 
   if (step === 1) {
+    const canSubmit = joinMode
+      ? inviteCodeInput.trim().length >= 4
+      : childName.trim().length >= 2 && childPhone.replace(/\D/g, '').length >= 10;
+
     return (
-      <View style={{ flex: 1, backgroundColor: '#F5F7F6' }}>
+      <LinearGradient
+        colors={['#073E39', '#0B635A', '#128577', '#C9E5DD', '#E4F1ED']}
+        locations={[0, 0.17, 0.33, 0.56, 0.90]}
+        start={{ x: 0.15, y: 0 }}
+        end={{ x: 0.85, y: 1 }}
+        style={{ flex: 1 }}
+      >
+        {/* Soft Decorative Glossy Aurora Glow Orbs */}
+        <View pointerEvents="none" style={styles.orbTopRight} />
+        <View pointerEvents="none" style={styles.orbMidLeft} />
+
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={{ flex: 1 }}
         >
           <ScrollView
-            contentContainerStyle={{ flexGrow: 1, paddingBottom: 32 }}
+            contentContainerStyle={styles.loginScroll}
             showsVerticalScrollIndicator={false}
             keyboardShouldPersistTaps="handled"
             bounces={false}
           >
-            {/* Option A: Seamless Deep-Teal to Emerald Curved Wave Hero */}
-            <LinearGradient
-              colors={['#074A45', '#0D8576', '#12B588']}
-              start={{ x: 0.05, y: 0 }}
-              end={{ x: 0.95, y: 1 }}
-              style={styles.waveHero}
-            >
-              <SafeAreaView edges={['top']}>
-                {/* Minimal translucent top bar (dots + Skip) */}
-                <View style={styles.waveTopBar}>
-                  <View style={{ width: 42 }} />
-                  <View style={styles.dotsRow}>
-                    {[1, 2, 3].map((d) => (
-                      <View
-                        key={d}
-                        style={[
-                          styles.dot,
-                          { backgroundColor: 'rgba(255,255,255,0.34)' },
-                          d === 1 && { width: 22, backgroundColor: '#FFFFFF' },
-                        ]}
-                      />
-                    ))}
-                  </View>
-                  <Pressable
-                    onPress={() => {
-                      completeOnboarding();
-                      showToast('Jumped straight into demo', 'info');
-                    }}
-                    hitSlop={10}
-                    style={{ width: 42, alignItems: 'flex-end' }}
+            <SafeAreaView edges={['top']}>
+              {/* Minimal floating glass top bar */}
+              <View style={styles.waveTopBar}>
+                <View style={styles.stepPillBadge}>
+                  <View style={styles.stepPillDot} />
+                  <Text style={styles.stepPillText}>Step 1 of 3</Text>
+                </View>
+                <Pressable
+                  onPress={() => {
+                    completeOnboarding();
+                    showToast('Jumped straight into demo', 'info');
+                  }}
+                  hitSlop={10}
+                  style={({ pressed }) => [styles.skipPillBtn, pressed && { opacity: 0.72 }]}
+                >
+                  <Text style={styles.waveSkipText}>Skip</Text>
+                </Pressable>
+              </View>
+
+              {/* Floating Glossy Emblem + True Brand White/Mint/Gold Wordmark */}
+              <View style={styles.waveBrandBlock}>
+                <View style={styles.brandHalo}>
+                  <LinearGradient
+                    colors={['#1CC4B0', '#0F766E', '#09504A']}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 1 }}
+                    style={styles.brandTileWrap}
                   >
-                    <Text style={styles.waveSkipText}>Skip</Text>
-                  </Pressable>
+                    <View style={styles.brandSpecularSheen} />
+                    <FamlyEmblem size={60} />
+                  </LinearGradient>
                 </View>
 
-                {/* Pure floating Concept B emblem — zero box, zero ring */}
-                <View style={styles.waveBrandBlock}>
-                  <FamlyEmblem size={92} />
-                  <Text style={styles.waveWordmark}>
-                    Famly<Text style={{ color: '#A7F3D0', fontWeight: '600' }}>Nest</Text>
-                    <Text style={{ color: '#FCD34D' }}>.</Text>
-                  </Text>
-                  <Text style={styles.waveTagline}>
-                    Your whole family's care, under one nest.
-                  </Text>
+                <Text style={styles.waveWordmark}>
+                  Famly<Text style={{ color: '#A7F3D0', fontWeight: '700' }}>Nest</Text>
+                  <Text style={{ color: '#FCD34D' }}>.</Text>
+                </Text>
+                <Text style={styles.waveTagline}>
+                  Your whole family&apos;s care, under one nest.
+                </Text>
+
+                {/* Single Unified Frosted Glass Pillar Ribbon (no 3 separate boxes!) */}
+                <View style={styles.pillarRibbon}>
+                  <View style={styles.pillarItem}>
+                    <View style={[styles.pillarDotIcon, { backgroundColor: 'rgba(16, 185, 129, 0.24)' }]}>
+                      <Ionicons name="mic" size={12} color="#6EE7B7" />
+                    </View>
+                    <Text style={styles.pillarTitle} numberOfLines={1}>Voice to Cart</Text>
+                    <Text style={styles.pillarSub} numberOfLines={1}>Via WhatsApp</Text>
+                  </View>
+
+                  <View style={styles.pillarDivider} />
+
+                  <View style={styles.pillarItem}>
+                    <View style={[styles.pillarDotIcon, { backgroundColor: 'rgba(56, 189, 248, 0.22)' }]}>
+                      <Ionicons name="shield-checkmark" size={12} color="#7DD3FC" />
+                    </View>
+                    <Text style={styles.pillarTitle} numberOfLines={1}>Health-Safe</Text>
+                    <Text style={styles.pillarSub} numberOfLines={1}>Diet, Rx &amp; Price</Text>
+                  </View>
+
+                  <View style={styles.pillarDivider} />
+
+                  <View style={styles.pillarItem}>
+                    <View style={[styles.pillarDotIcon, { backgroundColor: 'rgba(251, 191, 36, 0.22)' }]}>
+                      <Ionicons name="qr-code" size={12} color="#FDE68A" />
+                    </View>
+                    <Text style={styles.pillarTitle} numberOfLines={1}>Emergency QR</Text>
+                    <Text style={styles.pillarSub} numberOfLines={1}>Scan for help</Text>
+                  </View>
                 </View>
-              </SafeAreaView>
+              </View>
+            </SafeAreaView>
 
-              {/* Soft organic curved wave transitioning into off-white */}
-              <Svg
-                width="100%"
-                height={52}
-                viewBox="0 0 390 52"
-                preserveAspectRatio="none"
-                style={styles.waveSvg}
-              >
-                <Path
-                  d="M0 24 Q95 52, 200 28 T390 16 L390 52 L0 52 Z"
-                  fill="rgba(255,255,255,0.28)"
-                />
-                <Path
-                  d="M0 30 Q105 56, 210 32 T390 22 L390 52 L0 52 Z"
-                  fill="#F5F7F6"
-                />
-              </Svg>
-            </LinearGradient>
-
-            {/* Clean Elevated White Login Card overlapping below the wave */}
+            {/* Crisp Floating Glossy Auth Card lifted clearly above seafoam floor */}
             <View style={styles.waveCardWrap}>
-              <View style={styles.loginCard}>
+              <LinearGradient
+                colors={['rgba(255, 255, 255, 0.96)', 'rgba(247, 252, 250, 0.93)']}
+                start={{ x: 0.1, y: 0 }}
+                end={{ x: 0.9, y: 1 }}
+                style={styles.loginCard}
+              >
+                {/* Subtle Segmented Toggle when not in OTP step */}
+                {!otpSent ? (
+                  <View style={styles.authModeTrack}>
+                    <Pressable
+                      onPress={() => {
+                        setFocusedField(null);
+                        setJoinMode(false);
+                      }}
+                      style={[
+                        styles.authModeTab,
+                        !joinMode && styles.authModeTabActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.authModeText,
+                          !joinMode && styles.authModeTextActive,
+                        ]}
+                      >
+                        Set Up
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        setFocusedField(null);
+                        setJoinMode(true);
+                      }}
+                      style={[
+                        styles.authModeTab,
+                        joinMode && styles.authModeTabActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.authModeText,
+                          joinMode && styles.authModeTextActive,
+                        ]}
+                      >
+                        Join
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+
                 <View style={[styles.loginCardHeader, { alignItems: 'center' }]}>
-                  <Text style={styles.loginKicker}>
-                    {otpSent ? 'VERIFY NUMBER' : 'GET STARTED'}
-                  </Text>
                   <Text style={styles.loginCardTitle}>
-                    {otpSent ? 'Enter the 4-digit code' : 'Welcome home'}
+                    {otpSent
+                      ? 'Verify your number'
+                      : joinMode
+                      ? 'Join with an invite'
+                      : 'Welcome home'}
                   </Text>
-                  {otpSent ? (
-                    <Text style={[styles.loginCardSub, { textAlign: 'center' }]}>
-                      Sent via SMS to +91 {childPhone.replace(/\D/g, '')}
-                    </Text>
-                  ) : null}
+                  <Text style={[styles.loginCardSub, { textAlign: 'center' }]} numberOfLines={2}>
+                    {otpSent
+                      ? `Enter the 4-digit code sent to +91 ${childPhone.replace(/\D/g, '')}`
+                      : joinMode
+                      ? 'Enter the 6-character code shared by your sibling.'
+                      : 'Set up shared care for your parents & loved ones.'}
+                  </Text>
                 </View>
 
                 {!otpSent ? (
-                  <>
-                    <View
-                      style={[
-                        styles.inputShell,
-                        focusedField === 'name' && styles.inputShellFocused,
-                      ]}
-                    >
-                      <Ionicons
-                        name="person-outline"
-                        size={17}
-                        color={focusedField === 'name' ? '#0F766E' : '#94A3B8'}
-                      />
-                      <TextInput
-                        value={childName}
-                        onChangeText={(txt) => setChildInfo(txt, childPhone)}
-                        onFocus={() => setFocusedField('name')}
-                        onBlur={() => setFocusedField(null)}
-                        placeholder="Your first name"
-                        placeholderTextColor={COLORS.textMuted}
-                        autoCapitalize="words"
-                        style={styles.shellInput}
-                      />
-                    </View>
+                  <View style={{ gap: 14 }}>
+                    <View style={styles.inputsSlot}>
+                      {joinMode ? (
+                        <View style={{ gap: 10 }}>
+                          <View
+                            style={[
+                              styles.inputShell,
+                              styles.inviteInputShell,
+                              focusedField === 'invite' && styles.inputShellFocused,
+                            ]}
+                          >
+                            <Ionicons name="key" size={18} color="#0F766E" />
+                            <TextInput
+                              value={inviteCodeInput}
+                              onChangeText={(t) => setInviteCodeInput(t.toUpperCase().slice(0, 8))}
+                              onFocus={() => setFocusedField('invite')}
+                              onBlur={() => setFocusedField(null)}
+                              placeholder="6-character code (e.g. NEST4K)"
+                              placeholderTextColor="#728886"
+                              autoCapitalize="characters"
+                              style={[styles.shellInput, { letterSpacing: 1.8, fontWeight: '800' }]}
+                            />
+                          </View>
+                          <View style={styles.inviteInfoBox}>
+                            <Ionicons name="checkmark-circle-outline" size={16} color="#0F766E" />
+                            <Text style={styles.inviteInfoText}>
+                              Name &amp; phone fill in automatically from the invite.
+                            </Text>
+                          </View>
+                        </View>
+                      ) : (
+                        <View style={{ gap: 10 }}>
+                          <View
+                            style={[
+                              styles.inputShell,
+                              focusedField === 'name' && styles.inputShellFocused,
+                            ]}
+                          >
+                            <Ionicons
+                              name="person-outline"
+                              size={18}
+                              color={focusedField === 'name' ? '#0F766E' : '#728886'}
+                            />
+                            <TextInput
+                              value={childName}
+                              onChangeText={(txt) => setChildInfo(txt, childPhone)}
+                              onFocus={() => setFocusedField('name')}
+                              onBlur={() => setFocusedField(null)}
+                              placeholder="Your first name"
+                              placeholderTextColor="#8AA09D"
+                              autoCapitalize="words"
+                              style={styles.shellInput}
+                            />
+                          </View>
 
-                    <View
-                      style={[
-                        styles.inputShell,
-                        focusedField === 'phone' && styles.inputShellFocused,
-                      ]}
-                    >
-                      <View style={styles.ccInline}>
-                        <Text style={styles.ccInlineText}>+91</Text>
-                      </View>
-                      <View style={styles.ccDivider} />
-                      <TextInput
-                        value={childPhone}
-                        onChangeText={(txt) => setChildInfo(childName, txt)}
-                        onFocus={() => setFocusedField('phone')}
-                        onBlur={() => setFocusedField(null)}
-                        keyboardType="phone-pad"
-                        maxLength={12}
-                        placeholder="Mobile number"
-                        placeholderTextColor={COLORS.textMuted}
-                        style={styles.shellInput}
-                      />
+                          <View
+                            style={[
+                              styles.inputShell,
+                              focusedField === 'phone' && styles.inputShellFocused,
+                            ]}
+                          >
+                            <View style={styles.ccInline}>
+                              <Text style={styles.ccInlineText}>+91</Text>
+                            </View>
+                            <View style={styles.ccDivider} />
+                            <TextInput
+                              value={childPhone}
+                              onChangeText={(txt) => setChildInfo(childName, txt)}
+                              onFocus={() => setFocusedField('phone')}
+                              onBlur={() => setFocusedField(null)}
+                              keyboardType="phone-pad"
+                              maxLength={12}
+                              placeholder="Mobile number"
+                              placeholderTextColor="#8AA09D"
+                              style={styles.shellInput}
+                            />
+                          </View>
+                        </View>
+                      )}
                     </View>
 
                     <Pressable
@@ -775,64 +881,19 @@ export const OnboardingV1Screen: React.FC = () => {
                         }
                         void handleSendChildOtp();
                       }}
-                      disabled={
-                        joinMode
-                          ? inviteCodeInput.trim().length < 4
-                          : childName.trim().length < 2 ||
-                            childPhone.replace(/\D/g, '').length < 10
-                      }
+                      disabled={!canSubmit}
                       style={({ pressed }) => [
                         styles.loginPrimaryBtn,
-                        (joinMode
-                          ? inviteCodeInput.trim().length < 4
-                          : childName.trim().length < 2 ||
-                            childPhone.replace(/\D/g, '').length < 10) &&
-                          styles.loginPrimaryBtnDisabled,
-                        pressed && { opacity: 0.9, transform: [{ scale: 0.99 }] },
+                        !canSubmit && styles.loginPrimaryBtnDisabled,
+                        pressed && canSubmit && { opacity: 0.92, transform: [{ scale: 0.988 }] },
                       ]}
                     >
                       <Text style={styles.loginPrimaryBtnText}>
-                        {joinMode ? 'Join FamlyNest' : 'Send One-Time Code'}
+                        {joinMode ? 'Join with Code' : 'Continue with OTP'}
                       </Text>
                       <Ionicons name="arrow-forward" size={17} color="#FFFFFF" />
                     </Pressable>
-
-                    {joinMode ? (
-                      <View style={{ gap: 4 }}>
-                        <View
-                          style={[
-                            styles.inputShell,
-                            { marginTop: 2, borderColor: '#99F6E4', backgroundColor: '#F0FDFA' },
-                          ]}
-                        >
-                          <Ionicons name="key-outline" size={16} color="#0F766E" />
-                          <TextInput
-                            value={inviteCodeInput}
-                            onChangeText={(t) => setInviteCodeInput(t.toUpperCase().slice(0, 8))}
-                            placeholder="6-character invite code (e.g. NEST4K)"
-                            placeholderTextColor="#64748B"
-                            autoCapitalize="characters"
-                            style={styles.shellInput}
-                          />
-                        </View>
-                        <Text style={{ fontSize: 11, color: '#64748B', textAlign: 'center' }}>
-                          Name &amp; phone are pre-filled automatically from your invite.
-                        </Text>
-                      </View>
-                    ) : null}
-
-                    <Pressable
-                      onPress={() => setJoinMode((v) => !v)}
-                      style={{ alignSelf: 'center', paddingVertical: 4 }}
-                      hitSlop={8}
-                    >
-                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#0F766E' }}>
-                        {joinMode
-                          ? '← Start a new FamlyNest'
-                          : 'Join with an invite code'}
-                      </Text>
-                    </Pressable>
-                  </>
+                  </View>
                 ) : (
                   <>
                     <View style={styles.field}>
@@ -845,7 +906,7 @@ export const OnboardingV1Screen: React.FC = () => {
                           }}
                           hitSlop={8}
                         >
-                          <Text style={{ fontSize: 12, fontWeight: '700', color: '#0F766E' }}>
+                          <Text style={{ fontSize: 12, fontWeight: '800', color: '#0F766E' }}>
                             Change number
                           </Text>
                         </Pressable>
@@ -879,7 +940,7 @@ export const OnboardingV1Screen: React.FC = () => {
                       style={({ pressed }) => [
                         styles.loginPrimaryBtn,
                         otpCode.length < 4 && styles.loginPrimaryBtnDisabled,
-                        pressed && { opacity: 0.9 },
+                        pressed && otpCode.length >= 4 && { opacity: 0.92, transform: [{ scale: 0.988 }] },
                       ]}
                     >
                       <Ionicons name="checkmark-circle-outline" size={18} color="#FFFFFF" />
@@ -897,12 +958,13 @@ export const OnboardingV1Screen: React.FC = () => {
                   </>
                 )}
 
-                <View style={styles.waveTrustRow}>
-                  <Ionicons name="lock-closed" size={12} color="#64748B" />
-                  <Text style={styles.waveTrustText}>
-                    No app needed for family · You stay in control
-                  </Text>
-                </View>
+              </LinearGradient>
+
+              <View style={styles.waveTrustRow}>
+                <Ionicons name="lock-closed" size={12} color="#0F766E" />
+                <Text style={styles.waveTrustText}>
+                  Zero apps for parents · Private, family-only care
+                </Text>
               </View>
 
               {__DEV__ && authAdapter.mode === 'mock' ? (
@@ -912,17 +974,17 @@ export const OnboardingV1Screen: React.FC = () => {
                     completeOnboarding();
                     showToast('Entered preview mode', 'info');
                   }}
-                  style={styles.demoLinkBtn}
+                  style={({ pressed }) => [styles.demoLinkBtn, pressed && { opacity: 0.72 }]}
                 >
                   <Text style={styles.demoLinkText}>
-                    Skip setup (preview) →
+                    Explore preview mode →
                   </Text>
                 </Pressable>
               ) : null}
             </View>
           </ScrollView>
         </KeyboardAvoidingView>
-      </View>
+      </LinearGradient>
     );
   }
 
@@ -982,84 +1044,267 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
+  loginScroll: {
+    flexGrow: 1,
+    justifyContent: 'flex-start',
+    paddingBottom: 28,
+  },
+  orbTopRight: {
+    position: 'absolute',
+    top: -80,
+    right: -70,
+    width: 240,
+    height: 240,
+    borderRadius: 120,
+    backgroundColor: 'rgba(52, 211, 153, 0.18)',
+  },
+  orbMidLeft: {
+    position: 'absolute',
+    top: 230,
+    left: -100,
+    width: 220,
+    height: 220,
+    borderRadius: 110,
+    backgroundColor: 'rgba(167, 243, 208, 0.14)',
+  },
+  stepPillBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 5.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+  },
+  stepPillDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#6EE7B7',
+  },
+  stepPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  skipPillBtn: {
+    paddingHorizontal: 13,
+    paddingVertical: 5.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
+  },
   waveHero: {
     position: 'relative',
-    paddingBottom: 42,
-    overflow: 'hidden',
+    paddingBottom: 14,
   },
   waveTopBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: SPACING.lg,
-    paddingTop: 8,
+    paddingTop: 10,
     paddingBottom: 4,
   },
   waveSkipText: {
-    fontSize: 13.5,
+    fontSize: 12.5,
     fontWeight: '700',
-    color: 'rgba(255,255,255,0.86)',
+    color: '#ECFDF5',
   },
   waveBrandBlock: {
     alignItems: 'center',
-    paddingTop: 22,
-    paddingBottom: 34,
+    paddingTop: 18,
+    paddingBottom: 16,
     paddingHorizontal: 24,
   },
+  brandHalo: {
+    padding: 8,
+    borderRadius: 32,
+    backgroundColor: 'rgba(255, 255, 255, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.30)',
+  },
+  brandTileWrap: {
+    width: 78,
+    height: 78,
+    borderRadius: 24,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.55)',
+    borderColor: 'rgba(255, 255, 255, 0.28)',
+    shadowColor: '#042F2E',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.30,
+    shadowRadius: 20,
+    elevation: 7,
+  },
+  brandSpecularSheen: {
+    position: 'absolute',
+    top: -16,
+    left: -12,
+    right: -12,
+    height: 44,
+    borderRadius: 24,
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+  },
   waveWordmark: {
-    fontSize: 34,
-    fontWeight: '800',
+    fontSize: 36,
+    fontWeight: '900',
     color: '#FFFFFF',
-    letterSpacing: -0.9,
-    marginTop: 12,
+    letterSpacing: -1.1,
+    marginTop: 14,
   },
   waveTagline: {
     fontSize: 14.5,
     fontWeight: '500',
-    color: 'rgba(255,255,255,0.88)',
+    color: 'rgba(236, 253, 245, 0.90)',
     textAlign: 'center',
-    marginTop: 5,
+    marginTop: 4,
   },
-  waveSvg: {
-    position: 'absolute',
-    bottom: -1,
-    left: 0,
-    right: 0,
+  pillarRibbon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    marginTop: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 6,
+    borderRadius: 20,
+    backgroundColor: 'rgba(4, 42, 38, 0.34)',
+    borderWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.26)',
+    borderColor: 'rgba(167, 243, 208, 0.22)',
+  },
+  pillarItem: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    gap: 2,
+  },
+  pillarDotIcon: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  pillarDivider: {
+    width: 1,
+    height: 36,
+    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+  },
+  pillarTitle: {
+    fontSize: 10.8,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    textAlign: 'center',
+  },
+  pillarSub: {
+    fontSize: 9.2,
+    fontWeight: '600',
+    color: 'rgba(209, 250, 229, 0.84)',
+    textAlign: 'center',
   },
   waveCardWrap: {
-    paddingHorizontal: SPACING.lg,
-    marginTop: -6,
-    gap: 10,
+    paddingHorizontal: 18,
+    marginTop: 10,
+    marginBottom: 12,
+    gap: 12,
+  },
+  inputsSlot: {
+    minHeight: 114,
+  },
+  inviteInfoBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    height: 52,
+    paddingHorizontal: 14,
+    borderRadius: 15,
+    backgroundColor: 'rgba(15, 118, 110, 0.06)',
+    borderWidth: 1,
+    borderColor: 'rgba(15, 118, 110, 0.14)',
+  },
+  inviteInfoText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#3A5552',
+    lineHeight: 16.5,
+  },
+  authModeTrack: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(15, 118, 110, 0.07)',
+    borderWidth: 1,
+    borderColor: 'rgba(15, 118, 110, 0.10)',
+    borderRadius: 14,
+    padding: 4,
+    gap: 4,
+  },
+  authModeTab: {
+    flex: 1,
+    height: 37,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  authModeTabActive: {
+    backgroundColor: 'rgba(255, 255, 255, 0.92)',
+    borderWidth: 1,
+    borderColor: 'rgba(15, 118, 110, 0.10)',
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.09,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  authModeText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#46615E',
+  },
+  authModeTextActive: {
+    fontWeight: '800',
+    color: '#0B1F1E',
   },
   waveTrustRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
-    paddingTop: 4,
+    paddingTop: 2,
   },
   waveTrustText: {
     fontSize: 11.5,
-    fontWeight: '500',
-    color: '#64748B',
+    fontWeight: '600',
+    color: '#4E6663',
     textAlign: 'center',
   },
   loginCard: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 22,
-    gap: 14,
-    borderWidth: 1,
-    borderColor: '#DDF3EA',
-    shadowColor: '#0F766E',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.08,
+    borderRadius: 26,
+    paddingHorizontal: 18,
+    paddingVertical: 18,
+    gap: 12,
+    overflow: 'hidden',
+    borderWidth: 1.2,
+    borderTopColor: 'rgba(255, 255, 255, 0.98)',
+    borderLeftColor: 'rgba(255, 255, 255, 0.90)',
+    borderRightColor: 'rgba(15, 118, 110, 0.16)',
+    borderBottomColor: 'rgba(15, 118, 110, 0.22)',
+    shadowColor: '#0B4F4A',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.14,
     shadowRadius: 24,
-    elevation: 4,
+    elevation: 7,
   },
   loginCardHeader: {
     gap: 3,
-    marginBottom: 2,
+    paddingHorizontal: 4,
   },
   loginKicker: {
     fontSize: 10.5,
@@ -1068,37 +1313,48 @@ const styles = StyleSheet.create({
     letterSpacing: 0.9,
   },
   loginCardTitle: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: '#0F172A',
+    fontSize: 21,
+    fontWeight: '900',
+    color: '#0B1F1E',
     letterSpacing: -0.4,
   },
   loginCardSub: {
     fontSize: 12.8,
-    color: '#64748B',
+    color: '#4E6663',
     lineHeight: 18,
-    marginTop: 2,
+    marginTop: 1,
   },
   inputShell: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 14,
-    borderWidth: 1.5,
-    borderColor: '#E2E8F0',
+    backgroundColor: 'rgba(255, 255, 255, 0.84)',
+    borderRadius: 15,
+    borderWidth: 1.2,
+    borderTopColor: 'rgba(255, 255, 255, 0.96)',
+    borderColor: 'rgba(15, 118, 110, 0.14)',
     paddingHorizontal: 14,
     height: 52,
   },
+  inviteInputShell: {
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
+    borderColor: '#7AC8B7',
+  },
   inputShellFocused: {
+    borderWidth: 1.5,
     borderColor: '#0F766E',
-    backgroundColor: '#FFFFFF',
+    backgroundColor: 'rgba(255, 255, 255, 0.96)',
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 10,
+    elevation: 2,
   },
   shellInput: {
     flex: 1,
     fontSize: 15,
     fontWeight: '600',
-    color: '#0F172A',
+    color: '#0B1F1E',
     paddingVertical: 0,
   },
   ccInline: {
@@ -1112,7 +1368,7 @@ const styles = StyleSheet.create({
   ccDivider: {
     width: 1,
     height: 22,
-    backgroundColor: '#CBD5E1',
+    backgroundColor: '#CBDAD6',
   },
   otpShell: {
     justifyContent: 'center',
@@ -1123,25 +1379,30 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 14,
     textAlign: 'center',
-    color: '#0F172A',
+    color: '#0B1F1E',
   },
   loginPrimaryBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    height: 52,
-    borderRadius: 14,
+    height: 54,
+    borderRadius: 16,
     backgroundColor: '#0F766E',
-    marginTop: 4,
+    borderWidth: 1,
+    borderTopColor: '#2DD4BF',
+    borderColor: '#0D655E',
+    marginTop: 2,
     shadowColor: '#0F766E',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.24,
-    shadowRadius: 12,
-    elevation: 4,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.28,
+    shadowRadius: 16,
+    elevation: 5,
   },
   loginPrimaryBtnDisabled: {
-    backgroundColor: '#94A3B8',
+    backgroundColor: 'rgba(15, 118, 110, 0.42)',
+    borderTopColor: 'rgba(255, 255, 255, 0.25)',
+    borderColor: 'rgba(15, 118, 110, 0.20)',
     shadowOpacity: 0,
     elevation: 0,
   },

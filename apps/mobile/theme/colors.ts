@@ -15,50 +15,93 @@ export const COLORS = {
   obsidianSoft: '#123331',
   obsidianCard: '#153A37',
 
+  // Signature Forest-Teal Glass palette (synced with FamlyNest video visual identity)
+  forestCanvas: '#072421',
+  forestCard: '#0B3B36',
+  forestInner: '#124E47',
+  forestDarkGlass: 'rgba(6, 26, 24, 0.58)',
+  forestBorder: 'rgba(110, 231, 183, 0.28)',
+  forestBorderStrong: 'rgba(110, 231, 183, 0.48)',
+  forestMintText: '#A7F3D0',
+  forestKicker: '#6EE7B7',
+  forestSoftText: '#D1FAE5',
+  forestGoldText: '#FDE68A',
+  forestGoldBg: 'rgba(180, 83, 9, 0.26)',
+  forestGoldBorder: 'rgba(251, 191, 36, 0.50)',
+  forestEmeraldBg: 'rgba(16, 185, 129, 0.20)',
+  forestEmeraldBorder: '#34D399',
+  forestRoseBg: 'rgba(185, 28, 28, 0.28)',
+  forestRoseBorder: 'rgba(252, 165, 165, 0.52)',
+  forestRoseText: '#FCA5A5',
+  forestSkyBg: 'rgba(14, 165, 233, 0.20)',
+  forestSkyBorder: 'rgba(125, 211, 252, 0.45)',
+  forestSkyText: '#BAE6FD',
+
   // Secondary emerald
   emerald: '#059669',
   emeraldLight: '#E8FBF3',
 
-  // Surfaces & canvas
-  background: '#F3F6F4',
+  // Surfaces & canvas (Glossy, Sleek & Trendy Light Porcelain-Mint)
+  background: '#F4F8F7',
   surface: '#FFFFFF',
-  surfaceMuted: '#EDF1EF',
-  surfaceWarm: '#FCF8F2',
-  glass: 'rgba(255, 255, 255, 0.88)',
+  surfaceMuted: '#EDF3F1',
+  surfaceWarm: '#FCF9F2',
+  cardBorder: 'rgba(15, 118, 110, 0.10)',
+  pillBorder: 'rgba(15, 118, 110, 0.14)',
+  specularTop: 'rgba(255, 255, 255, 0.96)',
+  ivoryGoldBg: '#FFFDF4',
+  ivoryGoldBorder: '#F7DF9A',
+  ivoryGoldText: '#92400E',
+  railEmerald: '#0D9488',
+  railSky: '#0284C7',
+  railAmber: '#D97706',
+  railViolet: '#7C3AED',
+  railRose: '#E11D48',
+  glass: 'rgba(255, 255, 255, 0.90)',
   glassDark: 'rgba(255, 255, 255, 0.12)',
 
   // Typography (crisp slate-charcoal)
-  textPrimary: '#0F1C1B',
-  textSecondary: '#4E6260',
-  textMuted: '#7E918F',
+  textPrimary: '#0B1F1E',
+  textSecondary: '#475D5B',
+  textMuted: '#728886',
   textInverse: '#FFFFFF',
   textOnDarkMuted: 'rgba(255, 255, 255, 0.72)',
 
-  // Subtle hairline borders
-  border: 'rgba(15, 38, 36, 0.07)',
-  borderStrong: 'rgba(15, 38, 36, 0.13)',
+  // Subtle luminous borders
+  border: 'rgba(15, 118, 110, 0.08)',
+  borderStrong: 'rgba(15, 118, 110, 0.15)',
 
   // Expressive accents
   amber: '#D97706',
-  amberLight: '#FEF6E7',
+  amberLight: '#FFF9EB',
   amberBorder: '#F7DAA1',
 
   coral: '#E11D48',
-  coralLight: '#FFF1F3',
+  coralLight: '#FFF1F4',
   coralBorder: '#FECDD6',
 
   info: '#0284C7',
-  infoLight: '#ECF6FE',
+  infoLight: '#EEF7FE',
   infoBorder: '#B9E0FA',
 
   violet: '#6D28D9',
   violetLight: '#F4F0FE',
 
-  overlay: 'rgba(7, 22, 21, 0.56)',
+  overlay: 'rgba(7, 22, 21, 0.50)',
 } as const;
 
 export const GRADIENTS = {
+  ambientCanvas: ['#E7F4EF', '#F2F8F6', '#F7FAF9'] as const,
+  glossWhite: ['#FFFFFF', '#F6FBFA'] as const,
+  glossMint: ['#F2FBF7', '#FFFFFF'] as const,
+  glossHeader: ['#ECF8F4', '#F8FCFB'] as const,
+  glossGold: ['#FFFBEF', '#FFF7DF'] as const,
+  glossAmber: ['#FFFBEB', '#FFF3D1'] as const,
+  glossTealBtn: ['#115E59', '#0F766E', '#0D9488'] as const,
+  glossRose: ['#BE123C', '#E11D48'] as const,
   heroDark: ['#071E1D', '#0D3B37', '#0F5C55'] as const,
+  forestGlass: ['#072A27', '#0B3B36', '#115048'] as const,
+  forestGlassRose: ['#1B2028', '#153735', '#0B3B36'] as const,
   heroTeal: ['#0B5D56', '#0F766E', '#149B8E'] as const,
   heroEmerald: ['#065F46', '#059669', '#10B981'] as const,
   heroAmber: ['#92400E', '#D97706', '#F59E0B'] as const,
@@ -67,7 +110,7 @@ export const GRADIENTS = {
   primaryBtn: ['#0F766E', '#0D9488'] as const,
   emeraldBtn: ['#059669', '#10B981'] as const,
   studioBg: ['#061313', '#0B2322', '#0E2D2B'] as const,
-  cardSheen: ['#FFFFFF', '#F7FBFA'] as const,
+  cardSheen: ['#FFFFFF', '#F5FBF9'] as const,
 };
 
 export const SPACING = {

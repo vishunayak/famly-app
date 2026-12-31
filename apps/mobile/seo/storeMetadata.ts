@@ -7,7 +7,7 @@ export const BRAND_SEO_METADATA = {
   brandName: 'FamlyNest',
   alternateNames: ['FamilyNest', 'Family Nest', 'Famly Nest'] as const,
   tagline: "Your whole family's care, under one nest.",
-  trustLine: 'Family uses WhatsApp · You approve every order',
+  trustLine: 'Zero apps for parents · Private, family-only care',
 
   // Apple App Store (30-char name, 30-char subtitle, 100-char keyword field)
   ios: {

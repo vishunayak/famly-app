@@ -1,8 +1,10 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { EmergencySummary } from '@famly/shared';
 import { apiClient } from '../../services/apiClient';
 import {
   Alert,
+  Animated,
+  Easing,
   Linking,
   Modal,
   Pressable,
@@ -34,7 +36,7 @@ import { buildQrSvgMarkup } from '../../services/qrMatrix';
 import { APP_CONFIG } from '../../services/apiClient';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
-import { COLORS, RADIUS, SPACING } from '../../theme/colors';
+import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme/colors';
 import { Switch } from 'react-native';
 
 const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
@@ -68,6 +70,32 @@ export const EmergencyWalletScreen: React.FC = () => {
   const [erCopyError, setErCopyError] = useState<string | null>(null);
   const [apiSummary, setApiSummary] = useState<EmergencySummary | null>(null);
   const [apiLive, setApiLive] = useState(false);
+  const qrScanAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!qrModalOpen) {
+      qrScanAnim.setValue(0);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(qrScanAnim, {
+          toValue: 1,
+          duration: 1800,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+        Animated.timing(qrScanAnim, {
+          toValue: 0,
+          duration: 1800,
+          easing: Easing.inOut(Easing.sin),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [qrModalOpen, qrScanAnim]);
 
   const member =
     familyMembers.find((m) => m.id === selectedId) || familyMembers[0] || {
@@ -251,11 +279,10 @@ export const EmergencyWalletScreen: React.FC = () => {
           onAddMember={openProfileSheet}
         />
 
-        {/* Unified Calm ScreenHero (crimson accent strictly for Emergency!) */}
+        {/* 1. Single Clean Emergency Header (no duplicate stat pills!) */}
         <ScreenHero
           kicker={`MEDICAL ID · PIN ${memberPin}`}
           title={member.fullName}
-          icon="medkit-outline"
           accent="rose"
           badge={{
             label: member.bloodGroup || 'Blood?',
@@ -268,15 +295,59 @@ export const EmergencyWalletScreen: React.FC = () => {
             tone: 'rose',
             onPress: () => setErModeOpen(true),
           }}
-          stats={[
-            { label: 'Allergies', value: hasRealAllergy ? member.allergies!.trim() : 'None', tone: hasRealAllergy ? 'rose' : 'default' },
-            { label: 'Active Meds', value: effectiveMeds.length, tone: 'teal' },
-            { label: 'Contacts', value: emergencyProfile.contacts.length },
-          ]}
         />
 
-        {/* Calm Medical Details Card */}
-        <View style={styles.medIdCard}>
+        {/* 2. One Sleek 3-Button Quick Action Row */}
+        <View style={{ flexDirection: 'row', gap: 9 }}>
+          <Pressable
+            onPress={() => {
+              publishErQrShare(qrToken);
+              setQrModalOpen(true);
+            }}
+            style={({ pressed }) => [styles.shareSecondaryBtn, { flex: 1 }, pressed && { opacity: 0.85 }]}
+          >
+            <Ionicons name="qr-code-outline" size={16} color="#0F766E" />
+            <Text style={styles.shareSecondaryBtnText} numberOfLines={1}>
+              QR Card
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={handleShare}
+            style={({ pressed }) => [styles.shareSecondaryBtn, { flex: 1 }, pressed && { opacity: 0.85 }]}
+          >
+            <Ionicons name="logo-whatsapp" size={16} color="#0F766E" />
+            <Text style={styles.shareSecondaryBtnText} numberOfLines={1}>
+              Share
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => dialNumber('108')}
+            style={({ pressed }) => [styles.ambulanceBtn, { flex: 1, justifyContent: 'center' }, pressed && { opacity: 0.85 }]}
+          >
+            <Ionicons name="call" size={15} color="#BE123C" />
+            <Text style={styles.ambulanceBtnText} numberOfLines={1}>
+              Call 108
+            </Text>
+          </Pressable>
+        </View>
+
+        {/* 3. Single Unified Glossy Medical Pass Card */}
+        <View
+          style={[
+            styles.medIdCard,
+            {
+              overflow: 'hidden',
+              borderColor: 'rgba(190, 18, 60, 0.14)',
+              borderTopWidth: 3.5,
+              borderTopColor: '#BE123C',
+              shadowColor: '#0F766E',
+              shadowOffset: { width: 0, height: 8 },
+              shadowOpacity: 0.08,
+              shadowRadius: 18,
+              elevation: 3,
+            },
+          ]}
+        >
           <View style={[styles.medIdSection, { flexDirection: 'row', gap: 14 }]}>
             <View style={{ flex: 1 }}>
               <Text style={styles.medIdKicker}>ALLERGIES</Text>
@@ -297,18 +368,31 @@ export const EmergencyWalletScreen: React.FC = () => {
             </View>
           </View>
 
-          <View style={[styles.medIdSection, { borderBottomWidth: 0 }]}>
+          <View style={[styles.medIdSection, { borderBottomWidth: 0, gap: 7 }]}>
             <Text style={styles.medIdKicker}>
               ACTIVE MEDICINES ({effectiveMeds.length})
             </Text>
             {effectiveMeds.length > 0 ? (
-              <View style={{ gap: 4, marginTop: 4 }}>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {effectiveMeds.map((m) => (
-                  <Text key={m.id} style={styles.medIdMedLine}>
-                    <Text style={{ fontWeight: '700', color: '#0F172A' }}>{m.name}</Text>
-                    {m.dosage ? ` · ${m.dosage}` : ''}
-                    {m.timing ? ` (${m.timing})` : ''}
-                  </Text>
+                  <View
+                    key={m.id}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 10,
+                      backgroundColor: '#F2FAF7',
+                      borderWidth: 1,
+                      borderColor: '#CBEBE2',
+                    }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#0B1F1E' }}>
+                      {m.name}
+                      {m.dosage ? (
+                        <Text style={{ fontWeight: '600', color: '#526B68' }}> · {m.dosage}</Text>
+                      ) : null}
+                    </Text>
+                  </View>
                 ))}
               </View>
             ) : (
@@ -317,57 +401,37 @@ export const EmergencyWalletScreen: React.FC = () => {
           </View>
         </View>
 
-        {/* Secondary Share & Emergency QR row */}
-        <View style={{ flexDirection: 'row', gap: 9 }}>
-          <Pressable
-            onPress={() => {
-              publishErQrShare(qrToken);
-              setQrModalOpen(true);
-            }}
-            style={({ pressed }) => [styles.shareSecondaryBtn, { flex: 1 }, pressed && { opacity: 0.85 }]}
-          >
-            <Ionicons name="qr-code-outline" size={16} color="#0F766E" />
-            <Text style={styles.shareSecondaryBtnText} numberOfLines={1}>
-              Emergency QR
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={handleShare}
-            style={({ pressed }) => [styles.shareSecondaryBtn, { flex: 1 }, pressed && { opacity: 0.85 }]}
-          >
-            <Ionicons name="logo-whatsapp" size={16} color="#0F766E" />
-            <Text style={styles.shareSecondaryBtnText} numberOfLines={1}>
-              Share Card
-            </Text>
-          </Pressable>
-        </View>
-
-        {/* Live Nearby Hospitals (PIN-based Google Maps) + National Ambulance 108 */}
-        <View style={{ flexDirection: 'row', gap: 9 }}>
+        {/* 4. Single Unified Hospitals, Doctors & Contacts Card */}
+        <View style={styles.contactsCard}>
+          {/* Live Nearby Hospitals row */}
           <Pressable
             onPress={openNearbyHospitals}
-            style={({ pressed }) => [styles.nearbyBtn, pressed && { opacity: 0.85 }]}
+            style={({ pressed }) => [
+              {
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                paddingBottom: 12,
+                borderBottomWidth: 1,
+                borderBottomColor: '#EEF3F1',
+              },
+              pressed && { opacity: 0.78 },
+            ]}
           >
-            <Ionicons name="location-outline" size={17} color="#0F766E" />
+            <View style={{ width: 34, height: 34, borderRadius: 11, backgroundColor: '#EAF8F4', alignItems: 'center', justifyContent: 'center' }}>
+              <Ionicons name="location-outline" size={17} color="#0F766E" />
+            </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.nearbyBtnTitle} numberOfLines={1}>
+              <Text style={styles.contactInlineName} numberOfLines={1}>
                 Hospitals near {memberPin}
               </Text>
-              <Text style={styles.nearbyBtnSub}>Live on Google Maps</Text>
+              <Text style={styles.contactInlineSub}>Open live map in Google Maps</Text>
             </View>
+            <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
           </Pressable>
-          <Pressable
-            onPress={() => dialNumber('108')}
-            style={({ pressed }) => [styles.ambulanceBtn, pressed && { opacity: 0.85 }]}
-          >
-            <Ionicons name="call" size={15} color="#BE123C" />
-            <Text style={styles.ambulanceBtnText}>Call 108</Text>
-          </Pressable>
-        </View>
 
-        {/* Hospital, Insurance & Doctors Card */}
-        <View style={styles.contactsCard}>
-          <View style={{ flexDirection: 'row', gap: 12, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#F1F5F9' }}>
+          {/* Preferred Hospital & Insurance */}
+          <View style={{ flexDirection: 'row', gap: 12, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#EEF3F1' }}>
             <View style={{ flex: 1 }}>
               <Text style={styles.medIdKicker}>PREFERRED HOSPITAL</Text>
               <Text style={styles.medIdVal}>
@@ -393,72 +457,61 @@ export const EmergencyWalletScreen: React.FC = () => {
             </View>
           </View>
 
-          <View style={{ paddingTop: 12 }}>
-            <Text style={styles.medIdKicker}>DOCTORS ON FILE ({memberDoctors.length})</Text>
-            {memberDoctors.length === 0 ? (
-              <Text style={styles.medIdMuted}>
-                Add prescriptions in Health to see {member.callName}&apos;s doctors here.
-              </Text>
-            ) : (
-              <View style={{ gap: 8, marginTop: 6 }}>
-                {memberDoctors.map((doc) => {
-                  const docPhone = doctorPhones[doc]?.trim();
-                  return (
-                    <Pressable
-                      key={doc}
-                      onPress={() => (docPhone ? dialNumber(docPhone) : setEditing(true))}
-                      style={styles.contactInlineRow}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.contactInlineName}>{doc}</Text>
-                        <Text style={styles.contactInlineSub}>
-                          {docPhone || 'Tap to add phone number'}
-                        </Text>
-                      </View>
-                      {docPhone ? (
-                        <View style={styles.callCircleBtn}>
-                          <Ionicons name="call" size={14} color="#059669" />
-                        </View>
-                      ) : (
-                        <Ionicons name="add-circle-outline" size={20} color="#0F766E" />
-                      )}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            )}
-          </View>
-        </View>
-
-        {/* Emergency Contacts Card with 1-tap Call */}
-        {emergencyProfile.contacts.length > 0 ? (
-          <View style={styles.contactsCard}>
-            <Text style={[styles.medIdKicker, { marginBottom: 6 }]}>EMERGENCY CONTACTS</Text>
-            {emergencyProfile.contacts.map((c, idx) => (
-              <View
-                key={c.id}
-                style={[
-                  styles.contactInlineRow,
-                  idx > 0 && { borderTopWidth: 1, borderTopColor: '#F1F5F9', paddingTop: 9, marginTop: 9 },
-                ]}
-              >
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.contactInlineName}>
-                    {c.name} <Text style={{ fontWeight: '500', color: '#64748B' }}>· {c.relation}</Text>
-                  </Text>
-                  <Text style={styles.contactInlineSub}>{c.phone}</Text>
+          {/* Emergency Contacts */}
+          {emergencyProfile.contacts.length > 0 ? (
+            <View style={{ paddingVertical: 12, borderBottomWidth: memberDoctors.length > 0 ? 1 : 0, borderBottomColor: '#EEF3F1', gap: 8 }}>
+              <Text style={styles.medIdKicker}>EMERGENCY CONTACTS</Text>
+              {emergencyProfile.contacts.map((c) => (
+                <View key={c.id} style={styles.contactInlineRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.contactInlineName}>
+                      {c.name} <Text style={{ fontWeight: '500', color: '#64748B' }}>· {c.relation}</Text>
+                    </Text>
+                    <Text style={styles.contactInlineSub}>{c.phone}</Text>
+                  </View>
+                  <Pressable
+                    onPress={() => dialNumber(c.phone)}
+                    style={styles.callCircleBtn}
+                    hitSlop={8}
+                  >
+                    <Ionicons name="call" size={14} color="#059669" />
+                  </Pressable>
                 </View>
-                <Pressable
-                  onPress={() => dialNumber(c.phone)}
-                  style={styles.callCircleBtn}
-                  hitSlop={8}
-                >
-                  <Ionicons name="call" size={14} color="#059669" />
-                </Pressable>
-              </View>
-            ))}
-          </View>
-        ) : null}
+              ))}
+            </View>
+          ) : null}
+
+          {/* Doctors on File */}
+          {memberDoctors.length > 0 ? (
+            <View style={{ paddingTop: 12, gap: 8 }}>
+              <Text style={styles.medIdKicker}>DOCTORS ({memberDoctors.length})</Text>
+              {memberDoctors.map((doc) => {
+                const docPhone = doctorPhones[doc]?.trim();
+                return (
+                  <Pressable
+                    key={doc}
+                    onPress={() => (docPhone ? dialNumber(docPhone) : setEditing(true))}
+                    style={styles.contactInlineRow}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.contactInlineName}>{doc}</Text>
+                      <Text style={styles.contactInlineSub}>
+                        {docPhone || 'Tap to add phone number'}
+                      </Text>
+                    </View>
+                    {docPhone ? (
+                      <View style={styles.callCircleBtn}>
+                        <Ionicons name="call" size={14} color="#059669" />
+                      </View>
+                    ) : (
+                      <Ionicons name="add-circle-outline" size={20} color="#0F766E" />
+                    )}
+                  </Pressable>
+                );
+              })}
+            </View>
+          ) : null}
+        </View>
 
         {/* Inline Editor (opened by header Edit button) */}
         {editing ? (
@@ -932,59 +985,169 @@ export const EmergencyWalletScreen: React.FC = () => {
             </View>
 
             <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
-              {/* Live Card Preview with Real Scannable QR */}
+              {/* Crisp White Printable Emergency QR Card with Subtle Live Scan Beam */}
               <View
                 style={{
-                  backgroundColor: '#0B3B36',
-                  borderRadius: 18,
+                  backgroundColor: '#FFFFFF',
+                  borderRadius: 20,
                   overflow: 'hidden',
-                  borderWidth: 1.5,
-                  borderColor: '#0F766E',
+                  borderWidth: 1,
+                  borderColor: COLORS.cardBorder,
+                  borderTopWidth: 4,
+                  borderTopColor: '#BE123C',
+                  padding: 16,
+                  gap: 13,
+                  ...SHADOWS.card,
                 }}
               >
-                <View
-                  style={{
-                    backgroundColor: '#B91C1C',
-                    paddingHorizontal: 16,
-                    paddingVertical: 12,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                  }}
-                >
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ color: '#FECACA', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6 }}>
-                      {APP_CONFIG.appName} · EMERGENCY CARE CARD
-                    </Text>
-                    <Text style={{ color: '#FFFFFF', fontSize: 16.5, fontWeight: '900' }} numberOfLines={1}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <View
+                      style={{
+                        alignSelf: 'flex-start',
+                        backgroundColor: '#FFF1F2',
+                        borderWidth: 1,
+                        borderColor: '#FECDD3',
+                        paddingHorizontal: 9,
+                        paddingVertical: 3.5,
+                        borderRadius: 999,
+                      }}
+                    >
+                      <Text style={{ color: '#BE123C', fontSize: 9.5, fontWeight: '800', letterSpacing: 0.6 }}>
+                        FREE EMERGENCY QR FOR HELP
+                      </Text>
+                    </View>
+                    <Text style={{ color: '#0F172A', fontSize: 17.5, lineHeight: 22, fontWeight: '900' }} numberOfLines={2}>
                       {member.fullName}
                     </Text>
+                    <Text style={{ color: '#64748B', fontSize: 11.5, fontWeight: '600' }}>
+                      Scan with any phone camera — zero login
+                    </Text>
                   </View>
-                  <View style={{ backgroundColor: '#FFFFFF', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4 }}>
-                    <Text style={{ color: '#B91C1C', fontSize: 18, fontWeight: '900' }}>
+                  <View
+                    style={{
+                      backgroundColor: '#BE123C',
+                      borderRadius: 14,
+                      paddingHorizontal: 12,
+                      paddingVertical: 8,
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Text style={{ color: '#FFE4E6', fontSize: 9, fontWeight: '800' }}>BLOOD</Text>
+                    <Text style={{ color: '#FFFFFF', fontSize: 20, fontWeight: '900' }}>
                       {erQrRedactedPayload.bloodGroup}
                     </Text>
                   </View>
                 </View>
 
-                <View style={{ padding: 14, flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-                  <View style={{ backgroundColor: '#FFFFFF', padding: 8, borderRadius: 12 }}>
-                    <QrCodeSvg value={erQrShareUrl} size={136} quietZone={3} />
+                {/* Centered Scannable QR with Subtle Emerald Scan Beam */}
+                <View style={{ alignItems: 'center', paddingVertical: 2 }}>
+                  <View
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      padding: 12,
+                      borderRadius: 18,
+                      borderWidth: 1,
+                      borderColor: '#E2E8F0',
+                      overflow: 'hidden',
+                      position: 'relative',
+                    }}
+                  >
+                    <QrCodeSvg value={erQrShareUrl} size={146} quietZone={3} />
+                    <Animated.View
+                      pointerEvents="none"
+                      style={{
+                        position: 'absolute',
+                        left: 8,
+                        right: 8,
+                        top: 10,
+                        height: 2.5,
+                        borderRadius: 2,
+                        backgroundColor: '#10B981',
+                        shadowColor: '#10B981',
+                        shadowOpacity: 0.7,
+                        shadowRadius: 6,
+                        elevation: 3,
+                        transform: [
+                          {
+                            translateY: qrScanAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0, 148],
+                            }),
+                          },
+                        ],
+                      }}
+                    />
                   </View>
-                  <View style={{ flex: 1, gap: 5 }}>
-                    <Text style={{ color: '#6EE7B7', fontSize: 10, fontWeight: '800', letterSpacing: 0.4 }}>
-                      ALLERGIES
-                    </Text>
-                    <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>
-                      {erQrRedactedPayload.allergies}
-                    </Text>
-                    <Text style={{ color: '#6EE7B7', fontSize: 10, fontWeight: '800', letterSpacing: 0.4, marginTop: 4 }}>
-                      ACTIVE MEDS ({erQrRedactedPayload.activeMeds.length})
-                    </Text>
-                    <Text style={{ color: '#C6E7E2', fontSize: 11.5 }} numberOfLines={3}>
-                      {erQrRedactedPayload.activeMeds.map((m) => m.name).join(', ') || 'None logged'}
-                    </Text>
+                </View>
+
+                {/* Who Can Scan Chips */}
+                <View style={{ flexDirection: 'row', gap: 7 }}>
+                  <View
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingVertical: 7,
+                      borderRadius: 999,
+                      backgroundColor: '#ECFDF5',
+                      borderWidth: 1,
+                      borderColor: '#A7F3D0',
+                    }}
+                  >
+                    <Text style={{ color: '#047857', fontSize: 11.5, fontWeight: '800' }}>Neighbor</Text>
                   </View>
+                  <View
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingVertical: 7,
+                      borderRadius: 999,
+                      backgroundColor: '#FFFBEB',
+                      borderWidth: 1,
+                      borderColor: '#FDE68A',
+                    }}
+                  >
+                    <Text style={{ color: '#B45309', fontSize: 11.5, fontWeight: '800' }}>Ambulance</Text>
+                  </View>
+                  <View
+                    style={{
+                      flex: 1,
+                      alignItems: 'center',
+                      paddingVertical: 7,
+                      borderRadius: 999,
+                      backgroundColor: '#FFF1F2',
+                      borderWidth: 1,
+                      borderColor: '#FECDD3',
+                    }}
+                  >
+                    <Text style={{ color: '#BE123C', fontSize: 11.5, fontWeight: '800' }}>ER Doctor</Text>
+                  </View>
+                </View>
+
+                {/* What Scanning Reveals */}
+                <View
+                  style={{
+                    backgroundColor: '#F8FAFC',
+                    borderRadius: 14,
+                    padding: 12,
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    gap: 4,
+                  }}
+                >
+                  <Text style={{ color: '#0F766E', fontSize: 10, fontWeight: '800', letterSpacing: 0.5 }}>
+                    INSTANTLY REVEALS ON SCAN
+                  </Text>
+                  <Text style={{ color: '#0F172A', fontSize: 12.5, fontWeight: '700' }}>
+                    Allergies: <Text style={{ color: '#BE123C' }}>{erQrRedactedPayload.allergies}</Text>
+                  </Text>
+                  <Text style={{ color: '#334155', fontSize: 12 }} numberOfLines={2}>
+                    Active Meds ({erQrRedactedPayload.activeMeds.length}):{' '}
+                    {erQrRedactedPayload.activeMeds.map((m) => m.name).join(', ') || 'None logged'}
+                  </Text>
+                  <Text style={{ color: '#64748B', fontSize: 11.5, fontWeight: '600' }}>
+                    Emergency Contacts · Preferred Hospital · Printable A4 Sheet
+                  </Text>
                 </View>
               </View>
 

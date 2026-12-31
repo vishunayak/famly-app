@@ -61,16 +61,18 @@ export const Header: React.FC<HeaderProps> = ({
           <Text
             style={[
               styles.title,
-              { fontSize: scaleFont(showBrand ? 21 : 20, isParent) },
+              { fontSize: scaleFont(showBrand ? 20 : 19, isParent) },
             ]}
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.82}
           >
             {title}
           </Text>
           {subtitle ? (
             <Text
               style={[styles.subtitle, { fontSize: scaleFont(11.5, isParent) }]}
-              numberOfLines={1}
+              numberOfLines={2}
             >
               {subtitle}
             </Text>
@@ -88,7 +90,7 @@ export const Header: React.FC<HeaderProps> = ({
             accessibilityLabel="Preview family WhatsApp bridge"
             hitSlop={6}
           >
-            <Ionicons name="logo-whatsapp" size={16} color="#059669" />
+            <Ionicons name="logo-whatsapp" size={16} color="#0F766E" />
           </Pressable>
         ) : null}
         {showProfile ? (
@@ -117,7 +119,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SPACING.lg,
     paddingTop: 6,
     paddingBottom: 10,
-    backgroundColor: COLORS.background,
+    backgroundColor: 'transparent',
   },
   leftRow: {
     flexDirection: 'row',
@@ -159,19 +161,31 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#E7FAF2',
+    backgroundColor: 'rgba(255, 255, 255, 0.88)',
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: 'rgba(15, 118, 110, 0.18)',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 8,
+    elevation: 2,
   },
   avatarBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: COLORS.obsidian,
+    backgroundColor: '#0F766E',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.90)',
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    elevation: 3,
   },
   avatarText: {
     fontSize: 13.5,

@@ -1,7 +1,8 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { COLORS } from '../theme/colors';
+import { GRADIENTS } from '../theme/colors';
 
 interface ScreenContainerProps {
   children: React.ReactNode;
@@ -13,19 +14,30 @@ export const ScreenContainer: React.FC<ScreenContainerProps> = ({
   edges = ['top'],
 }) => {
   return (
-    <SafeAreaView edges={edges} style={styles.safe}>
-      <View style={styles.inner}>{children}</View>
-    </SafeAreaView>
+    <LinearGradient
+      colors={GRADIENTS.ambientCanvas}
+      locations={[0, 0.34, 1]}
+      start={{ x: 0.15, y: 0 }}
+      end={{ x: 0.85, y: 1 }}
+      style={styles.gradient}
+    >
+      <SafeAreaView edges={edges} style={styles.safe}>
+        <View style={styles.inner}>{children}</View>
+      </SafeAreaView>
+    </LinearGradient>
   );
 };
 
 const styles = StyleSheet.create({
+  gradient: {
+    flex: 1,
+  },
   safe: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: 'transparent',
   },
   inner: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: 'transparent',
   },
 });

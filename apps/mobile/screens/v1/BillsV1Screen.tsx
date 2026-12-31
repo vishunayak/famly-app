@@ -428,13 +428,20 @@ export const BillsV1Screen: React.FC = () => {
                   : null;
               const portalUrl = providerDef?.officialPortalUrl || null;
 
+              const railColor = otherHandling
+                ? COLORS.railSky
+                : selfHandling
+                ? COLORS.railEmerald
+                : COLORS.railAmber;
+
               return (
                 <View
                   key={bill.id}
                   style={[
                     styles.card,
+                    { borderLeftWidth: 4, borderLeftColor: railColor },
                     otherHandling && { borderColor: '#BAE6FD', backgroundColor: '#F8FBFF' },
-                    selfHandling && { borderColor: '#99F6E4', backgroundColor: '#F7FEFC' },
+                    selfHandling && { borderColor: '#A7F3D0', backgroundColor: '#F7FEFC' },
                   ]}
                 >
                   <View style={styles.cardTop}>
@@ -443,7 +450,7 @@ export const BillsV1Screen: React.FC = () => {
                     </View>
                     <View style={{ flex: 1, gap: 2 }}>
                       <View style={styles.titleLine}>
-                        <Text style={styles.billTitle} numberOfLines={1}>
+                        <Text style={styles.billTitle} numberOfLines={2}>
                           {bill.title}
                         </Text>
                         <View style={styles.catBadge}>
@@ -457,7 +464,7 @@ export const BillsV1Screen: React.FC = () => {
                           </View>
                         ) : null}
                       </View>
-                      <Text style={styles.billMeta} numberOfLines={1}>
+                      <Text style={styles.billMeta} numberOfLines={2}>
                         For {memberName(bill.memberId)}
                         {bill.dueDate ? ` · Due ${bill.dueDate}` : ''}
                       </Text>
@@ -712,14 +719,14 @@ export const BillsV1Screen: React.FC = () => {
                       </View>
                       <View style={{ flex: 1, gap: 2 }}>
                         <View style={styles.titleLine}>
-                          <Text style={styles.billTitle} numberOfLines={1}>
+                          <Text style={styles.billTitle} numberOfLines={2}>
                             {acc.label || acc.providerName}
                           </Text>
                           <View style={styles.catBadge}>
                             <Text style={styles.catBadgeText}>{meta.label}</Text>
                           </View>
                         </View>
-                        <Text style={styles.billMeta} numberOfLines={1}>
+                        <Text style={styles.billMeta} numberOfLines={2}>
                           For {memberName(acc.memberId)}
                           {acc.pinCode ? ` · PIN ${acc.pinCode}` : ''}
                           {acc.cycleDays ? ` · ~${acc.cycleDays}d cycle` : ''}
@@ -1482,13 +1489,18 @@ const styles = StyleSheet.create({
     color: '#0F766E',
   },
   card: {
-    padding: 14,
-    borderRadius: 16,
-    backgroundColor: '#FFFFFF',
+    padding: 15,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.97)',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderTopColor: '#FFFFFF',
+    borderColor: COLORS.cardBorder,
     gap: 10,
-    ...SHADOWS.soft,
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.08,
+    shadowRadius: 16,
+    elevation: 2,
   },
   cardTop: {
     flexDirection: 'row',
@@ -1588,10 +1600,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6.5,
     borderRadius: 999,
     backgroundColor: '#0F766E',
+    borderWidth: 1,
+    borderTopColor: '#2DD4BF',
+    borderColor: '#0D655E',
   },
   paidBtnText: {
     fontSize: 11.5,
@@ -1621,10 +1636,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 5.5,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 999,
     backgroundColor: '#0F766E',
+    borderWidth: 1,
+    borderTopColor: '#2DD4BF',
+    borderColor: '#0D655E',
   },
   claimBtnText: {
     fontSize: 11.5,

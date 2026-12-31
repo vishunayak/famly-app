@@ -1,7 +1,8 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { COLORS, RADIUS, SHADOWS } from '../../theme/colors';
+import { COLORS, SHADOWS } from '../../theme/colors';
 
 export interface ScreenHeroStat {
   label: string;
@@ -22,9 +23,9 @@ export interface ScreenHeroProps {
     label: string;
     tone?: 'teal' | 'rose' | 'amber' | 'neutral';
   };
-  /** Optional single crisp icon on the left */
+  /** Optional single crisp icon */
   icon?: keyof typeof Ionicons.glyphMap;
-  /** Visual accent rail color (defaults to brand teal; crimson strictly for Emergency) */
+  /** Visual accent color (defaults to brand teal; crimson strictly for Emergency) */
   accent?: 'teal' | 'rose';
   /** Optional compact action pill on the right (max 1 per hero!) */
   action?: {
@@ -33,249 +34,272 @@ export interface ScreenHeroProps {
     onPress: () => void;
     tone?: 'soft' | 'primary' | 'rose';
   };
-  /** Optional single-line calm footer stats row separated by hairlines */
+  /** Optional single-line glossy glass stat pills directly on ambient canvas */
   stats?: ScreenHeroStat[];
-  /** Optional 1-line subtitle when stats aren't used */
+  /** Optional subtitle directly under title */
   subtitle?: string;
 }
 
 const TONE_VALUE_COLOR: Record<NonNullable<ScreenHeroStat['tone']>, string> = {
-  default: COLORS.textPrimary,
+  default: '#0B1F1E',
   teal: '#0F766E',
   amber: '#B45309',
   rose: '#BE123C',
 };
 
+const TONE_DOT_COLOR: Record<NonNullable<ScreenHeroStat['tone']>, string | null> = {
+  default: null,
+  teal: '#0D9488',
+  amber: '#F59E0B',
+  rose: '#E11D48',
+};
+
+const TONE_PILL_GRAD: Record<NonNullable<ScreenHeroStat['tone']>, readonly [string, string]> = {
+  default: ['rgba(255,255,255,0.96)', 'rgba(246,251,249,0.92)'],
+  teal: ['rgba(255,255,255,0.98)', '#EBF9F5'],
+  amber: ['rgba(255,255,255,0.98)', '#FFF8E7'],
+  rose: ['rgba(255,255,255,0.98)', '#FFF1F3'],
+};
+
 /**
- * Unified "Calm Care OS" hero component used identically across every tab
- * (Home, Cart, Bills, Health, Emergency, Account) — same geometry, typography,
- * hairline border, and single-action hierarchy.
+ * Glossy, sleek borderless hero used consistently across every tab
+ * (Home, Cart, Bills, Health, Emergency, Account). Zero clunky dark boxes —
+ * crisp dark typography sitting directly on the luminous mint-porcelain wash,
+ * paired with glossy gradient stat pills and full 2-line wrapping.
  */
 export const ScreenHero: React.FC<ScreenHeroProps> = ({
   kicker,
   title,
   titleSuffix,
   badge,
-  icon,
   accent = 'teal',
   action,
   stats,
   subtitle,
 }) => {
-  const accentColor = accent === 'rose' ? '#BE123C' : COLORS.primary;
-  const iconBg = accent === 'rose' ? '#FFF1F2' : COLORS.primaryLight;
-  const iconBorder = accent === 'rose' ? '#FECDD3' : '#CCFBF1';
+  const isRose = accent === 'rose';
 
   return (
-    <View style={styles.card}>
-      {/* Subtle 3px signature accent bar across top edge */}
-      <View style={[styles.topAccent, { backgroundColor: accentColor }]} />
-
-      <View style={styles.body}>
-        <View style={styles.mainRow}>
-          {icon ? (
-            <View style={[styles.iconBox, { backgroundColor: iconBg, borderColor: iconBorder }]}>
-              <Ionicons name={icon} size={19} color={accentColor} />
-            </View>
-          ) : null}
-
-          <View style={styles.textCol}>
-            <Text style={styles.kicker} numberOfLines={1}>
+    <View style={styles.wrap}>
+      <View style={styles.topRow}>
+        <View style={styles.textCol}>
+          <View style={styles.kickerRow}>
+            <View style={[styles.kickerDot, { backgroundColor: isRose ? '#E11D48' : '#0D9488' }]} />
+            <Text
+              style={[styles.kicker, isRose && { color: '#BE123C' }]}
+              numberOfLines={2}
+            >
               {kicker}
             </Text>
-            <View style={styles.titleRow}>
-              <Text style={styles.title} numberOfLines={1}>
-                {title}
-                {titleSuffix ? (
-                  <Text style={styles.titleSuffix}> {titleSuffix}</Text>
-                ) : null}
-              </Text>
-              {badge ? (
-                <View
+          </View>
+
+          <View style={styles.titleRow}>
+            <Text style={styles.title} numberOfLines={2}>
+              {title}
+              {titleSuffix ? (
+                <Text style={styles.titleSuffix}> {titleSuffix}</Text>
+              ) : null}
+            </Text>
+
+            {badge ? (
+              <View
+                style={[
+                  styles.badge,
+                  badge.tone === 'rose' && styles.badgeRose,
+                  badge.tone === 'amber' && styles.badgeAmber,
+                  badge.tone === 'neutral' && styles.badgeNeutral,
+                ]}
+              >
+                <Text
                   style={[
-                    styles.badge,
-                    badge.tone === 'rose' && styles.badgeRose,
-                    badge.tone === 'amber' && styles.badgeAmber,
-                    badge.tone === 'neutral' && styles.badgeNeutral,
+                    styles.badgeText,
+                    badge.tone === 'rose' && { color: '#FFFFFF' },
+                    badge.tone === 'amber' && { color: '#92400E' },
+                    badge.tone === 'neutral' && { color: '#475569' },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.badgeText,
-                      badge.tone === 'rose' && { color: '#BE123C' },
-                      badge.tone === 'amber' && { color: '#B45309' },
-                      badge.tone === 'neutral' && { color: '#475569' },
-                    ]}
-                  >
-                    {badge.label}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-            {subtitle ? (
-              <Text style={styles.subtitle} numberOfLines={1}>
-                {subtitle}
-              </Text>
+                  {badge.label}
+                </Text>
+              </View>
             ) : null}
           </View>
 
-          {action ? (
-            <Pressable
-              onPress={action.onPress}
-              style={({ pressed }) => [
-                styles.actionBtn,
-                action.tone === 'primary' && styles.actionBtnPrimary,
-                action.tone === 'rose' && styles.actionBtnRose,
-                pressed && { opacity: 0.8 },
-              ]}
-              hitSlop={4}
-            >
-              {action.icon ? (
-                <Ionicons
-                  name={action.icon}
-                  size={14}
-                  color={
-                    action.tone === 'primary' || action.tone === 'rose'
-                      ? '#FFFFFF'
-                      : COLORS.primary
-                  }
-                />
-              ) : null}
-              <Text
-                style={[
-                  styles.actionText,
-                  (action.tone === 'primary' || action.tone === 'rose') && {
-                    color: '#FFFFFF',
-                  },
-                ]}
-              >
-                {action.label}
-              </Text>
-            </Pressable>
+          {subtitle ? (
+            <Text style={styles.subtitle} numberOfLines={2}>
+              {subtitle}
+            </Text>
           ) : null}
         </View>
 
-        {stats && stats.length > 0 ? (
-          <View style={styles.statsRow}>
-            {stats.map((st, idx) => {
-              const content = (
-                <View style={styles.statCell}>
+        {action ? (
+          <Pressable
+            onPress={action.onPress}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              action.tone === 'primary' && styles.actionBtnPrimary,
+              action.tone === 'rose' && styles.actionBtnRose,
+              pressed && { opacity: 0.86, transform: [{ scale: 0.97 }] },
+            ]}
+            hitSlop={4}
+          >
+            {action.icon ? (
+              <Ionicons
+                name={action.icon}
+                size={14}
+                color={
+                  action.tone === 'primary' || action.tone === 'rose'
+                    ? '#FFFFFF'
+                    : '#0F766E'
+                }
+              />
+            ) : null}
+            <Text
+              style={[
+                styles.actionText,
+                (action.tone === 'primary' || action.tone === 'rose') && {
+                  color: '#FFFFFF',
+                },
+              ]}
+            >
+              {action.label}
+            </Text>
+          </Pressable>
+        ) : null}
+      </View>
+
+      {stats && stats.length > 0 ? (
+        <View style={styles.statsRow}>
+          {stats.map((st, idx) => {
+            const tone = st.tone || 'default';
+            const dotColor = TONE_DOT_COLOR[tone];
+            const pillInner = (
+              <LinearGradient
+                colors={TONE_PILL_GRAD[tone]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.statPill}
+              >
+                <View style={styles.statTopLine}>
+                  {dotColor ? (
+                    <View style={[styles.statDot, { backgroundColor: dotColor }]} />
+                  ) : null}
                   <Text
                     style={[
                       styles.statVal,
-                      { color: TONE_VALUE_COLOR[st.tone || 'default'] },
+                      { color: TONE_VALUE_COLOR[tone] },
                     ]}
-                    numberOfLines={1}
+                    numberOfLines={2}
                   >
                     {st.value}
                   </Text>
-                  <Text style={styles.statLbl} numberOfLines={1}>
-                    {st.label}
-                  </Text>
                 </View>
-              );
-              return (
-                <React.Fragment key={`${st.label}-${idx}`}>
-                  {idx > 0 ? <View style={styles.statDivider} /> : null}
-                  {st.onPress ? (
-                    <Pressable
-                      onPress={st.onPress}
-                      style={({ pressed }) => [{ flex: 1 }, pressed && { opacity: 0.7 }]}
-                      hitSlop={4}
-                    >
-                      {content}
-                    </Pressable>
-                  ) : (
-                    <View style={{ flex: 1 }}>{content}</View>
-                  )}
-                </React.Fragment>
-              );
-            })}
-          </View>
-        ) : null}
-      </View>
+                <Text style={styles.statLbl} numberOfLines={1}>
+                  {st.label}
+                </Text>
+              </LinearGradient>
+            );
+
+            return st.onPress ? (
+              <Pressable
+                key={`${st.label}-${idx}`}
+                onPress={st.onPress}
+                style={({ pressed }) => [
+                  { flex: 1 },
+                  pressed && { opacity: 0.8, transform: [{ scale: 0.98 }] },
+                ]}
+                hitSlop={4}
+              >
+                {pillInner}
+              </Pressable>
+            ) : (
+              <View key={`${st.label}-${idx}`} style={{ flex: 1 }}>
+                {pillInner}
+              </View>
+            );
+          })}
+        </View>
+      ) : null}
     </View>
   );
 };
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: '#E2EAE6',
-    overflow: 'hidden',
-    ...SHADOWS.soft,
-  },
-  topAccent: {
-    height: 3,
-    width: '100%',
-  },
-  body: {
-    paddingHorizontal: 15,
-    paddingVertical: 14,
+  wrap: {
+    paddingHorizontal: 2,
+    paddingTop: 2,
+    paddingBottom: 4,
     gap: 12,
   },
-  mainRow: {
+  topRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-  },
-  iconBox: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 12,
   },
   textCol: {
     flex: 1,
-    gap: 1,
+    minWidth: 0,
+    gap: 3,
+  },
+  kickerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  kickerDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   kicker: {
     fontSize: 10.5,
-    fontWeight: '700',
-    color: '#64748B',
-    letterSpacing: 0.65,
+    fontWeight: '800',
+    letterSpacing: 0.9,
+    color: '#0F766E',
+    textTransform: 'uppercase',
+    flexShrink: 1,
   },
   titleRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: 7,
+    gap: 8,
   },
   title: {
-    fontSize: 21,
-    fontWeight: '800',
-    color: COLORS.textPrimary,
-    letterSpacing: -0.5,
+    fontSize: 26,
+    lineHeight: 31,
+    fontWeight: '900',
+    color: '#0B1F1E',
+    letterSpacing: -0.7,
     flexShrink: 1,
   },
   titleSuffix: {
-    fontSize: 13.5,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '700',
     color: '#64748B',
+    letterSpacing: 0,
   },
   subtitle: {
-    fontSize: 12,
-    fontWeight: '500',
-    color: '#64748B',
+    fontSize: 12.5,
+    lineHeight: 17,
+    fontWeight: '600',
+    color: '#526B68',
     marginTop: 1,
   },
   badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2.5,
-    borderRadius: RADIUS.xs,
-    backgroundColor: COLORS.primaryLight,
+    paddingHorizontal: 10,
+    paddingVertical: 3.5,
+    borderRadius: 999,
+    backgroundColor: '#E3F6F1',
     borderWidth: 1,
-    borderColor: '#99F6E4',
+    borderColor: '#A7DFD7',
   },
   badgeRose: {
-    backgroundColor: '#FFF1F2',
-    borderColor: '#FECDD3',
+    backgroundColor: '#BE123C',
+    borderColor: '#BE123C',
   },
   badgeAmber: {
-    backgroundColor: '#FFFBEB',
+    backgroundColor: '#FEF3C7',
     borderColor: '#FDE68A',
   },
   badgeNeutral: {
@@ -283,58 +307,76 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
   },
   badgeText: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '800',
     color: '#0F766E',
   },
   actionBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 12,
-    minHeight: 36,
-    borderRadius: RADIUS.pill,
-    backgroundColor: '#F0FDFA',
+    gap: 5,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: 'rgba(255, 255, 255, 0.94)',
     borderWidth: 1,
-    borderColor: '#99F6E4',
+    borderColor: 'rgba(15, 118, 110, 0.18)',
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.10,
+    shadowRadius: 12,
+    elevation: 3,
   },
   actionBtnPrimary: {
-    backgroundColor: COLORS.primary,
-    borderColor: COLORS.primary,
+    backgroundColor: '#0F766E',
+    borderColor: '#0D655E',
   },
   actionBtnRose: {
     backgroundColor: '#BE123C',
-    borderColor: '#BE123C',
+    borderColor: '#9F1239',
   },
   actionText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '800',
     color: '#0F766E',
   },
   statsRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: '#EEF2F0',
-    paddingTop: 10,
+    alignItems: 'stretch',
+    gap: 9,
   },
-  statCell: {
+  statPill: {
+    borderRadius: 16,
+    borderWidth: 1,
+    borderTopColor: 'rgba(255, 255, 255, 0.98)',
+    borderColor: 'rgba(15, 118, 110, 0.11)',
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 2,
+    ...SHADOWS.soft,
+    shadowColor: '#0F766E',
+    shadowOpacity: 0.08,
+  },
+  statTopLine: {
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: 1,
+    gap: 5,
+  },
+  statDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   statVal: {
-    fontSize: 15.5,
-    fontWeight: '800',
-    letterSpacing: -0.2,
+    fontSize: 15,
+    lineHeight: 19,
+    fontWeight: '900',
+    letterSpacing: -0.3,
+    flexShrink: 1,
   },
   statLbl: {
     fontSize: 11,
     fontWeight: '600',
-    color: '#64748B',
-  },
-  statDivider: {
-    width: 1,
-    height: 22,
-    backgroundColor: '#E5ECE9',
+    color: '#5C7471',
   },
 });

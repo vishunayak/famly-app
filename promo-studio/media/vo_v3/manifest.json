@@ -1,0 +1,141 @@
+{
+  "01_modern_paradox": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\vo_v3\\01_modern_paradox.wav",
+    "duration": 19.46,
+    "clauses": 4,
+    "clauseDurs": [
+      3.62,
+      3,
+      3.12,
+      8.7
+    ],
+    "clauseStarts": [
+      0,
+      3.96,
+      7.3,
+      10.76
+    ],
+    "voice": "en-IN-NeerjaNeural",
+    "rate": "+2%"
+  },
+  "02_real_gaps": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\vo_v3\\02_real_gaps.wav",
+    "duration": 18.5,
+    "clauses": 2,
+    "clauseDurs": [
+      14.06,
+      4.1
+    ],
+    "clauseStarts": [
+      0,
+      14.4
+    ],
+    "voice": "en-IN-NeerjaNeural",
+    "rate": "+3%"
+  },
+  "03_brand_reveal": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\vo_v3\\03_brand_reveal.wav",
+    "duration": 7.84,
+    "clauses": 2,
+    "clauseDurs": [
+      1.19,
+      6.31
+    ],
+    "clauseStarts": [
+      0,
+      1.53
+    ],
+    "voice": "en-IN-NeerjaNeural",
+    "rate": "+2%"
+  },
+  "04_whatsapp_first": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\vo_v3\\04_whatsapp_first.wav",
+    "duration": 10.31,
+    "clauses": 2,
+    "clauseDurs": [
+      7.46,
+      2.51
+    ],
+    "clauseStarts": [
+      0,
+      7.8
+    ],
+    "voice": "en-IN-NeerjaNeural",
+    "rate": "+4%"
+  },
+  "05_medical_context": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\vo_v3\\05_medical_context.wav",
+    "duration": 22.31,
+    "clauses": 2,
+    "clauseDurs": [
+      3.02,
+      18.95
+    ],
+    "clauseStarts": [
+      0,
+      3.36
+    ],
+    "voice": "en-IN-NeerjaNeural",
+    "rate": "+4%"
+  },
+  "06_split_and_siblings": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\vo_v3\\06_split_and_siblings.wav",
+    "duration": 19.07,
+    "clauses": 2,
+    "clauseDurs": [
+      13.03,
+      5.69
+    ],
+    "clauseStarts": [
+      0,
+      13.37
+    ],
+    "voice": "en-IN-NeerjaNeural",
+    "rate": "+4%"
+  },
+  "07_board_and_checker": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\vo_v3\\07_board_and_checker.wav",
+    "duration": 13.57,
+    "clauses": 2,
+    "clauseDurs": [
+      5.53,
+      7.7
+    ],
+    "clauseStarts": [
+      0,
+      5.87
+    ],
+    "voice": "en-IN-NeerjaNeural",
+    "rate": "+4%"
+  },
+  "08_health_er_qr": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\vo_v3\\08_health_er_qr.wav",
+    "duration": 18.24,
+    "clauses": 2,
+    "clauseDurs": [
+      3.56,
+      14.34
+    ],
+    "clauseStarts": [
+      0,
+      3.9
+    ],
+    "voice": "en-IN-NeerjaNeural",
+    "rate": "+3%"
+  },
+  "09_reunion_finale": {
+    "wav": "D:\\famly-app\\promo-studio\\media\\vo_v3\\09_reunion_finale.wav",
+    "duration": 11.29,
+    "clauses": 2,
+    "clauseDurs": [
+      6.34,
+      4.61
+    ],
+    "clauseStarts": [
+      0,
+      6.68
+    ],
+    "voice": "en-IN-NeerjaNeural",
+    "rate": "+2%"
+  }
+}

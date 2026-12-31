@@ -1,15 +1,13 @@
 {
   "name": "famlynest-promo-studio",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "produce": "node produce.mjs",
-    "dry-run": "node produce.mjs --dry-run",
-    "assemble": "node produce.mjs --assemble-only"
+    "vo": "node generate-vo.mjs",
+    "produce": "node produce.mjs"
   },
   "dependencies": {
-    "@google/genai": "^3.11.0",
     "@resvg/resvg-js": "^2.6.2",
     "ffmpeg-static": "^5.2.0",
     "ffprobe-static": "^3.1.0",

@@ -164,24 +164,11 @@ export const AccountV1Screen: React.FC = () => {
           </View>
         ) : null}
 
-        {/* Unified Calm ScreenHero */}
+        {/* Unified Borderless Airy ScreenHero (zero duplicate Invite button!) */}
         <ScreenHero
           kicker={`${APP_CONFIG.appName.toUpperCase()} HOUSEHOLD`}
           title={monthlyCareBudgetInr ? `₹${monthlyCareBudgetInr.toLocaleString('en-IN')}` : 'Shared Nest'}
           titleSuffix={monthlyCareBudgetInr ? '/mo' : undefined}
-          icon="home-outline"
-          action={
-            isNestOwner
-              ? {
-                  label: inviteFormOpen ? 'Close' : 'Invite',
-                  icon: inviteFormOpen ? 'close' : 'person-add-outline',
-                  onPress: () => {
-                    setJoinFormOpen(false);
-                    setInviteFormOpen((v) => !v);
-                  },
-                }
-              : undefined
-          }
           stats={[
             { label: 'Coordinators', value: coordinators.length, tone: 'teal' },
             { label: 'Members', value: familyMembers.length },
@@ -263,26 +250,70 @@ export const AccountV1Screen: React.FC = () => {
               </Text>
             )}
             {planBreakdown.some((b) => b.sharePct !== null) ? (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
-                {planBreakdown.map((b) => (
-                  <View
-                    key={b.id}
-                    style={{
-                      paddingHorizontal: 9,
-                      paddingVertical: 4,
-                      borderRadius: 999,
-                      backgroundColor: '#FFFFFF',
-                      borderWidth: 1,
-                      borderColor: b.isAuto ? '#CBD5E1' : '#99F6E4',
-                    }}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: '700', color: b.isAuto ? '#334155' : '#0F766E' }}>
-                      {b.name}: {b.sharePct}%
-                      {b.amountInr !== null ? ` · ₹${b.amountInr}` : ''}
-                      {b.isAuto ? ' (auto)' : ''}
-                    </Text>
-                  </View>
-                ))}
+              <View style={{ gap: 8, marginTop: 4 }}>
+                {/* Visual Proportional Split Bar */}
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    height: 8,
+                    borderRadius: 4,
+                    overflow: 'hidden',
+                    backgroundColor: '#E2E8F0',
+                    gap: 2,
+                  }}
+                >
+                  {planBreakdown
+                    .filter((b) => (b.sharePct ?? 0) > 0)
+                    .map((b, idx) => {
+                      const barColors = ['#0F766E', '#0284C7', '#10B981', '#D97706'];
+                      return (
+                        <View
+                          key={`bar-${b.id}`}
+                          style={{
+                            flex: Math.max(1, b.sharePct || 0),
+                            backgroundColor: barColors[idx % barColors.length],
+                            borderRadius: 3,
+                          }}
+                        />
+                      );
+                    })}
+                </View>
+
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                  {planBreakdown.map((b, idx) => {
+                    const dotColors = ['#0F766E', '#0284C7', '#10B981', '#D97706'];
+                    return (
+                      <View
+                        key={b.id}
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          gap: 5,
+                          paddingHorizontal: 9,
+                          paddingVertical: 4,
+                          borderRadius: 999,
+                          backgroundColor: '#FFFFFF',
+                          borderWidth: 1,
+                          borderColor: b.isAuto ? '#CBD5E1' : '#99F6E4',
+                        }}
+                      >
+                        <View
+                          style={{
+                            width: 7,
+                            height: 7,
+                            borderRadius: 3.5,
+                            backgroundColor: dotColors[idx % dotColors.length],
+                          }}
+                        />
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: b.isAuto ? '#334155' : '#0F766E' }}>
+                          {b.name}: {b.sharePct}%
+                          {b.amountInr !== null ? ` · ₹${b.amountInr}` : ''}
+                          {b.isAuto ? ' (auto)' : ''}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
               </View>
             ) : null}
           </View>
@@ -910,11 +941,18 @@ const styles = StyleSheet.create({
   notice: { backgroundColor: '#EFF6FF', padding: 10, borderRadius: RADIUS.md },
   noticeText: { color: '#1D4ED8', fontSize: 12.5, fontWeight: '600' },
   card: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: RADIUS.lg,
+    backgroundColor: 'rgba(255,255,255,0.97)',
+    borderRadius: 20,
     padding: 16,
     gap: 12,
-    ...SHADOWS.card,
+    borderWidth: 1,
+    borderTopColor: '#FFFFFF',
+    borderColor: COLORS.cardBorder,
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
+    elevation: 3,
   },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   cardTitle: { fontSize: 16, fontWeight: '800', color: COLORS.obsidian },
@@ -954,10 +992,18 @@ const styles = StyleSheet.create({
   pillText: { fontSize: 12, fontWeight: '600', color: '#475569' },
   pillTextActive: { color: '#FFFFFF' },
   saveBtn: {
-    backgroundColor: '#10B981',
-    paddingVertical: 12,
-    borderRadius: RADIUS.md,
+    backgroundColor: '#0F766E',
+    borderWidth: 1,
+    borderTopColor: '#2DD4BF',
+    borderColor: '#0D655E',
+    paddingVertical: 13,
+    borderRadius: 14,
     alignItems: 'center',
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.24,
+    shadowRadius: 10,
+    elevation: 3,
   },
   saveBtnText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
   emptyText: { fontSize: 13, color: '#64748B' },

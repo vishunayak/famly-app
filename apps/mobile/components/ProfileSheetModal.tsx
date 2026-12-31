@@ -453,7 +453,7 @@ export const ProfileSheetModal: React.FC = () => {
                         <Badge compact tone="primary" label={m.relationTag} />
                         {m.bloodGroup ? <Text style={styles.bloodBadge}>{m.bloodGroup}</Text> : null}
                       </View>
-                      <Text style={styles.memberMeta} numberOfLines={1}>
+                      <Text style={styles.memberMeta} numberOfLines={2}>
                         {m.fullName} • {m.age}
                       </Text>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 2, flexWrap: 'wrap' }}>

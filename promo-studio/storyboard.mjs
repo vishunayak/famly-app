@@ -1,233 +1,153 @@
 /**
- * FamlyNest Official Promotional & Product Intro Film — "700 Kilometres Closer"
- * 9 x 15s moving 1080p cinema scenes (~2:10–2:15 final cut with smooth crossfades)
- * Real live-action actors kept consistent via Nano Banana 3 reference portraits,
- * narrated by a Warm Modern Indian-English Female voice (Gemini 3.8 Flash TTS),
- * scored by a bespoke 48 kHz Lyria 4 instrumental soundtrack.
+ * FamlyNest Official $0 Broadcast Commercial — "Distance Shouldn't Block Care."
+ * Runtime: ~2:12–2:18 (9 scenes, 100% authentic Indian cast cinema photography + 24fps animated UI)
+ * Voice: en-IN-NeerjaNeural (Poised Indian female studio voice, calm natural pace +2%/+4%, +0Hz pitch)
+ *
+ * Key Differentiators:
+ *   - 360° Health-Smart Online Shopping (groceries, fresh produce, daily essentials + medicines)
+ *   - Real Monthly Cost Savings (best live prices across stores with zero markup + doctor-confirmed generic savings)
+ *   - Multi-Store Split across Amazon, Blinkit, Zepto, Tata 1mg & many more (inside your own store accounts)
+ *   - WhatsApp-First in English, Hindi & many regional languages (zero new apps for parents)
+ *   - Bengaluru & Abroad Sibling Sync + Read-Only Family Care Board + Pill/Bill Checker
+ *   - 1-Tap Doctor Visit Brief + Free Emergency QR for Help + Offline ER Handover
  */
 
-export const CAST_REFERENCES = [
-  {
-    key: 'papa',
-    file: 'ref_papa.jpg',
-    prompt:
-      'Editorial 35mm cinema character reference portrait, waist-up, natural warm morning daylight: A dignified, gentle Indian father in his late 60s named Raghavendra, neatly combed silver-grey hair, thin warm tortoiseshell reading glasses, soft trimmed moustache, wearing a crisp off-white cream cotton kurta, warm kind eyes and a peaceful natural expression. Soft-focus sunlit Bengaluru home veranda with potted green plants behind him. Natural authentic skin texture, photorealistic film photography, zero text, zero logos.',
-  },
-  {
-    key: 'amma',
-    file: 'ref_amma.jpg',
-    prompt:
-      'Editorial 35mm cinema character reference portrait, waist-up, natural warm morning daylight: A graceful, affectionate Indian mother in her mid 60s named Meera, soft salt-and-pepper hair tied in a neat low bun with a small sprig of white jasmine, tiny subtle maroon bindi, wearing a soft pastel sage-mint and cream cotton handloom saree, warm genuine smile. Soft-focus sunlit Indian veranda with warm wood and indoor greens behind her. Authentic photorealistic film photography, zero text, zero logos.',
-  },
-  {
-    key: 'arjun',
-    file: 'ref_arjun.jpg',
-    prompt:
-      'Editorial 35mm cinema character reference portrait, waist-up, soft natural apartment daylight: A relatable urban Indian man in his early 30s named Arjun, neat short dark hair, light trimmed beard, wearing a relaxed deep-teal linen casual shirt, warm thoughtful caring eyes. Soft-focus modern Bengaluru apartment interior with sheer curtains and indoor plant behind him. Authentic photorealistic film photography, zero text, zero logos.',
-  },
-  {
-    key: 'kavya',
-    file: 'ref_kavya.jpg',
-    prompt:
-      'Editorial 35mm cinema character reference portrait, waist-up, soft natural apartment daylight: A warm, confident urban Indian woman in her early 30s named Kavya, shoulder-length dark hair, tiny minimal gold stud earrings, wearing a relaxed sky-blue cotton linen blouse, natural reassuring smile. Soft-focus bright modern Mumbai home workspace behind her. Authentic photorealistic film photography, zero text, zero logos.',
-  },
-];
-
-export const VOICE_DESIGN_SPEC = {
-  display_name: 'FamlyNest Storyteller Female IN',
-  gender: 'female',
-  language_code: 'en-IN',
-  fallbackPrebuilt: 'Sulafat',
-  promptedInput:
-    'A warm, deeply expressive modern Indian-English female brand storyteller in her early 30s, like an acclaimed Google India or Airbnb emotional cinema commercial narrator. Crystal-clear diction, soft warmth and quiet empathy in her tone, natural unhurried conversational rhythm, gentle smile in her voice, never robotic and never salesy.',
+export const NARRATOR_CONFIG = {
+  voice: 'en-IN-NeerjaNeural',
+  defaultRate: '+4%',
 };
-
-export const LYRIA_SCORE_PROMPT =
-  'A 145-second heartwarming, broadcast-grade modern Indian-acoustic cinema commercial film score in C major at 92 BPM. Strictly instrumental, zero vocals, no singing, no spoken words. Opens from 0:00 to 0:30 with intimate solo felt piano and delicate warm acoustic guitar harmonics. Swells gently at 0:30 into an uplifting, sunlit modern brand soundtrack with warm Rhodes keys, light cello warmth, acoustic plucked strings, and a soft organic shaker pulse from 0:30 to 1:48. Transitions smoothly at 1:48 to 2:04 into a calm, steady, deeply reassuring warm string pad and subtle low pulse. Blooms from 2:04 to 2:25 into an emotional, soaring sunlit acoustic-and-strings resolution ending on a lingering peaceful Cmaj9 piano chord. Clean spacious studio mastering with open mid-range for a female voiceover.';
 
 export const SCENES = [
   {
-    id: '01_distance',
-    duration: 15,
-    refs: ['papa', 'amma', 'arjun'],
-    voStyle: 'warm, tender, reflective, gentle intimate cinema pacing',
+    id: '01_modern_paradox',
+    targetSec: 21.5,
+    rate: '+2%',
     voText:
-      'Sunday morning. Seven hundred kilometres apart. <short pause> Distance isn\'t really measured in kilometres — it\'s measured in the quiet moments you wish you could handle yourself.',
-    overlay: {
-      kind: 'chapter_pill',
-      kicker: 'SUNDAY MORNING  ·  700 KM APART',
-      headline: 'Distance is felt in the little things.',
-      sub: 'A nearly-empty medicine strip. A bill tucked beneath a teacup.',
-      position: 'bottom-left',
-      startSec: 2.0,
-      endSec: 13.5,
-    },
-    videoPrompt:
-      '[0-8s] Warm 35mm cinema tracking shot on a sunlit Indian home veranda with terracotta plants and teakwood furniture: the father from the first image sits beside a steaming brass cup of filter coffee, gently turning over a nearly-empty medicine blister strip and tucking a folded electricity bill under his saucer while the mother from the second image waters a potted tulsi plant in soft golden morning sunbeams. [8-15s] Smooth cinematic cut to a bright modern Bengaluru high-rise apartment: the son from the third image stands by a tall sunlit window holding a ceramic coffee mug, looking down thoughtfully at his smartphone with quiet affectionate concern as daylight moves across his face. Realistic natural movement, shallow depth of field, warm golden-and-teal cinematography. Sound design: soft morning birds, gentle clink of ceramic saucer, quiet city breeze. No dialogue, no background music, no text on screen.',
+      'Meet Papa and Amma — living peacefully back home in India. <pause> Their son Arjun builds a busy life in Bengaluru. <pause> Their daughter Kavya is settled oceans away, abroad. <pause> Today, ten separate apps for groceries, medicines, and doctors feel overwhelming for parents — making distance feel heavier every day.',
+    kicker: 'PAPA & AMMA (INDIA)  ·  ARJUN (BENGALURU)  ·  KAVYA (ABROAD)',
+    headline: 'Love is everywhere. Distance makes care heavy.',
+    sub: 'Ten separate apps for groceries & health overwhelm parents · Busy lives across time zones',
+    shots: [
+      // Exact beat-locked to clauseStarts=[0, 3.96, 7.30, 10.65] + 0.32s VO delay (INNER_XFADE=0.45s)
+      { file: 'veranda_reunion_laugh.jpg', dur: 4.35, motion: 'push_in_left' },
+      { file: 'arjun_bengaluru_sofa.jpg', dur: 3.80, motion: 'pan_right_gentle' },
+      { file: 'kavya_london_night.jpg', dur: 3.95, motion: 'pull_back_soft' },
+      { file: 'papa_meds_bills_a.jpg', dur: 9.25, motion: 'push_in_left' },
+    ],
   },
   {
-    id: '02_juggle',
-    duration: 15,
-    refs: ['arjun', 'kavya'],
-    voStyle: 'relatable, warm, empathetic, lightly brisk storytelling pace',
+    id: '02_real_gaps',
+    targetSec: 15.5,
+    rate: '+3%',
     voText:
-      'A voice note buried in the family chat. A sister ordering the exact same medicine by mistake. A consumer ID lost in old messages. <short pause> Caring for family shouldn\'t feel this scattered.',
-    overlay: {
-      kind: 'chapter_pill',
-      kicker: 'THE WEEKLY JUGGLE',
-      headline: 'Love shouldn\'t get tangled in logistics.',
-      sub: 'Scattered chats · Duplicate orders · Forgotten bill IDs',
-      position: 'bottom-left',
-      startSec: 1.5,
-      endSec: 13.5,
-    },
-    videoPrompt:
-      '[0-7s] Smooth cinematic handheld shot of the son from the first image sitting at a modern dining table with a laptop open, scrolling rapidly back through his smartphone with a relatable look of mild stress and concentration as afternoon light filters through sheer blinds. [7-15s] Smooth match-cut to the sister from the second image in a bright Mumbai apartment kitchen holding a pharmacy delivery pouch while glancing down at her phone screen with a sudden wry sigh of realization, shaking her head gently. Natural realistic human gestures, warm natural cinema color grade, crisp 35mm lens look. Sound design: soft phone notification chimes, rustle of paper bag, gentle room tone. No dialogue, no background music, no text on screen.',
+      'Grocery lists and refills get buried in family chats. Shopping apps don\'t know Papa\'s health — or where prices are lowest. Arjun and Kavya keep guessing across time zones, wondering who handled what. <pause> Distance shouldn\'t block care — families needed one calm bridge home.',
+    kicker: 'THE GAP WE HAD TO BRIDGE',
+    headline: 'Distance shouldn\'t stand in the way of care.',
+    sub: 'Buried shopping & refill chats · Zero health or price context · Guessing across time zones',
+    shots: [
+      { file: 'kavya_london_morning.jpg', weight: 0.52, motion: 'pan_left_gentle' },
+      { file: 'papa_meds_bills_b.jpg', weight: 0.48, motion: 'macro_meds_detail' },
+    ],
   },
   {
-    id: '03_meet_famlynest',
-    duration: 15,
-    refs: ['papa', 'amma'],
-    voStyle: 'warm, hopeful, poised, inspiring calm clarity',
+    id: '03_brand_reveal',
+    targetSec: 10.5,
+    rate: '+2%',
     voText:
-      'Meet FamlyNest. <short pause> Your whole family\'s care, under one calm nest — built so your parents never have to learn a new app.',
-    overlay: {
-      kind: 'brand_reveal',
-      kicker: 'INTRODUCING',
-      tagline: 'Your whole family\'s care, under one nest.',
-      sub: 'No app needed for family  ·  You stay in control',
-      startSec: 2.2,
-      endSec: 13.8,
-    },
-    videoPrompt:
-      '[0-15s] Single continuous breathtaking 35mm cinema push-in shot through a breezy sunlit Indian home veranda framed by lush emerald indoor plants and billowing sheer white curtains: the father from the first image and the mother from the second image sit together over steaming morning chai, sharing a warm unhurried smile as golden sunbeams and soft dust motes drift through the air. Camera glides calmly to compose them softly on the left third, leaving clean sunlit negative space on the right. Radiant warm emerald-and-gold morning atmosphere. Sound design: gentle breeze through leaves, peaceful morning stillness. No dialogue, no background music, no text on screen.',
+      'Meet FamlyNest. <pause> One calm nest uniting parents, Bengaluru, and abroad — with zero new apps for your parents.',
+    kicker: 'ONE CALM BRIDGE HOME',
+    headline: 'FamlyNest.',
+    tagline: "Your whole family's care, under one nest.",
+    pill: 'No app needed for family  ·  You stay in control',
+    shots: [
+      { file: 'veranda_brand_reveal.jpg', weight: 1.0, motion: 'push_in_left' },
+    ],
   },
   {
-    id: '04_whatsapp_voice',
-    duration: 15,
-    refs: ['papa', 'arjun'],
-    voStyle: 'warm, conversational, cheerful reassurance with a gentle smile',
+    id: '04_whatsapp_first',
+    targetSec: 11.5,
+    rate: '+4%',
     voText:
-      'Papa doesn\'t download anything. He simply sends a normal WhatsApp voice note — in Hinglish, Hindi, Kannada, Tamil, Telugu, Marathi, or English. <short pause> In seconds, FamlyNest turns his voice into a clean list on Arjun\'s phone.',
-    overlay: {
-      kind: 'feature_card',
-      kicker: 'WHATSAPP-FIRST  ·  7 INDIAN LANGUAGES',
-      headline: 'Zero new apps for parents.',
-      bullets: [
-        '“Telma 40, 2 kg palak & atta bhej dena…”',
-        'English · Hindi · Hinglish · Kannada · Tamil · Telugu · Marathi',
-      ],
-      position: 'bottom-left',
-      startSec: 1.8,
-      endSec: 13.8,
-    },
-    videoPrompt:
-      '[0-9s] Intimate warm 35mm cinema shot: the father from the first image sits relaxed in a sunlit cane veranda chair, smiling warmly and comfortably as he lifts his everyday smartphone, holds the bottom screen with his thumb to record a casual voice message, speaking naturally with gentle hand expression — completely effortless and happy. [9-15s] Smooth sunlit cut to the son from the second image in a crisp modern Bengaluru apartment lifting his phone as soft daylight illuminates his relaxed smile of delight while reading a clear organized list. Realistic motion, cinema depth of field. Sound design: gentle morning ambiance, soft button tap. No audible speech or dialogue, no background music, no text on screen.',
+      'Papa sends a normal WhatsApp voice note for groceries or refills — in English, Hindi, and many regional languages. <pause> In seconds, Arjun sees a clean list.',
+    kicker: 'WHATSAPP-FIRST  ·  ZERO APP INSTALL FOR PARENTS',
+    headline: 'Speak naturally. Zero new apps to learn.',
+    sub: 'Groceries, essentials & refills in English, Hindi & many regional languages',
+    shots: [
+      // clauseStarts=[0, 7.80] + 0.32s -> Arjun enters right at 8.0s ("In seconds, Arjun sees a clean list")
+      { file: 'papa_voice_note.jpg', dur: 8.15, motion: 'push_in_left' },
+      { file: 'arjun_bengaluru_balcony.jpg', dur: 3.30, motion: 'pan_right_gentle' },
+    ],
   },
   {
-    id: '05_smart_cart_safety',
-    duration: 15,
-    refs: ['arjun', 'papa'],
-    voStyle: 'warm, clear, trustworthy, confident modern brand tone',
+    id: '05_medical_context',
+    targetSec: 18.0,
+    rate: '+4%',
     voText:
-      'Before you pay, FamlyNest checks every item against active prescriptions and allergies — catching unsafe grocery swaps automatically. Compare real prices across Tata 1mg, Amazon, and FirstClub, spot exact-salt generic savings to ask your doctor, and check out in your own apps.',
-    overlay: {
-      kind: 'feature_card',
-      kicker: 'SMART CART  ·  DRUG × PANTRY SAFETY',
-      headline: 'Checked against active Rx. Zero markup.',
-      bullets: [
-        'Flags Salt Lite × Telma 40 interaction + 1-tap safe swap',
-        'Tata 1mg · Amazon · FirstClub — your own store accounts',
-      ],
-      position: 'bottom-left',
-      startSec: 1.5,
-      endSec: 14.0,
-    },
-    videoPrompt:
-      '[0-8s] Sleek modern lifestyle 35mm cinema shot: over-the-shoulder of the son from the first image relaxing on a sunlit modern sofa, smoothly tapping his smartphone with confident calm, followed by a gentle camera focus pull to fresh vibrant green spinach, oats, and a neat prescription folder on a warm wood table. [8-15s] Warm golden afternoon cut to the father from the second image opening his front teakwood door with a grateful smile to receive a neat brown grocery bag and sealed pharmacy delivery pouch handed over at the doorstep. Natural authentic human movement, warm teal-and-amber color palette. Sound design: gentle footsteps, crisp paper bag rustle. No dialogue, no background music, no text on screen.',
+      'Here is what makes FamlyNest truly different. <pause> It combines 360-degree online shopping — groceries, fresh produce, and medicines — with your family\'s health profile and smart cost savings. Recommending Khapli atta or almond yogurt, catching a salt clash with Telma 40, and spotting doctor-confirmed generic savings.',
+    kicker: '360° HEALTH-SMART SHOPPING  ·  SMART COST SAVINGS',
+    headline: '360° shopping guided by health & savings.',
+    sub: 'Smart grocery & diet picks · Pantry × Rx safety · Real monthly savings on refills',
+    shots: [
+      { file: 'arjun_bengaluru_sofa.jpg', weight: 0.58, motion: 'push_in_left' },
+      { file: 'arjun_bengaluru_balcony.jpg', weight: 0.42, motion: 'pan_right_gentle' },
+    ],
   },
   {
-    id: '06_siblings_sync',
-    duration: 15,
-    refs: ['kavya', 'arjun'],
-    voStyle: 'warm, light, harmonious, modern conversational pacing',
+    id: '06_split_and_siblings',
+    targetSec: 16.5,
+    rate: '+4%',
     voText:
-      'Sharing care with a sibling? One tap shows everyone who\'s handling each request. Every sibling keeps their own private store carts, with one shared monthly care budget and zero awkward money math.',
-    overlay: {
-      kind: 'feature_card',
-      kicker: '1 OWNER + CO-COORDINATORS',
-      headline: 'Two siblings. One calm rhythm.',
-      bullets: [
-        'Kavya taps “I\'ll handle this” — Arjun never double-orders',
-        'Isolated private carts · Auto-split monthly budget',
-      ],
-      position: 'bottom-left',
-      startSec: 1.6,
-      endSec: 13.8,
-    },
-    videoPrompt:
-      '[0-8s] Bright modern 35mm cinema shot in a sunlit Mumbai home office: the sister from the first image glances at her smartphone, taps the screen once with an effortless confident smile, closes her laptop smoothly, and lifts a ceramic coffee cup with peaceful ease. [8-15s] Smooth match-cut to the brother from the second image stepping onto his leafy Bengaluru balcony, checking his smartphone for a brief moment, breaking into a genuine relieved smile, and tucking the phone neatly into his pocket as he enjoys the breeze. Fluid cinematic camera motion, natural daylight. Sound design: soft laptop close, gentle balcony breeze. No dialogue, no background music, no text on screen.',
+      'Next, it splits the cart across Amazon, Blinkit, Zepto, Tata 1mg, and many more — picking the best live prices with zero markup, saving money every month inside your own accounts. <pause> From abroad, Kavya taps I\'ll handle this — Arjun sees it live, and carts stay private.',
+    kicker: 'SMART MULTI-STORE SPLIT  ·  COST SAVINGS  ·  SIBLING SYNC',
+    headline: 'Best prices across Amazon, Blinkit, Tata 1mg & more.',
+    sub: 'Save money every month · Zero markup · Own store accounts · Effortless sibling sync',
+    shots: [
+      // clauseStarts=[0, 13.37] + 0.32s -> Kavya enters right at 13.5s ("From abroad, Kavya taps I'll handle this")
+      { file: 'papa_voice_note.jpg', dur: 13.70, motion: 'pull_back_soft' },
+      { file: 'kavya_london_morning.jpg', dur: 6.50, motion: 'push_in_left' },
+    ],
   },
   {
-    id: '07_bills_bookings',
-    duration: 15,
-    refs: ['amma', 'arjun'],
-    voStyle: 'warm, calm, reassuring, crisp clarity',
+    id: '07_board_and_checker',
+    targetSec: 14.5,
+    rate: '+4%',
     voText:
-      'Electricity, broadband, and LPG refills live in their own calm Bills tab. Amma clicks one bill photo on WhatsApp, FamlyNest matches their saved consumer ID automatically — never typed twice — and you pay directly in your own UPI app.',
-    overlay: {
-      kind: 'feature_card',
-      kicker: 'SAVE-ONCE BILLS  ·  ZERO IN-APP PAYMENTS',
-      headline: 'Saved IDs. Paid via your own UPI.',
-      bullets: [
-        'PIN-aware Indian boards · Official LPG WhatsApp refills',
-        'Copy Consumer ID in 1 tap — pay in PhonePe, GPay or bank',
-      ],
-      position: 'bottom-left',
-      startSec: 1.6,
-      endSec: 13.8,
-    },
-    videoPrompt:
-      '[0-8s] Warm sunlit 35mm cinema shot: the mother from the first image sits happily at a teakwood dining table beside a teacup and small bowl of jasmine, casually holding her smartphone above a folded paper electricity bill to take a single quick photo, smiling effortlessly without any confusion. [8-15s] Smooth cut to the son from the second image sitting calmly in a bright modern café, tapping his smartphone smoothly twice, nodding with quiet satisfaction, and setting his phone face-down beside his espresso. Rich film color grade, smooth micro-movement. Sound design: soft camera shutter click, gentle café murmur. No dialogue, no background music, no text on screen.',
+      'Pin one Family Care Board link in WhatsApp so everyone sees what is low or arriving today. <pause> Confused by a changed pill strip or pharmacy bill? Snap a photo to check salt, strength, and price jumps.',
+    kicker: 'FAMILY CARE BOARD  ·  PILL & BILL CHECKER',
+    headline: 'Zero-nagging sync. Strips checked in seconds.',
+    sub: 'Groceries & refills on one WhatsApp Care Board · Salt, strength & price-jump check',
+    shots: [
+      // clauseStarts=[0, 5.87] + 0.32s -> Pill strip enters right at 6.1s ("Confused by a changed pill strip...")
+      { file: 'arjun_bengaluru_balcony.jpg', dur: 6.35, motion: 'pan_left_gentle' },
+      { file: 'papa_meds_bills_b.jpg', dur: 8.35, motion: 'macro_bill_strip' },
+    ],
   },
   {
-    id: '08_er_handover',
-    duration: 15,
-    refs: ['arjun'],
-    voStyle: 'focused, steady, deeply reassuring, calm quiet strength',
+    id: '08_health_er_qr',
+    targetSec: 17.5,
+    rate: '+3%',
     voText:
-      'And on the one night no family ever plans for, you don\'t panic searching through folders. <short pause> One tap opens offline-ready ER Handover Mode — blood group, allergies, active medications, past hospitalizations, and a no-login link ready for the doctor.',
-    overlay: {
-      kind: 'er_card',
-      kicker: 'FamlyNest · ER Handover',
-      headline: 'Ready offline when seconds matter.',
-      bullets: [
-        'Blood B+ · Allergies · Active Meds · Past Hospitalizations',
-        'No-login shareable ER link + 1-tap family WhatsApp alert',
-      ],
-      position: 'bottom-left',
-      startSec: 1.8,
-      endSec: 14.0,
-    },
-    videoPrompt:
-      '[0-8s] Atmospheric 35mm twilight cinema tracking shot: gentle rain droplets glimmer on glass outside a modern clean Indian hospital entrance bathed in composed deep forest-teal and soft warm amber lights; the son from the first image walks steadily and calmly through automatic sliding doors into a well-lit serene hospital reception. [8-15s] Dignified over-the-shoulder close-up as he calmly turns his smartphone screen toward an attentive Indian emergency physician in a crisp white coat; the doctor reads the screen closely and gives a firm, reassuring nod of clarity. Composed, dignified, zero graphic imagery, rich teal cinema lighting. Sound design: soft rain on glass, quiet automatic glass doors, calm footsteps. No dialogue, no background music, no text on screen.',
+      'One tap builds a Doctor Visit Brief before clinic visits. <pause> And in an emergency, a neighbor, ambulance, or doctor simply scans a free Emergency QR card — or opens offline ER Handover — for blood group, allergies, medicines, and past hospitalizations instantly.',
+    kicker: 'FREE EMERGENCY QR FOR HELP  ·  OFFLINE ER  ·  VISIT BRIEF',
+    headline: 'One QR scan gives instant life-saving clarity.',
+    sub: 'Scannable by neighbors, ambulances & ER doctors · No login · Printable A4 Sheet',
+    shots: [
+      { file: 'hospital_emergency_entrance.jpg', weight: 0.52, motion: 'push_in_left' },
+      { file: 'hospital_emergency_entrance.jpg', weight: 0.48, motion: 'macro_er_door' },
+    ],
   },
   {
     id: '09_reunion_finale',
-    duration: 15,
-    refs: ['papa', 'amma', 'arjun', 'kavya'],
-    voStyle: 'heartfelt, warm, gently uplifting, lingering emotional warmth',
+    targetSec: 13.0,
+    rate: '+2%',
     voText:
-      'Because caring for the people who raised you shouldn\'t take over your calls — it should give you your conversations back. <short pause> FamlyNest. Your whole family\'s care, under one nest.',
-    overlay: {
-      kind: 'finale_card',
-      tagline: 'Your whole family\'s care, under one nest.',
-      sub: 'No app needed for family  ·  You stay in control',
-      cta: 'FamlyNest',
-      startSec: 9.2,
-      endSec: 15.0,
-    },
-    videoPrompt:
-      '[0-10s] Breathtaking golden-hour 35mm cinema shot on the breezy sunlit veranda: the father from the first image and the mother from the second image sit close together laughing joyfully over steaming evening tea while happily waving at a smartphone propped on the wooden table during a relaxed family video call, warm sunset rim light illuminating green leaves and floating golden air. [10-15s] Smooth slow dreamy camera pull-back into warm glowing golden-emerald soft bokeh sunset light fading gently toward deep serene forest-teal serenity. Rich cinema cinematography, pure emotional warmth. Sound design: gentle evening breeze, warm ambient stillness. No dialogue, no background music, no text on screen.',
+      'Distance should never stand between family and care — technology should give you your unhurried conversations back. <pause> FamlyNest. Your whole family\'s care, under one nest.',
+    tagline: "Your whole family's care, under one nest.",
+    pill: 'No app needed for family  ·  You stay in control',
+    cta: 'Start Your FamlyNest',
+    shots: [
+      { file: 'veranda_reunion_laugh.jpg', weight: 0.65, motion: 'push_in_center' },
+      { file: 'arjun_bengaluru_balcony.jpg', weight: 0.35, motion: 'pull_back_soft' },
+    ],
   },
 ];

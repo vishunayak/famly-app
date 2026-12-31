@@ -764,13 +764,80 @@ export const CartV1Screen: React.FC = () => {
     showToast(`Removed ${removedName}`, 'info');
   };
 
+  const renderActiveCareProfileStrip = (memberHint?: string) => {
+    const target =
+      (memberHint
+        ? familyMembers.find(
+            (m) =>
+              m.callName.toLowerCase() === memberHint.toLowerCase() ||
+              m.fullName.toLowerCase().includes(memberHint.toLowerCase())
+          )
+        : null) || familyMembers[0];
+    const memberMeds = target
+      ? medicines.filter((m) => m.memberId === target.id)
+      : medicines;
+    const primaryMed = memberMeds[0]?.name || medicines[0]?.name;
+    const allergyText =
+      target?.allergies && !/^none/i.test(target.allergies.trim())
+        ? target.allergies.trim()
+        : '';
+    const activeRuleLabels = rules
+      .filter((r) => r.enabled)
+      .slice(0, 2)
+      .map((r) => r.label);
+    const dietChipText =
+      activeRuleLabels.join(' · ') ||
+      (target?.conditions && !/^none/i.test(target.conditions.trim())
+        ? target.conditions.trim()
+        : 'Family Care Profile');
+
+    return (
+      <View style={styles.editorialProfileBlock}>
+        <Text style={styles.editorialProfileKicker}>
+          ACTIVE CARE PROFILE · {(target?.callName || 'FAMILY').toUpperCase()}
+        </Text>
+        <View style={styles.editorialProfileChipRow}>
+          {primaryMed ? (
+            <View style={[styles.editorialChip, styles.editorialChipEmerald]}>
+              <Ionicons name="medkit" size={11} color="#047857" />
+              <Text style={[styles.editorialChipText, { color: '#065F46' }]} numberOfLines={1}>
+                Rx: {primaryMed}
+              </Text>
+            </View>
+          ) : null}
+          {allergyText ? (
+            <View style={[styles.editorialChip, styles.editorialChipRose]}>
+              <Ionicons name="alert-circle" size={11} color="#BE123C" />
+              <Text style={[styles.editorialChipText, { color: '#9F1239' }]} numberOfLines={1}>
+                Allergy: {allergyText}
+              </Text>
+            </View>
+          ) : null}
+          <View style={[styles.editorialChip, styles.editorialChipSky]}>
+            <Ionicons name="shield-checkmark" size={11} color="#0369A1" />
+            <Text style={[styles.editorialChipText, { color: '#075985' }]} numberOfLines={1}>
+              {dietChipText}
+            </Text>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
   const renderGenericSheetBody = (gen: GenericSaltAlternative) => (
-    <View style={styles.swapSheetCard}>
+    <View style={[styles.swapSheetCard, styles.editorialSheetCard]}>
+      <View style={styles.editorialSheetHandle} />
       <View style={styles.modalHeader}>
-        <View style={{ flex: 1, paddingRight: 8 }}>
-          <Text style={styles.modalTitle}>Exact-Salt Alternative</Text>
-          <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500' }}>
-            Requires doctor confirmation before switching
+        <View style={{ flex: 1, paddingRight: 8, gap: 3 }}>
+          <View style={styles.editorialGoldEyebrow}>
+            <Ionicons name="sparkles" size={11} color="#B45309" />
+            <Text style={styles.editorialGoldEyebrowText}>
+              EXACT-SALT · NEVER AUTO-SWAPPED
+            </Text>
+          </View>
+          <Text style={styles.editorialSheetTitle}>Doctor Consideration</Text>
+          <Text style={styles.editorialSheetSub}>
+            Only switched after your family doctor approves
           </Text>
         </View>
         <Pressable onPress={() => setSelectedGeneric(null)} hitSlop={8}>
@@ -778,34 +845,37 @@ export const CartV1Screen: React.FC = () => {
         </Pressable>
       </View>
 
-      <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 380 }}>
+      <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
+        {renderActiveCareProfileStrip(onDemandFor)}
+
         <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
-          <View style={styles.cmpCol}>
-            <Text style={styles.cmpKicker}>BRANDED</Text>
-            <Text style={styles.cmpName}>{gen.brandedName}</Text>
-            <Text style={styles.cmpPrice}>₹{gen.brandedPriceInr}</Text>
-            <Text style={styles.cmpBullet}>• Salt: {gen.saltComposition}</Text>
-            <Text style={styles.cmpBullet}>• Pack: {gen.packLabel}</Text>
-            <Text style={styles.cmpBullet}>• In Stock ✓</Text>
+          <View style={styles.editorialCmpCol}>
+            <Text style={styles.editorialCmpKicker}>BRANDED</Text>
+            <Text style={styles.editorialCmpName}>{gen.brandedName}</Text>
+            <Text style={styles.editorialCmpPrice}>₹{gen.brandedPriceInr}</Text>
+            <Text style={styles.editorialCmpBullet}>• Salt: {gen.saltComposition}</Text>
+            <Text style={styles.editorialCmpBullet}>• Pack: {gen.packLabel}</Text>
+            <Text style={styles.editorialCmpBullet}>• In Stock ✓</Text>
           </View>
 
-          <View style={[styles.cmpCol, styles.cmpColRecommended]}>
-            <Text style={[styles.cmpKicker, { color: '#047857' }]}>GENERIC MATCH</Text>
-            <Text style={styles.cmpName}>{gen.genericName}</Text>
-            <Text style={[styles.cmpPrice, { color: '#047857' }]}>₹{gen.genericPriceInr}</Text>
-            <Text style={styles.cmpBullet}>• Exact salt: {gen.saltComposition}</Text>
-            <Text style={styles.cmpBullet}>• {gen.genericManufacturer}</Text>
-            <Text style={styles.cmpBullet}>• {gen.inStock ? 'In Stock ✓' : 'Check stock'}</Text>
+          <View style={[styles.editorialCmpCol, styles.editorialCmpColRecommended]}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Ionicons name="checkmark-circle" size={13} color="#059669" />
+              <Text style={[styles.editorialCmpKicker, { color: '#047857' }]}>EXACT-SALT MATCH</Text>
+            </View>
+            <Text style={styles.editorialCmpName}>{gen.genericName}</Text>
+            <Text style={[styles.editorialCmpPrice, { color: '#047857' }]}>₹{gen.genericPriceInr}</Text>
+            <Text style={[styles.editorialCmpBullet, { color: '#065F46' }]}>• Same salt: {gen.saltComposition}</Text>
+            <Text style={[styles.editorialCmpBullet, { color: '#065F46' }]}>• {gen.genericManufacturer}</Text>
+            <Text style={[styles.editorialCmpBullet, { color: '#065F46' }]}>• {gen.inStock ? 'In Stock ✓' : 'Check stock'}</Text>
           </View>
         </View>
 
-        <View style={styles.confidenceBox}>
-          <Text style={styles.sectionMiniLabel}>POTENTIAL MONTHLY SAVINGS</Text>
-          <Text style={{ fontSize: 18, fontWeight: '800', color: '#047857' }}>
-            Save ~₹{gen.savingsInr}
-          </Text>
-          <Text style={{ fontSize: 12, color: '#475569', lineHeight: 17 }}>
-            Prescriptions are never auto-swapped. Ask your doctor on WhatsApp to confirm first.
+        <View style={styles.editorialGoldCallout}>
+          <Text style={styles.editorialGoldCalloutKicker}>POTENTIAL MONTHLY COST SAVINGS</Text>
+          <Text style={styles.editorialGoldCalloutVal}>Save ~₹{gen.savingsInr}/mo</Text>
+          <Text style={styles.editorialGoldCalloutSub}>
+            Prescriptions are never auto-swapped. Send a ready-made check to your doctor on WhatsApp first.
           </Text>
         </View>
 
@@ -818,10 +888,10 @@ export const CartV1Screen: React.FC = () => {
             setSelectedGeneric(null);
             showToast('WhatsApp message draft ready for doctor!', 'success');
           }}
-          style={[styles.primaryCta, { flexDirection: 'row', justifyContent: 'center', gap: 6 }]}
+          style={styles.editorialPrimaryCta}
         >
-          <Ionicons name="logo-whatsapp" size={16} color="#FFFFFF" />
-          <Text style={styles.primaryCtaText}>Ask Doctor on WhatsApp</Text>
+          <Ionicons name="logo-whatsapp" size={17} color="#FFFFFF" />
+          <Text style={styles.editorialPrimaryCtaText}>Ask Doctor on WhatsApp (1 Tap)</Text>
         </Pressable>
 
         <Pressable
@@ -829,91 +899,135 @@ export const CartV1Screen: React.FC = () => {
             setSelectedGeneric(null);
             showToast(`Kept branded ${gen.brandedName}`, 'info');
           }}
-          style={{ alignItems: 'center', paddingVertical: 12 }}
+          style={styles.editorialSecondaryBtn}
         >
-          <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#475569' }}>
-            Keep Branded
-          </Text>
+          <Text style={styles.editorialSecondaryBtnText}>Keep Branded</Text>
         </Pressable>
       </ScrollView>
     </View>
   );
 
   const renderHealthSwapSheetBody = (sheet: NonNullable<typeof healthSwapSheet>) => {
-    const tone = getSwapToneStyle(sheet.swap.tone);
+    const isCaution = sheet.swap.tone === 'amber';
     return (
-      <View style={styles.swapSheetCard}>
+      <View style={[styles.swapSheetCard, styles.editorialSheetCard]}>
+        <View style={styles.editorialSheetHandle} />
         <View style={styles.modalHeader}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, paddingRight: 8 }}>
-            <View style={[styles.swapSheetIconCircle, { backgroundColor: tone.bg, borderColor: tone.border }]}>
-              <Ionicons name={tone.icon} size={18} color={tone.accent} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.modalTitle}>
-                {sheet.swap.tone === 'sky' ? 'Healthier Option' : 'Health-Rule Swap'}
+          <View style={{ flex: 1, paddingRight: 8, gap: 4 }}>
+            <View
+              style={[
+                styles.editorialGuardPill,
+                isCaution ? styles.editorialGuardPillAmber : styles.editorialGuardPillEmerald,
+              ]}
+            >
+              <Ionicons
+                name={isCaution ? 'warning' : 'shield-checkmark'}
+                size={11}
+                color={isCaution ? '#92400E' : '#047857'}
+              />
+              <Text
+                style={[
+                  styles.editorialGuardPillText,
+                  { color: isCaution ? '#92400E' : '#047857' },
+                ]}
+              >
+                {isCaution ? 'RX & PANTRY CAUTION · GUARD ON' : 'SMART HEALTH RECOMMENDATION'}
               </Text>
-              <Text style={{ fontSize: 11.5, color: '#64748B', fontWeight: '600' }}>
-                {sheet.swap.filterLabel} · Rest of your list stays intact
-              </Text>
             </View>
+            <Text style={styles.editorialSheetTitle}>
+              {sheet.swap.tone === 'sky' ? 'Healthier Option' : 'Doctor-Safe Swap'}
+            </Text>
+            <Text style={styles.editorialSheetSub}>
+              {sheet.swap.filterLabel} · Undo anytime · Rest of list stays intact
+            </Text>
           </View>
           <Pressable onPress={() => setHealthSwapSheet(null)} hitSlop={8}>
             <Ionicons name="close-circle" size={26} color="#94A3B8" />
           </Pressable>
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-          <View style={styles.cmpCol}>
-            <Text style={styles.cmpKicker}>CURRENT</Text>
-            <Text style={styles.cmpName}>{sheet.currentName}</Text>
-            <Text style={styles.cmpBullet}>Keep as originally entered</Text>
+        <ScrollView showsVerticalScrollIndicator={false} style={{ maxHeight: 420 }}>
+          {renderActiveCareProfileStrip(onDemandFor)}
+
+          <View style={{ flexDirection: 'row', gap: 10, marginBottom: 12 }}>
+            <View
+              style={[
+                styles.editorialCmpCol,
+                isCaution && {
+                  backgroundColor: '#FFFBEB',
+                  borderColor: '#FDE68A',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.editorialCmpKicker,
+                  isCaution && { color: '#B45309' },
+                ]}
+              >
+                CURRENT
+              </Text>
+              <Text style={styles.editorialCmpName}>{sheet.currentName}</Text>
+              <Text
+                style={[
+                  styles.editorialCmpBullet,
+                  isCaution && { color: '#92400E' },
+                ]}
+              >
+                {isCaution ? 'Flagged against active health profile' : 'Keep as originally entered'}
+              </Text>
+            </View>
+            <View style={[styles.editorialCmpCol, styles.editorialCmpColRecommended]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="checkmark-circle" size={13} color="#059669" />
+                <Text style={[styles.editorialCmpKicker, { color: '#047857' }]}>RECOMMENDED</Text>
+              </View>
+              <Text style={styles.editorialCmpName}>{sheet.swap.targetName}</Text>
+              <Text style={[styles.editorialCmpBullet, { color: '#065F46' }]}>
+                {sheet.swap.filterLabel}
+              </Text>
+            </View>
           </View>
-          <View style={[styles.cmpCol, { backgroundColor: '#F0FDFA', borderColor: '#99F6E4', borderWidth: 1.5 }]}>
-            <Text style={[styles.cmpKicker, { color: '#0F766E' }]}>SUGGESTED</Text>
-            <Text style={[styles.cmpName, { color: '#0F172A' }]}>{sheet.swap.targetName}</Text>
-            <Text style={[styles.cmpBullet, { color: '#115E59' }]}>{sheet.swap.filterLabel}</Text>
+
+          <View style={styles.editorialReasonBox}>
+            <Text style={styles.editorialReasonKicker}>WHY WE SUGGEST THIS</Text>
+            <Text style={styles.editorialReasonText}>{sheet.swap.reason}</Text>
+            <Text style={styles.editorialReasonHint}>
+              Only this item changes — you can undo anytime in 1 tap. Live prices refresh when you open stores.
+            </Text>
           </View>
-        </View>
 
-        <View style={[styles.confidenceBox, { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0' }]}>
-          <Text style={styles.sectionMiniLabel}>WHY WE SUGGEST THIS</Text>
-          <Text style={{ fontSize: 12.5, color: '#334155', lineHeight: 18, fontWeight: '500' }}>
-            {sheet.swap.reason}
-          </Text>
-          <Text style={{ fontSize: 11, color: '#64748B', lineHeight: 15 }}>
-            Only this one item will be updated. Live prices will be checked when you open the stores.
-          </Text>
-        </View>
+          <Pressable
+            onPress={() => {
+              if (sheet.source === 'search' && sheet.groupIndex !== undefined) {
+                applyInPlaceSearchSwap(sheet.groupIndex, sheet.swap);
+                showToast(`Swapped ${sheet.currentName} → ${sheet.swap.targetName} (Undo anytime)`, 'success');
+              } else if (sheet.source === 'cart' && sheet.cartItemId) {
+                applyCareSwapToCartItem(
+                  sheet.cartItemId,
+                  sheet.swap.targetName,
+                  sheet.swap.searchQuery || sheet.swap.targetName,
+                  `${sheet.swap.filterLabel} · Swapped from ${sheet.currentName}`
+                );
+                showToast(`Updated item to ${sheet.swap.targetName} — check live price before checkout`, 'success');
+              }
+              setHealthSwapSheet(null);
+            }}
+            style={styles.editorialPrimaryCta}
+          >
+            <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
+            <Text style={styles.editorialPrimaryCtaText}>
+              Apply Safe Swap: {sheet.swap.targetName}
+            </Text>
+          </Pressable>
 
-        <Pressable
-          onPress={() => {
-            if (sheet.source === 'search' && sheet.groupIndex !== undefined) {
-              applyInPlaceSearchSwap(sheet.groupIndex, sheet.swap);
-              showToast(`Swapped ${sheet.currentName} → ${sheet.swap.targetName}`, 'success');
-            } else if (sheet.source === 'cart' && sheet.cartItemId) {
-              applyCareSwapToCartItem(
-                sheet.cartItemId,
-                sheet.swap.targetName,
-                sheet.swap.searchQuery || sheet.swap.targetName,
-                `${sheet.swap.filterLabel} · Swapped from ${sheet.currentName}`
-              );
-              showToast(`Updated item to ${sheet.swap.targetName} — check live price before checkout`, 'success');
-            }
-            setHealthSwapSheet(null);
-          }}
-          style={[styles.primaryCta, { backgroundColor: '#0F766E' }]}
-        >
-          <Text style={styles.primaryCtaText}>Use {sheet.swap.targetName}</Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => setHealthSwapSheet(null)}
-          style={{ alignItems: 'center', paddingVertical: 12 }}
-        >
-          <Text style={{ fontSize: 13.5, fontWeight: '700', color: '#475569' }}>
-            Keep {sheet.currentName}
-          </Text>
-        </Pressable>
+          <Pressable
+            onPress={() => setHealthSwapSheet(null)}
+            style={styles.editorialSecondaryBtn}
+          >
+            <Text style={styles.editorialSecondaryBtnText}>Keep {sheet.currentName}</Text>
+          </Pressable>
+        </ScrollView>
       </View>
     );
   };
@@ -1440,11 +1554,16 @@ export const CartV1Screen: React.FC = () => {
                 width: 36,
                 height: 36,
                 borderRadius: 18,
-                backgroundColor: '#FFFFFF',
+                backgroundColor: 'rgba(255,255,255,0.92)',
                 borderWidth: 1,
-                borderColor: '#E5ECE9',
+                borderColor: 'rgba(15, 118, 110, 0.16)',
                 alignItems: 'center',
                 justifyContent: 'center',
+                shadowColor: '#0F766E',
+                shadowOffset: { width: 0, height: 3 },
+                shadowOpacity: 0.08,
+                shadowRadius: 8,
+                elevation: 2,
               }}
               accessibilityLabel="Store status and price history"
             >
@@ -1526,11 +1645,15 @@ export const CartV1Screen: React.FC = () => {
                   ? 'chatbubble-ellipses-outline'
                   : 'cart-outline'
               }
-              action={{
-                label: activeItems.length > 0 ? 'Compare' : 'New Cart',
-                icon: activeItems.length > 0 ? 'swap-horizontal-outline' : 'add',
-                onPress: activeItems.length > 0 ? () => setCompareOpen(true) : openFreshCreateCart,
-              }}
+              action={
+                activeItems.length > 0
+                  ? {
+                      label: 'Compare',
+                      icon: 'swap-horizontal-outline',
+                      onPress: () => setCompareOpen(true),
+                    }
+                  : undefined
+              }
               stats={[
                 { label: 'Items', value: activeItems.length },
                 { label: storeCount === 1 ? 'Store' : 'Stores', value: storeCount },
@@ -1539,6 +1662,47 @@ export const CartV1Screen: React.FC = () => {
             />
           );
         })()}
+
+        {/* Live Active Care Profile Pill Strip (Rx · Allergy · Diet rules — tappable for Saved Basics) */}
+        <Pressable
+          onPress={() => setBaseCartOpen(true)}
+          style={({ pressed }) => [styles.careRibbonWrap, pressed && { opacity: 0.82 }]}
+          hitSlop={4}
+        >
+          <View style={styles.careRibbonPills}>
+            {medicines[0] ? (
+              <View style={[styles.editorialChip, styles.editorialChipEmerald]}>
+                <Text style={[styles.editorialChipText, { color: '#065F46' }]} numberOfLines={1}>
+                  Rx: {medicines[0].shortLabel || medicines[0].name}
+                </Text>
+              </View>
+            ) : null}
+            {(() => {
+              const memberWithAllergy = familyMembers.find(
+                (m) => m.allergies && !/^none/i.test(m.allergies.trim())
+              );
+              if (!memberWithAllergy) return null;
+              return (
+                <View style={[styles.editorialChip, styles.editorialChipRose]}>
+                  <Text style={[styles.editorialChipText, { color: '#9F1239' }]} numberOfLines={1}>
+                    Allergy: {memberWithAllergy.allergies?.trim()}
+                  </Text>
+                </View>
+              );
+            })()}
+            {rules
+              .filter((r) => r.enabled)
+              .slice(0, 2)
+              .map((r) => (
+                <View key={r.key} style={[styles.editorialChip, styles.editorialChipSky]}>
+                  <Text style={[styles.editorialChipText, { color: '#075985' }]} numberOfLines={1}>
+                    {r.label}
+                  </Text>
+                </View>
+              ))}
+          </View>
+          <Text style={styles.quietStripLink}>Saved Basics ›</Text>
+        </Pressable>
 
         {/* Unified 3-Tab Segmented Switcher */}
         <SegmentedTabs
@@ -1551,25 +1715,6 @@ export const CartV1Screen: React.FC = () => {
           ]}
         />
 
-        {/* Quiet Single-Line Rx & Preferences Strip (no duplicate tap target) */}
-        <Pressable
-          onPress={() => setBaseCartOpen(true)}
-          style={({ pressed }) => [styles.quietStrip, pressed && { opacity: 0.8 }]}
-          hitSlop={4}
-        >
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
-            <Ionicons name="shield-checkmark" size={14} color="#0F766E" />
-            <Text style={styles.quietStripText} numberOfLines={1}>
-              {totalSwapOptions - swappedCount > 0
-                ? `${totalSwapOptions - swappedCount} swap${totalSwapOptions - swappedCount === 1 ? '' : 's'} ready · Saved Basics & Rx on`
-                : rules.filter((r) => r.enabled).length > 0
-                ? `${rules.filter((r) => r.enabled).length} care rule${rules.filter((r) => r.enabled).length === 1 ? '' : 's'} active`
-                : 'Safety & Rx checks on'}
-            </Text>
-          </View>
-          <Text style={styles.quietStripLink}>Saved Basics ›</Text>
-        </Pressable>
-
         {/* TAB 1: Active Cart Grouped by Store */}
         {tab === 'active' ? (
           <View style={{ gap: 12 }}>
@@ -1578,7 +1723,7 @@ export const CartV1Screen: React.FC = () => {
                 <Ionicons name="cart-outline" size={30} color="#94A3B8" />
                 <Text style={styles.emptyTitle}>Your active cart is empty</Text>
                 <Text style={styles.emptySub}>
-                  Load due refills &amp; staples from Saved Basics, or start a fresh cart.
+                  Load due refills &amp; staples from Saved Basics, or tap + New Cart above.
                 </Text>
                 <View style={{ flexDirection: 'row', gap: 10, marginTop: 8 }}>
                   <Pressable
@@ -1586,12 +1731,9 @@ export const CartV1Screen: React.FC = () => {
                       const added = rebuildBaseCart();
                       showToast(added > 0 ? `Added ${added} refill(s) to Active Cart` : 'Saved basics refreshed', 'success');
                     }}
-                    style={styles.buildBtn}
+                    style={[styles.buildBtn, { backgroundColor: '#0F766E' }]}
                   >
-                    <Text style={styles.buildBtnText}>Load Saved Basics</Text>
-                  </Pressable>
-                  <Pressable onPress={openFreshCreateCart} style={[styles.buildBtn, { backgroundColor: '#0F766E' }]}>
-                    <Text style={[styles.buildBtnText, { color: '#FFFFFF' }]}>+ New Cart</Text>
+                    <Text style={[styles.buildBtnText, { color: '#FFFFFF' }]}>Load Saved Basics</Text>
                   </Pressable>
                 </View>
               </Card>
@@ -1625,8 +1767,24 @@ export const CartV1Screen: React.FC = () => {
                   );
                 })();
                 const storeFeeAlert = smallBasketAlerts.find((a) => a.storeKey === storeKey);
+                const storeRailColor =
+                  storeKey === 'tata_1mg'
+                    ? COLORS.railEmerald
+                    : storeKey === 'amazon_pharmacy' || storeKey === 'amazon_now'
+                    ? COLORS.railSky
+                    : COLORS.railAmber;
                 return (
-                  <Card key={storeKey} style={styles.storeCard}>
+                  <Card
+                    key={storeKey}
+                    style={[
+                      styles.storeCard,
+                      {
+                        borderLeftWidth: 4,
+                        borderLeftColor: storeRailColor,
+                        borderColor: COLORS.cardBorder,
+                      },
+                    ]}
+                  >
                     <View style={styles.storeHeader}>
                       <PlatformLogo platformKey={storeKey} size={40} />
                       <View style={{ flex: 1 }}>
@@ -1746,7 +1904,7 @@ export const CartV1Screen: React.FC = () => {
                                   </View>
                                 ) : (
                                   <>
-                                    <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.obsidian }}>
+                                    <Text style={{ fontSize: 14, fontWeight: '800', color: '#0B1F1E' }}>
                                       ₹{price * item.qty}
                                     </Text>
                                     {item.mrp > price ? (
@@ -1947,52 +2105,112 @@ export const CartV1Screen: React.FC = () => {
                             </View>
                           ) : null}
 
-                          {/* Feature 1: Subtle Same-Salt Generic Savings Badge (Never auto-swaps!) */}
+                          {/* Video-Style Crisp Editorial Exact-Salt Doctor Strip (Never auto-swaps!) */}
                           {isMed && legacyGeneric ? (
-                            <Pressable
-                              onPress={() => setSelectedGeneric(legacyGeneric)}
-                              style={styles.genericBadge}
-                            >
-                              <Ionicons name="sparkles" size={12} color="#0F766E" />
-                              <Text style={styles.genericBadgeText}>
-                                Save ~₹{legacyGeneric.savingsInr} with exact same salt ({legacyGeneric.saltComposition})
-                              </Text>
-                              <Ionicons name="chevron-forward" size={12} color="#0F766E" />
-                            </Pressable>
+                            <View style={styles.editorialDoctorStrip}>
+                              <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={styles.editorialDoctorKicker}>
+                                  EXACT-SALT · NEVER AUTO-SWAPPED
+                                </Text>
+                                <Text style={styles.editorialDoctorTitle} numberOfLines={2}>
+                                  Save ~₹{legacyGeneric.savingsInr}/mo on {legacyGeneric.saltComposition}
+                                </Text>
+                              </View>
+                              <Pressable
+                                onPress={() => setSelectedGeneric(legacyGeneric)}
+                                style={({ pressed }) => [styles.askDoctorOutlineBtn, pressed && { opacity: 0.78 }]}
+                                hitSlop={6}
+                              >
+                                <Text style={styles.askDoctorOutlineText}>Ask Doctor</Text>
+                              </Pressable>
+                            </View>
                           ) : itemCareFit.swapSuggestion &&
                             !(itemCareFit.swapSuggestion.kind === 'health_swap' && item.swapOptionName) ? (() => {
                             const swap = itemCareFit.swapSuggestion;
-                            const swapTone = getSwapToneStyle(swap.tone);
+                            if (swap.kind === 'exact_salt_doctor' && swap.genericAlt) {
+                              const g = swap.genericAlt;
+                              return (
+                                <View style={styles.editorialDoctorStrip}>
+                                  <View style={{ flex: 1, gap: 2 }}>
+                                    <Text style={styles.editorialDoctorKicker}>
+                                      EXACT-SALT · NEVER AUTO-SWAPPED
+                                    </Text>
+                                    <Text style={styles.editorialDoctorTitle} numberOfLines={2}>
+                                      Save ~₹{g.savingsInr}/mo on {g.saltComposition}
+                                    </Text>
+                                  </View>
+                                  <Pressable
+                                    onPress={() => setSelectedGeneric(g)}
+                                    style={({ pressed }) => [styles.askDoctorOutlineBtn, pressed && { opacity: 0.78 }]}
+                                    hitSlop={6}
+                                  >
+                                    <Text style={styles.askDoctorOutlineText}>Ask Doctor</Text>
+                                  </Pressable>
+                                </View>
+                              );
+                            }
+                            const isAmberClash = swap.tone === 'amber';
                             return (
-                              <Pressable
-                                onPress={() => {
-                                  if (swap.kind === 'exact_salt_doctor' && swap.genericAlt) {
-                                    setSelectedGeneric(swap.genericAlt);
-                                    return;
-                                  }
-                                  setHealthSwapSheet({
-                                    source: 'cart',
-                                    cartItemId: item.id,
-                                    currentName: name,
-                                    swap,
-                                  });
-                                }}
+                              <View
                                 style={[
-                                  styles.genericBadge,
-                                  { backgroundColor: swapTone.bg, borderColor: swapTone.border },
+                                  styles.inlineSwapCard,
+                                  !isAmberClash && styles.inlineSwapCardSoft,
                                 ]}
                               >
-                                <Ionicons name={swapTone.icon} size={13} color={swapTone.accent} />
-                                <View style={{ flex: 1 }}>
-                                  <Text style={[styles.genericBadgeText, { color: swapTone.fg }]}>
-                                    {swap.label}
-                                  </Text>
-                                  <Text style={styles.swapSubReason} numberOfLines={1}>
-                                    {swap.filterLabel} · Tap to review swap
-                                  </Text>
+                                <View style={styles.inlineSwapTopRow}>
+                                  <View
+                                    style={[
+                                      styles.inlineSwapTag,
+                                      !isAmberClash && { backgroundColor: '#E6F9F2' },
+                                    ]}
+                                  >
+                                    <Text
+                                      style={[
+                                        styles.inlineSwapTagText,
+                                        !isAmberClash && { color: '#047857' },
+                                      ]}
+                                    >
+                                      {isAmberClash ? 'RX CLASH' : 'HEALTHY SWAP'}
+                                    </Text>
+                                  </View>
+                                  <Pressable
+                                    onPress={() =>
+                                      setHealthSwapSheet({
+                                        source: 'cart',
+                                        cartItemId: item.id,
+                                        currentName: name,
+                                        swap,
+                                      })
+                                    }
+                                    hitSlop={8}
+                                  >
+                                    <Text style={styles.inlineSwapWhyLink}>Why? ›</Text>
+                                  </Pressable>
                                 </View>
-                                <Ionicons name="chevron-forward" size={13} color={swapTone.accent} />
-                              </Pressable>
+                                <Text style={styles.inlineSwapTitle} numberOfLines={2}>
+                                  {swap.label}
+                                </Text>
+                                <Text style={styles.inlineSwapReason} numberOfLines={2}>
+                                  {swap.reason}
+                                </Text>
+                                <Pressable
+                                  onPress={() => {
+                                    applyCareSwapToCartItem(
+                                      item.id,
+                                      swap.targetName,
+                                      swap.searchQuery || swap.targetName,
+                                      `${swap.filterLabel} · Swapped from ${name}`
+                                    );
+                                    showToast(`Applied safe swap: ${swap.targetName} (Undo anytime)`, 'success');
+                                  }}
+                                  style={({ pressed }) => [styles.inlineSwapCta, pressed && { opacity: 0.88 }]}
+                                >
+                                  <Ionicons name="checkmark-circle" size={14} color="#FFFFFF" />
+                                  <Text style={styles.inlineSwapCtaText} numberOfLines={1}>
+                                    Apply Doctor-Safe Swap (1 Tap)
+                                  </Text>
+                                </Pressable>
+                              </View>
                             );
                           })() : null}
                         </View>
@@ -3468,13 +3686,18 @@ export const CartV1Screen: React.FC = () => {
                     ) : null}
 
                     <View style={styles.smartListCard}>
-                      <View style={styles.smartListHeader}>
+                      <LinearGradient
+                        colors={['#ECF8F4', '#F8FCFB', '#FFFFFF']}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 1 }}
+                        style={styles.smartListHeader}
+                      >
                         <View style={{ flex: 1, gap: 2 }}>
                           <View style={styles.smartListKickerRow}>
                             <Ionicons name="sparkles" size={13} color="#0F766E" />
                             <Text style={styles.smartListKicker}>SMART LIST</Text>
                           </View>
-                          <Text style={styles.smartListTitle} numberOfLines={1}>
+                          <Text style={styles.smartListTitle} numberOfLines={2}>
                             {careProfileSummary.targetName === 'Everyone'
                               ? 'Personalized for everyone'
                               : careProfileSummary.targetName === 'Myself'
@@ -3493,7 +3716,7 @@ export const CartV1Screen: React.FC = () => {
                             {totalItemCount} item{totalItemCount === 1 ? '' : 's'}
                           </Text>
                         </View>
-                      </View>
+                      </LinearGradient>
 
                       {careProfileSummary.isHouseholdMode ? (() => {
                         const conflictCount = searchResult.results.filter((g) => {
@@ -4793,12 +5016,20 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: 999,
     backgroundColor: '#0F766E',
+    borderWidth: 1,
+    borderTopColor: '#2DD4BF',
+    borderColor: '#0D655E',
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    elevation: 4,
   },
-  headerNewCartText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+  headerNewCartText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
   quietStrip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -4837,24 +5068,33 @@ const styles = StyleSheet.create({
   tabText: { fontSize: 12, fontWeight: '700', color: '#64748B' },
   tabTextActive: { color: '#0F172A' },
   storeCard: {
-    borderRadius: 18,
-    padding: 14,
-    gap: 10,
+    borderRadius: 20,
+    padding: 15,
+    gap: 11,
+    backgroundColor: 'rgba(255,255,255,0.97)',
     borderWidth: 1,
-    borderColor: '#E5ECE9',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.03,
-    shadowRadius: 10,
-    elevation: 1,
+    borderTopColor: '#FFFFFF',
+    borderColor: COLORS.cardBorder,
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.09,
+    shadowRadius: 20,
+    elevation: 3,
   },
   emptyCard: {
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 26,
     alignItems: 'center',
     gap: 6,
+    backgroundColor: 'rgba(255,255,255,0.96)',
     borderWidth: 1,
-    borderColor: '#E5ECE9',
+    borderTopColor: '#FFFFFF',
+    borderColor: COLORS.cardBorder,
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.07,
+    shadowRadius: 18,
+    elevation: 2,
   },
   emptyTitle: { fontSize: 15, fontWeight: '800', color: COLORS.obsidian, marginTop: 4 },
   emptySub: { fontSize: 12.5, color: '#64748B', textAlign: 'center' },
@@ -4876,11 +5116,17 @@ const styles = StyleSheet.create({
   assistBtnText: { fontSize: 12, fontWeight: '700' },
   itemCard: {
     padding: 12,
-    borderRadius: 14,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    backgroundColor: '#FBFEFD',
     borderWidth: 1,
-    borderColor: '#E2E8F0',
+    borderTopColor: '#FFFFFF',
+    borderColor: 'rgba(15, 118, 110, 0.10)',
     gap: 10,
+    shadowColor: '#0F766E',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 8,
+    elevation: 1,
   },
   itemTopRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
   itemThumb: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
@@ -5020,8 +5266,8 @@ const styles = StyleSheet.create({
   composerInputWrap: { position: 'relative' },
   composerTextArea: { borderWidth: 1.5, borderColor: '#CBD5E1', borderRadius: 15, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12, paddingRight: 36, minHeight: 96, fontSize: 15, lineHeight: 21, color: COLORS.obsidian, backgroundColor: '#F8FAFC', textAlignVertical: 'top' },
   composerClearBtn: { position: 'absolute', top: 10, right: 10 },
-  buildSmartListCta: { marginTop: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: '#0F766E', borderRadius: 14, paddingVertical: 15 },
-  stickyDock: { marginHorizontal: -18, paddingHorizontal: 18, paddingTop: 13, paddingBottom: Platform.OS === 'ios' ? 24 : 16, backgroundColor: '#FFFFFF', borderTopWidth: 1, borderTopColor: '#E2E8F0', gap: 8, shadowColor: '#0F172A', shadowOpacity: 0.06, shadowRadius: 12, shadowOffset: { width: 0, height: -4 }, elevation: 8 },
+  buildSmartListCta: { marginTop: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: '#0F766E', borderWidth: 1, borderTopColor: '#2DD4BF', borderColor: '#0D655E', borderRadius: 15, paddingVertical: 15, shadowColor: '#0F766E', shadowOpacity: 0.28, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 4 },
+  stickyDock: { marginHorizontal: -18, paddingHorizontal: 18, paddingTop: 14, paddingBottom: Platform.OS === 'ios' ? 24 : 16, backgroundColor: 'rgba(255,255,255,0.98)', borderTopWidth: 1.2, borderTopColor: 'rgba(15,118,110,0.14)', gap: 9, shadowColor: '#0F766E', shadowOpacity: 0.12, shadowRadius: 18, shadowOffset: { width: 0, height: -6 }, elevation: 10 },
   dockSecondaryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#CBD5E1', borderRadius: 13, paddingVertical: 11 },
   dockSecondaryBtnText: { fontSize: 13.5, fontWeight: '700', color: '#334155' },
   planReassureCentered: { fontSize: 12, color: '#64748B', textAlign: 'center', lineHeight: 16, marginTop: 1 },
@@ -5112,20 +5358,20 @@ const styles = StyleSheet.create({
   unifiedPlanTitle: { fontSize: 14, fontWeight: '800', color: COLORS.obsidian },
   unifiedPlanCount: { fontSize: 12, fontWeight: '700', color: '#475569' },
   unifiedPlanCountPill: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999 },
-  smartListCard: { borderRadius: 20, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', flexShrink: 0, ...SHADOWS.card },
-  smartListHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, paddingTop: 15, paddingBottom: 13, backgroundColor: '#F8FAFC', borderTopLeftRadius: 19, borderTopRightRadius: 19, borderBottomWidth: 1, borderBottomColor: '#E2E8F0' },
+  smartListCard: { borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderTopColor: '#FFFFFF', borderColor: 'rgba(15,118,110,0.14)', flexShrink: 0, overflow: 'hidden', shadowColor: '#0F766E', shadowOffset: { width: 0, height: 10 }, shadowOpacity: 0.10, shadowRadius: 22, elevation: 4 },
+  smartListHeader: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 14, borderBottomWidth: 1, borderBottomColor: 'rgba(15,118,110,0.10)' },
   smartListKickerRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginBottom: 3 },
-  smartListKicker: { fontSize: 12, fontWeight: '800', color: '#0F766E', letterSpacing: 0.7 },
-  smartListTitle: { fontSize: 15, fontWeight: '700', color: COLORS.obsidian, letterSpacing: -0.2, lineHeight: 21 },
-  smartListPin: { fontSize: 14, fontWeight: '600', color: '#64748B' },
-  smartListSub: { fontSize: 12.5, color: '#64748B', fontWeight: '500', lineHeight: 18, marginTop: 1 },
-  smartListFooter: { backgroundColor: '#F8FAFC', borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingHorizontal: 16, paddingVertical: 15, gap: 9 },
-  smartListFooterLabel: { fontSize: 13.5, fontWeight: '800', color: COLORS.obsidian, letterSpacing: -0.1 },
+  smartListKicker: { fontSize: 11.5, fontWeight: '800', color: '#0F766E', letterSpacing: 0.8 },
+  smartListTitle: { fontSize: 15.5, fontWeight: '800', color: '#0B1F1E', letterSpacing: -0.25, lineHeight: 21 },
+  smartListPin: { fontSize: 14, fontWeight: '600', color: '#5E7572' },
+  smartListSub: { fontSize: 12.5, color: '#526B68', fontWeight: '500', lineHeight: 18, marginTop: 1 },
+  smartListFooter: { backgroundColor: '#F6FBFA', borderTopWidth: 1, borderTopColor: 'rgba(15,118,110,0.10)', paddingHorizontal: 16, paddingVertical: 15, gap: 9 },
+  smartListFooterLabel: { fontSize: 13.5, fontWeight: '800', color: '#0B1F1E', letterSpacing: -0.1 },
   storeStripRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  storeMiniChip: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 11, paddingVertical: 7, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#CBD5E1' },
-  storeMiniChipText: { fontSize: 13, fontWeight: '700', color: COLORS.obsidian },
+  storeMiniChip: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 7.5, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: 'rgba(15,118,110,0.18)', shadowColor: '#0F766E', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.06, shadowRadius: 6, elevation: 1 },
+  storeMiniChipText: { fontSize: 13, fontWeight: '700', color: '#0B1F1E' },
   storeEvidenceTiny: { fontSize: 12, color: '#0F766E', fontWeight: '600', lineHeight: 17 },
-  smartListCta: { marginTop: 4, backgroundColor: '#0F766E', borderRadius: 14, paddingVertical: 14, alignItems: 'center', justifyContent: 'center' },
+  smartListCta: { marginTop: 4, backgroundColor: '#0F766E', borderWidth: 1, borderTopColor: '#2DD4BF', borderColor: '#0D655E', borderRadius: 15, paddingVertical: 14.5, alignItems: 'center', justifyContent: 'center', shadowColor: '#0F766E', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.28, shadowRadius: 14, elevation: 4 },
   smartListCtaText: { fontSize: 15, fontWeight: '800', color: '#FFFFFF', letterSpacing: -0.1 },
   planStepSection: { gap: 6 },
   planStepDivider: { borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 11, gap: 4 },
@@ -5150,14 +5396,67 @@ const styles = StyleSheet.create({
   carePreviewPrice: { fontSize: 14.5, fontWeight: '800', color: COLORS.obsidian },
   carePreviewBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, borderWidth: 1 },
   carePreviewBadgeText: { fontSize: 11, fontWeight: '700' },
-  previewAmberSwapBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 11, backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#F59E0B' },
+  previewAmberSwapBar: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 13, paddingVertical: 10, borderRadius: 13, backgroundColor: '#FFFBEB', borderWidth: 1, borderTopColor: '#FFFFFF', borderColor: '#F59E0B', shadowColor: '#D97706', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.10, shadowRadius: 8, elevation: 1 },
   previewAmberSwapText: { flex: 1, fontSize: 12.5, fontWeight: '700', color: '#92400E', lineHeight: 17 },
-  doctorTipBanner: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 11, paddingVertical: 9, borderRadius: 10, backgroundColor: '#F0FDF4', borderLeftWidth: 3, borderLeftColor: '#10B981', borderWidth: 1, borderColor: '#DCFCE7' },
-  doctorTipIconWrap: { width: 26, height: 26, borderRadius: 8, backgroundColor: '#DCFCE7', alignItems: 'center', justifyContent: 'center' },
-  doctorTipTitle: { fontSize: 12.5, fontWeight: '700', color: '#065F46', lineHeight: 17 },
-  doctorTipSub: { fontSize: 11.5, color: '#047857', fontWeight: '500', marginTop: 1, lineHeight: 16 },
-  inlineSheetBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15,23,42,0.52)', justifyContent: 'flex-end', zIndex: 100, elevation: 60 },
+  doctorTipBanner: { flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 13, backgroundColor: '#FFFDF4', borderLeftWidth: 3.5, borderLeftColor: '#D97706', borderWidth: 1, borderColor: '#F7DF9A', shadowColor: '#D97706', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 1 },
+  doctorTipIconWrap: { width: 28, height: 28, borderRadius: 9, backgroundColor: '#FEF3C7', alignItems: 'center', justifyContent: 'center' },
+  doctorTipTitle: { fontSize: 12.5, fontWeight: '800', color: '#78350F', lineHeight: 17 },
+  doctorTipSub: { fontSize: 11.5, color: '#92400E', fontWeight: '500', marginTop: 1, lineHeight: 16 },
+  inlineSheetBackdrop: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, backgroundColor: 'rgba(15,23,42,0.50)', justifyContent: 'flex-end', zIndex: 100, elevation: 60 },
   swapSheetCard: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 20, gap: 4, zIndex: 101, elevation: 62 },
+  editorialSheetCard: { backgroundColor: '#FFFFFF', borderTopWidth: 1, borderColor: COLORS.cardBorder, paddingTop: 10 },
+  editorialSheetHandle: { alignSelf: 'center', width: 40, height: 4, borderRadius: 2, backgroundColor: '#CBD5E1', marginBottom: 10 },
+  editorialSheetTitle: { fontSize: 19, fontWeight: '800', color: '#0F172A', letterSpacing: -0.3 },
+  editorialSheetSub: { fontSize: 12, color: '#64748B', fontWeight: '600' },
+  editorialProfileBlock: { gap: 6, marginBottom: 12 },
+  editorialProfileKicker: { fontSize: 10, fontWeight: '800', color: '#64748B', letterSpacing: 0.7 },
+  editorialProfileChipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  editorialChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 9, paddingVertical: 4.5, borderRadius: 999, borderWidth: 1, maxWidth: '100%' },
+  editorialChipEmerald: { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+  editorialChipRose: { backgroundColor: '#FFF1F2', borderColor: '#FECDD3' },
+  editorialChipSky: { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' },
+  editorialChipText: { fontSize: 11, fontWeight: '700', flexShrink: 1 },
+  careRibbonWrap: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 2 },
+  careRibbonPills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, flex: 1 },
+  inlineSwapCard: { backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 14, padding: 12, gap: 6, marginTop: 4 },
+  inlineSwapCardSoft: { backgroundColor: '#F0FDFA', borderColor: '#99F6E4' },
+  inlineSwapTopRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  inlineSwapTag: { paddingHorizontal: 7, paddingVertical: 2.5, borderRadius: 6, backgroundColor: '#FEF3C7' },
+  inlineSwapTagText: { fontSize: 9.5, fontWeight: '800', color: '#B45309', letterSpacing: 0.5 },
+  inlineSwapWhyLink: { fontSize: 11.5, fontWeight: '700', color: '#0F766E' },
+  inlineSwapTitle: { fontSize: 13.5, fontWeight: '800', color: '#0F172A' },
+  inlineSwapReason: { fontSize: 11.5, fontWeight: '500', color: '#475569', lineHeight: 16 },
+  inlineSwapCta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#0F766E', borderWidth: 1, borderTopColor: '#2DD4BF', borderColor: '#0D655E', borderRadius: 12, paddingVertical: 10, paddingHorizontal: 12, marginTop: 2, shadowColor: '#0F766E', shadowOffset: { width: 0, height: 4 }, shadowOpacity: 0.22, shadowRadius: 8, elevation: 2 },
+  inlineSwapCtaText: { fontSize: 12.5, fontWeight: '800', color: '#FFFFFF' },
+  editorialDoctorStrip: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.ivoryGoldBg, borderWidth: 1, borderTopColor: '#FFFFFF', borderColor: COLORS.ivoryGoldBorder, borderRadius: 14, paddingHorizontal: 12, paddingVertical: 10, marginTop: 4, shadowColor: '#D97706', shadowOffset: { width: 0, height: 2 }, shadowOpacity: 0.08, shadowRadius: 6, elevation: 1 },
+  editorialDoctorKicker: { fontSize: 9.5, fontWeight: '800', color: '#B45309', letterSpacing: 0.5 },
+  editorialDoctorTitle: { fontSize: 12, fontWeight: '700', color: '#0F172A', lineHeight: 16 },
+  askDoctorOutlineBtn: { paddingHorizontal: 11, paddingVertical: 6.5, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#0F766E' },
+  askDoctorOutlineText: { fontSize: 11.5, fontWeight: '800', color: '#0F766E' },
+  editorialGoldEyebrow: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 3.5, borderRadius: 999, backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#FDE68A', marginBottom: 2 },
+  editorialGoldEyebrowText: { fontSize: 9.5, fontWeight: '800', color: '#92400E', letterSpacing: 0.5 },
+  editorialGuardPill: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 3.5, borderRadius: 999, marginBottom: 2 },
+  editorialGuardPillAmber: { backgroundColor: '#FEF3C7', borderWidth: 1, borderColor: '#FDE68A' },
+  editorialGuardPillEmerald: { backgroundColor: '#ECFDF5', borderWidth: 1, borderColor: '#A7F3D0' },
+  editorialGuardPillText: { fontSize: 9.5, fontWeight: '800', letterSpacing: 0.5 },
+  editorialCmpCol: { flex: 1, backgroundColor: '#F8FAFC', borderRadius: 14, padding: 12, borderWidth: 1, borderColor: '#E2E8F0', gap: 4 },
+  editorialCmpColRecommended: { backgroundColor: '#ECFDF5', borderColor: '#6EE7B7', borderWidth: 1.4 },
+  editorialCmpKicker: { fontSize: 10, fontWeight: '800', color: '#64748B', letterSpacing: 0.6 },
+  editorialCmpName: { fontSize: 14, fontWeight: '800', color: '#0F172A' },
+  editorialCmpPrice: { fontSize: 17, fontWeight: '800', color: '#0F172A' },
+  editorialCmpBullet: { fontSize: 11.5, color: '#475569', lineHeight: 16 },
+  editorialGoldCallout: { backgroundColor: COLORS.ivoryGoldBg, borderWidth: 1, borderColor: COLORS.ivoryGoldBorder, borderRadius: 14, padding: 13, gap: 3, marginBottom: 12 },
+  editorialGoldCalloutKicker: { fontSize: 10, fontWeight: '800', color: '#B45309', letterSpacing: 0.6 },
+  editorialGoldCalloutVal: { fontSize: 20, fontWeight: '900', color: '#0F172A' },
+  editorialGoldCalloutSub: { fontSize: 12, color: '#78350F', lineHeight: 17, fontWeight: '500' },
+  editorialReasonBox: { backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, padding: 13, gap: 5, marginBottom: 12 },
+  editorialReasonKicker: { fontSize: 10, fontWeight: '800', color: '#0F766E', letterSpacing: 0.6 },
+  editorialReasonText: { fontSize: 13, color: '#0F172A', lineHeight: 19, fontWeight: '600' },
+  editorialReasonHint: { fontSize: 11.5, color: '#64748B', lineHeight: 16 },
+  editorialPrimaryCta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, backgroundColor: '#0F766E', borderWidth: 1, borderTopColor: '#2DD4BF', borderColor: '#0D655E', borderRadius: 15, paddingVertical: 14.5, paddingHorizontal: 14, shadowColor: '#0F766E', shadowOffset: { width: 0, height: 6 }, shadowOpacity: 0.26, shadowRadius: 12, elevation: 4 },
+  editorialPrimaryCtaText: { fontSize: 14.5, fontWeight: '800', color: '#FFFFFF' },
+  editorialSecondaryBtn: { alignItems: 'center', justifyContent: 'center', paddingVertical: 12, marginTop: 6, borderRadius: 14, backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#E2E8F0' },
+  editorialSecondaryBtnText: { fontSize: 13, fontWeight: '700', color: '#475569' },
   swapSheetIconCircle: { width: 34, height: 34, borderRadius: 11, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   detailsDisclosureRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, paddingVertical: 6, paddingHorizontal: 10, borderRadius: 12, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0' },
   detailsDisclosureBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -5181,7 +5480,7 @@ const styles = StyleSheet.create({
   kiranaCard: { marginTop: 4, padding: 14, borderRadius: 14, backgroundColor: '#ECFDF5', borderWidth: 1.5, borderColor: '#6EE7B7', gap: 10 },
   kiranaTitle: { fontSize: 13.5, fontWeight: '800', color: '#065F46' },
   kiranaSub: { fontSize: 11.5, color: '#047857', marginTop: 2, lineHeight: 16 },
-  kiranaWaBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#059669', borderRadius: 12, paddingVertical: 11 },
+  kiranaWaBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: '#0F766E', borderRadius: 12, paddingVertical: 11 },
   kiranaWaBtnText: { fontSize: 13, fontWeight: '800', color: '#FFFFFF' },
   kiranaRecheckLink: { fontSize: 11.5, fontWeight: '700', color: '#0F766E', textDecorationLine: 'underline' },
   searchPlatformName: { fontSize: 12, fontWeight: '800', color: COLORS.obsidian },
