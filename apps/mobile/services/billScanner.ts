@@ -1,4 +1,4 @@
-import type { BillActionType, BillCategory } from '@famly/shared';
+import type { BillActionType, BillCategory } from '@app/shared';
 import { BILL_PROVIDERS, matchProviderByText } from './billProviders';
 
 export interface ParsedBillDraft {
@@ -82,7 +82,7 @@ export const BILL_CATEGORY_META: Record<BillCategory, BillCategoryMeta> = {
     label: 'Other Home Bill',
     shortTitle: 'Home Bill',
     consumerLabel: 'Account / Reference No.',
-    paymentHint: 'Pay directly via your own UPI or bank app — never through FamlyNest.',
+    paymentHint: 'Pay directly via your own UPI or bank app — never through this app.',
   },
 };
 

@@ -1,4 +1,5 @@
 import React from 'react';
+import { APP_CONFIG } from '../../services/apiClient';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
@@ -130,7 +131,7 @@ export const ModulePickerScreen: React.FC<Props> = ({ navigation }) => {
             onPress={completeOnboarding}
             style={({ pressed }) => [styles.launchBtn, pressed && { opacity: 0.88 }]}
           >
-            <Text style={styles.launchText}>Launch FamlyNest</Text>
+            <Text style={styles.launchText}>Launch {APP_CONFIG.appName}</Text>
             <Ionicons name="arrow-forward" size={16} color="#06201E" />
           </Pressable>
         </LinearGradient>

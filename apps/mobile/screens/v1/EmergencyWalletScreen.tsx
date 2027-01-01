@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { EmergencySummary } from '@famly/shared';
-import { apiClient } from '../../services/apiClient';
+import type { EmergencySummary } from '@app/shared';
+import { APP_CONFIG, apiClient } from '../../services/apiClient';
 import {
   Alert,
   Animated,
@@ -19,12 +19,12 @@ import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../../context/AppContext';
-import { useFamlyV1 } from '../../context/FamlyV1Context';
+import { useHousehold } from '../../context/HouseholdContext';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
 import { MemberPickerBar } from '../../components/ui/MemberPickerBar';
 import { ScreenHero } from '../../components/ui/ScreenHero';
-import { FamlyLogo } from '../../components/FamlyLogo';
+import { BrandLogo } from '../../components/BrandLogo';
 import { QrCodeSvg } from '../../components/QrCodeSvg';
 import {
   buildErQrRedactedPayload,
@@ -33,7 +33,6 @@ import {
   generateShareToken,
 } from '../../services/publicShares';
 import { buildQrSvgMarkup } from '../../services/qrMatrix';
-import { APP_CONFIG } from '../../services/apiClient';
 import { Card } from '../../components/Card';
 import { Button } from '../../components/Button';
 import { COLORS, RADIUS, SHADOWS, SPACING } from '../../theme/colors';
@@ -53,18 +52,25 @@ export const EmergencyWalletScreen: React.FC = () => {
     medicines,
     prescriptions,
     shareEmergencyCardOnWhatsApp,
-  } = useFamlyV1();
+  } = useHousehold();
 
   const [selectedId, setSelectedId] = useState<string>(
-    familyMembers[0]?.id || 'fam_papa'
+    familyMembers[0]?.id || ''
   );
   const [editing, setEditing] = useState(false);
   const [erModeOpen, setErModeOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrTokensByMember, setQrTokensByMember] = useState<Record<string, string>>(() => {
-    const initialId = familyMembers[0]?.id || 'fam_papa';
-    return { [initialId]: generateShareToken() };
+    const initialId = familyMembers[0]?.id || '';
+    return initialId ? { [initialId]: generateShareToken() } : {};
   });
+
+  useEffect(() => {
+    if (familyMembers.length === 0) return;
+    if (!selectedId || !familyMembers.some((m) => m.id === selectedId)) {
+      setSelectedId(familyMembers[0].id);
+    }
+  }, [familyMembers, selectedId]);
   const [qrIncludeInsurance, setQrIncludeInsurance] = useState(false);
   const [erLinkCopied, setErLinkCopied] = useState(false);
   const [erCopyError, setErCopyError] = useState<string | null>(null);
@@ -99,14 +105,14 @@ export const EmergencyWalletScreen: React.FC = () => {
 
   const member =
     familyMembers.find((m) => m.id === selectedId) || familyMembers[0] || {
-      id: 'default',
+      id: '',
       callName: 'Family',
       fullName: 'Add a family member',
       relationTag: 'Member' as const,
       phone: '',
       age: '',
       bloodGroup: '',
-      pinCode: '560066',
+      pinCode: '',
       conditions: '',
       allergies: '',
       whatsappLinked: false,
@@ -127,7 +133,7 @@ export const EmergencyWalletScreen: React.FC = () => {
     )
   );
   const doctorPhones = emergencyProfile.doctorPhonesByName || {};
-  const memberPin = member.pinCode || '560066';
+  const memberPin = member.pinCode || '';
   const hasRealAllergy = Boolean(
     member.allergies && member.allergies.trim() && !/^none/i.test(member.allergies.trim())
   );
@@ -148,6 +154,12 @@ export const EmergencyWalletScreen: React.FC = () => {
   useEffect(() => {
     let mounted = true;
     setApiSummary(null);
+    if (!member.id) {
+      setApiLive(false);
+      return () => {
+        mounted = false;
+      };
+    }
     apiClient
       .getEmergencySummary(member.id)
       .then((res) => {
@@ -639,7 +651,7 @@ export const EmergencyWalletScreen: React.FC = () => {
             }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1, minWidth: 0 }}>
-              <FamlyLogo size={34} light />
+              <BrandLogo size={34} light />
               <View style={{ flex: 1, minWidth: 0 }}>
                 <Text
                   style={{
@@ -650,7 +662,7 @@ export const EmergencyWalletScreen: React.FC = () => {
                     lineHeight: 15,
                   }}
                 >
-                  FamlyNest · ER Handover
+                  {APP_CONFIG.appName} · ER Handover
                 </Text>
                 <Text
                   style={{
@@ -918,7 +930,7 @@ export const EmergencyWalletScreen: React.FC = () => {
                         .join('; ')}`
                     : '',
                   link ? `ER Card: ${link}` : '',
-                  '(Sent via FamlyNest)',
+                  `(Sent via ${APP_CONFIG.appName})`,
                 ].filter(Boolean).join('\n');
                 await Clipboard.setStringAsync(draft).catch(() => undefined);
                 Linking.openURL(`https://wa.me/?text=${encodeURIComponent(draft)}`)

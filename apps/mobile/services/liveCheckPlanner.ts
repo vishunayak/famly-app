@@ -75,10 +75,11 @@ export function buildLiveCheckPlan(res: CatalogSearchResult): LiveCheckPlan {
 
   res.results.forEach((group, idx) => {
     const isMed = group.intent.type === 'medicine';
-    // Focused live pilot: Tata 1mg (medicine) + Amazon Now (grocery) only
+    // Prioritize Tata 1mg / Amazon Pharmacy for meds and Amazon Now first for groceries,
+    // while seamlessly unlocking serviceable Blinkit/Zepto/FirstClub/Flipkart alternatives!
     const preferredOrder: CatalogPlatformKey[] = isMed
       ? ['tata1mg', 'amazon_pharmacy']
-      : ['amazon_now'];
+      : ['amazon_now', 'blinkit', 'zepto', 'firstclub', 'flipkart'];
 
     const byPlatform = new Map(group.platformResults.map((p) => [p.platform, p]));
 

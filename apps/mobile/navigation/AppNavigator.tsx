@@ -4,7 +4,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { MainTabParamList } from '../types';
-import { isCartItemOwnedBy, useFamlyV1 } from '../context/FamlyV1Context';
+import { isCartItemOwnedBy, useHousehold } from '../context/HouseholdContext';
 import { COLORS } from '../theme/colors';
 
 import { OnboardingV1Screen } from '../screens/v1/OnboardingV1Screen';
@@ -20,7 +20,7 @@ const Tab = createBottomTabNavigator<MainTabParamList>();
 
 export const AppNavigator: React.FC = () => {
   const insets = useSafeAreaInsets();
-  const { onboardingCompleted, cartBasket, activeCoordinator, bills } = useFamlyV1();
+  const { onboardingCompleted, cartBasket, activeCoordinator, bills } = useHousehold();
   const cartCount = cartBasket.filter(
     (i) => i.status !== 'skipped' && isCartItemOwnedBy(i, activeCoordinator)
   ).length;

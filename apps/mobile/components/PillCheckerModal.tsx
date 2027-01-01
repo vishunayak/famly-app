@@ -26,22 +26,8 @@ interface PillCheckerModalProps {
   memberCallName: string;
   preferredLanguage?: string;
   activeMeds: ActiveMedRef[];
+  referencePrices?: Record<string, number>;
 }
-
-const SAMPLE_STRIPS = [
-  {
-    label: 'Same salt (different brand)',
-    text: 'Telsar 40mg Tablet — Telmisartan IP 40mg (Strip of 15) Rs. 195',
-  },
-  {
-    label: 'Strength mismatch',
-    text: 'Telma 80mg Tablet — Telmisartan 80mg Rs. 340',
-  },
-  {
-    label: 'Exact match + bill check',
-    text: 'Telma 40mg Tablet Strip of 15 Rs. 310',
-  },
-];
 
 export const PillCheckerModal: React.FC<PillCheckerModalProps> = ({
   visible,
@@ -49,6 +35,7 @@ export const PillCheckerModal: React.FC<PillCheckerModalProps> = ({
   memberCallName,
   preferredLanguage = 'English',
   activeMeds,
+  referencePrices = {},
 }) => {
   const { showToast } = useApp();
   const [stripText, setStripText] = useState('');
@@ -56,13 +43,8 @@ export const PillCheckerModal: React.FC<PillCheckerModalProps> = ({
 
   const result = useMemo(() => {
     if (!checkedText.trim()) return null;
-    return checkPillStripAgainstMeds(checkedText, activeMeds, {
-      'telma 40': 238,
-      'telma 40mg': 238,
-      'ecosprin 75': 10,
-      'dolo 650': 35,
-    });
-  }, [checkedText, activeMeds]);
+    return checkPillStripAgainstMeds(checkedText, activeMeds, referencePrices);
+  }, [checkedText, activeMeds, referencePrices]);
 
   const verdictStyle = useMemo(() => {
     if (!result) return null;
@@ -83,7 +65,7 @@ export const PillCheckerModal: React.FC<PillCheckerModalProps> = ({
         pillBg: '#D1FAE5',
         pillText: '#047857',
         icon: 'checkmark-circle' as const,
-        badge: 'SALT & STRENGTH MATCH VERIFIED',
+        badge: 'LABEL & SALT MATCH (INFO ONLY)',
       };
     }
     return {
@@ -122,11 +104,13 @@ export const PillCheckerModal: React.FC<PillCheckerModalProps> = ({
               <View style={{ flex: 1, gap: 3 }}>
                 <View style={styles.headerBadge}>
                   <Ionicons name="scan-outline" size={11} color="#0F766E" />
-                  <Text style={styles.kicker}>PILL STRIP &amp; PHARMACY BILL CHECKER</Text>
+                  <Text style={styles.kicker}>
+                    {APP_CONFIG.engines.pillName.toUpperCase()} · STRIP &amp; BILL CHECK
+                  </Text>
                 </View>
-                <Text style={styles.title}>Check a Medicine or Bill</Text>
+                <Text style={styles.title}>{APP_CONFIG.engines.pillName} Medicine Check</Text>
                 <Text style={styles.sub}>
-                  Checking against {memberCallName}&apos;s {activeMeds.length} active medicine{activeMeds.length === 1 ? '' : 's'} · Plain language
+                  {APP_CONFIG.engines.brainName} info check vs {memberCallName}&apos;s {activeMeds.length} active med{activeMeds.length === 1 ? '' : 's'} · Information only
                 </Text>
               </View>
               <Pressable onPress={onClose} hitSlop={10}>
@@ -142,21 +126,6 @@ export const PillCheckerModal: React.FC<PillCheckerModalProps> = ({
                 Changed brand strip or sudden price jump? Forward a photo to the {APP_CONFIG.appName} WhatsApp Bot or paste strip/bill text below.
               </Text>
             </View>
-
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-              {SAMPLE_STRIPS.map((s) => (
-                <Pressable
-                  key={s.label}
-                  onPress={() => {
-                    setStripText(s.text);
-                    setCheckedText(s.text);
-                  }}
-                  style={styles.samplePill}
-                >
-                  <Text style={styles.samplePillText}>Try: {s.label}</Text>
-                </Pressable>
-              ))}
-            </ScrollView>
 
             <TextInput
               value={stripText}

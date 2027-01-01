@@ -4,8 +4,8 @@ import {
   createServiceApp,
   okResponse,
   startService,
-} from '@famly/service-core';
-import { getBrandConfig, type StoreKey } from '@famly/shared';
+} from '@app/service-core';
+import { getBrandConfig, type StoreKey } from '@app/shared';
 
 const brand = getBrandConfig();
 const SERVICE_NAME = `${brand.servicePrefix}-catalog-service`;

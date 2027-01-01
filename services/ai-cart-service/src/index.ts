@@ -1,19 +1,28 @@
 import { Request, Response } from 'express';
 import {
   AuthedRequest,
+  createAsyncQueue,
   createDatabaseAdapter,
   createServiceApp,
   generateId,
+  idempotencyMiddleware,
   logInfo,
+  mountQueueAdminRoutes,
+  NonRetryableJobError,
   okResponse,
+  QUEUE_TOPICS,
   requireHouseholdAuth,
+  runIdempotent,
   startService,
-} from '@famly/service-core';
-import type { RecommendedCartItem, SmartCart, StoreKey, VoiceParseRequest } from '@famly/shared';
+} from '@app/service-core';
+import { getBrandConfig, type RecommendedCartItem, type SmartCart, type StoreKey, type VoiceParseRequest } from '@app/shared';
 
-const SERVICE_NAME = 'famly-ai-cart-service';
+const brand = getBrandConfig();
+const SERVICE_NAME = `${brand.servicePrefix}-ai-cart-service`;
 const PORT = Number(process.env.PORT || 8083);
-const PROJECT_ID = process.env.GCP_PROJECT_ID || 'famly-app-2026';
+const PROJECT_ID = brand.projectId;
+const MEDICAL_SERVICE_URL = process.env.MEDICAL_SERVICE_URL || 'http://localhost:8082';
+const NOTIFICATION_SERVICE_URL = process.env.NOTIFICATION_SERVICE_URL || 'http://localhost:8088';
 
 export interface VoiceNoteDoc {
   id: string;
@@ -112,6 +121,118 @@ function buildRecommendations(transcript: string, activeRules: string[]): Recomm
 }
 
 const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
+const idem = idempotencyMiddleware({ serviceName: SERVICE_NAME });
+
+interface WhatsAppWebhookJobPayload {
+  householdId: string;
+  messageId: string;
+  msgType: string;
+  senderPhone: string;
+  senderName: string;
+  transcript: string;
+  route: 'voice_intake' | 'media_vision_router' | 'text_intake' | 'ignored';
+}
+
+const aiCartQueue = createAsyncQueue({
+  serviceName: SERVICE_NAME,
+  jobsCollection: 'aicart_queue_jobs',
+  dlqCollection: 'aicart_queue_dlq',
+  maxConcurrency: 4,
+  defaultMaxAttempts: 5,
+  defaultBackoffBaseMs: 500,
+});
+
+aiCartQueue.registerHandler<WhatsAppWebhookJobPayload, { route: string; noteId?: string; symptomTag?: string }>(
+  QUEUE_TOPICS.WHATSAPP_WEBHOOK_PROCESS,
+  async (job) => {
+    const p = job.payload;
+    if (!p || !p.messageId) {
+      throw new NonRetryableJobError('WhatsApp webhook job missing messageId');
+    }
+    if (p.route === 'ignored') {
+      return { route: 'ignored' };
+    }
+
+    const { result } = await runIdempotent({
+      scopeKey: `wa_msg_${p.messageId}`,
+      serviceName: SERVICE_NAME,
+      householdId: p.householdId,
+      fn: async () => {
+        const transcript = p.transcript.trim();
+        const symptomTag = transcript ? detectSymptomComplaint(transcript) : null;
+
+        if (symptomTag) {
+          await fetch(`${MEDICAL_SERVICE_URL}/v1/records/symptoms`, {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'x-household-id': p.householdId,
+              'idempotency-key': `wa_sym_${p.messageId}`,
+            },
+            body: JSON.stringify({
+              memberCallName: p.senderName || 'Family',
+              symptomTag,
+              originalMessage: transcript,
+              source: p.msgType === 'text' ? 'whatsapp_text' : 'whatsapp_voice',
+            }),
+          }).catch(() => undefined);
+        }
+
+        const noteId = `vn_wa_${p.messageId.replace(/[^a-zA-Z0-9_-]/g, '').slice(-20) || Date.now()}`;
+        const recs = transcript ? buildRecommendations(transcript, []) : [];
+        const note: VoiceNoteDoc = {
+          id: noteId,
+          householdId: p.householdId,
+          sender: p.senderName || 'Family',
+          messageType: p.msgType === 'text' ? 'text' : 'voice',
+          duration: p.msgType === 'text' ? 'Text' : '0:12',
+          receivedAt: 'Just now',
+          transcript: transcript || `[${p.msgType} received via WhatsApp]`,
+          parsed: false,
+          intent: symptomTag ? 'symptom' : 'cart',
+          symptomTag: symptomTag || undefined,
+          items: recs.map((r, idx) => ({
+            id: `${noteId}_item_${idx}`,
+            spokenPhrase: r.originalSpoken,
+            category: r.category,
+            baseName: r.name,
+            packLabel: '1 unit',
+            defaultStore: r.store,
+            basePrice: r.estimatedPriceInr ?? 0,
+            baseMrp: r.estimatedPriceInr ?? 0,
+            whySuggested: r.reason,
+          })),
+        };
+        await voiceDb.put(voiceCol(p.householdId), note);
+
+        // Fan out async notification with deterministic Idempotency-Key (never double-notifies)
+        await fetch(`${NOTIFICATION_SERVICE_URL}/v1/notifications/enqueue`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            'x-household-id': p.householdId,
+            'idempotency-key': `notif_wa_${p.messageId}`,
+          },
+          body: JSON.stringify({
+            type: p.msgType === 'text' ? 'whatsapp.text_received' : 'whatsapp.voice_received',
+            priority: symptomTag ? 'high' : 'normal',
+            title: symptomTag
+              ? `${note.sender}: ${symptomTag} logged`
+              : `New WhatsApp ${p.msgType === 'text' ? 'message' : 'voice note'} from ${note.sender}`,
+            body: note.transcript,
+            targetTab: symptomTag ? 'HealthTab' : 'CartTab',
+          }),
+        }).catch(() => undefined);
+
+        return { route: p.route, noteId, symptomTag: symptomTag || undefined };
+      },
+    });
+    return result;
+  }
+);
+aiCartQueue.startWorker();
+
+mountQueueAdminRoutes(app, '/v1/voice-notes/queue', aiCartQueue, SERVICE_NAME);
 
 // --- Voice Notes CRUD ---
 app.get('/v1/voice-notes', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
@@ -133,7 +254,7 @@ app.patch('/v1/voice-notes/:noteId', requireHouseholdAuth, async (req: AuthedReq
   okResponse(res, SERVICE_NAME, updated);
 });
 
-app.post('/v1/voice-notes/parse', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+app.post('/v1/voice-notes/parse', requireHouseholdAuth, idem, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
   const body = (req.body || {}) as Partial<VoiceParseRequest>;
   const transcript = String(body.transcript || '');
@@ -180,7 +301,7 @@ app.get('/v1/carts', requireHouseholdAuth, async (req: AuthedRequest, res: Respo
   okResponse(res, SERVICE_NAME, { householdId, carts });
 });
 
-app.post('/v1/carts/:cartId/approve', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+app.post('/v1/carts/:cartId/approve', requireHouseholdAuth, idem, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
   const col = cartsCol(householdId);
   const cart = await cartDb.getById(col, String(req.params.cartId));
@@ -202,7 +323,7 @@ app.get('/v1/orders', requireHouseholdAuth, async (req: AuthedRequest, res: Resp
   okResponse(res, SERVICE_NAME, { householdId, orders });
 });
 
-app.post('/v1/orders', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+app.post('/v1/orders', requireHouseholdAuth, idem, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
   const order: OrderDoc = {
     id: generateId('ord'),
@@ -225,7 +346,7 @@ app.post('/v1/orders', requireHouseholdAuth, async (req: AuthedRequest, res: Res
 
 // WhatsApp Cloud API webhook verification & inbound receiver
 app.get('/webhooks/whatsapp', (req: Request, res: Response) => {
-  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN || 'famly-dev-verify';
+  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN || 'care-dev-verify';
   if (req.query['hub.mode'] === 'subscribe' && req.query['hub.verify_token'] === verifyToken) {
     res.status(200).send(String(req.query['hub.challenge'] || 'ok'));
     return;
@@ -233,35 +354,73 @@ app.get('/webhooks/whatsapp', (req: Request, res: Response) => {
   res.status(403).send('Forbidden');
 });
 
-app.post('/webhooks/whatsapp', (req: Request, res: Response) => {
+app.post('/webhooks/whatsapp', async (req: Request, res: Response) => {
   const entries = Array.isArray(req.body?.entry) ? req.body.entry : [];
-  const routed: Array<{ type: string; route: 'voice_intake' | 'media_vision_router' | 'text_intake' | 'ignored' }> = [];
+  const householdId = String(req.header('x-household-id') || req.body?.householdId || 'demo-household');
+  const routed: Array<{
+    messageId: string;
+    type: string;
+    route: 'voice_intake' | 'media_vision_router' | 'text_intake' | 'ignored';
+    jobId: string;
+    deduplicated: boolean;
+  }> = [];
 
   for (const entry of entries) {
     const changes = Array.isArray(entry?.changes) ? entry.changes : [];
     for (const change of changes) {
+      const contacts = Array.isArray(change?.value?.contacts) ? change.value.contacts : [];
+      const defaultContactName = String(contacts[0]?.profile?.name || 'Family');
       const messages = Array.isArray(change?.value?.messages) ? change.value.messages : [];
       for (const msg of messages) {
         const msgType = String(msg?.type || 'unknown');
-        if (msgType === 'audio' || msgType === 'voice') {
-          routed.push({ type: msgType, route: 'voice_intake' });
-        } else if (msgType === 'image' || msgType === 'document') {
-          // Vision router dispatches to utility bill OCR, Rx/lab vault, or pill-strip salt matcher
-          routed.push({ type: msgType, route: 'media_vision_router' });
-        } else if (msgType === 'text') {
-          routed.push({ type: msgType, route: 'text_intake' });
-        } else {
-          routed.push({ type: msgType, route: 'ignored' });
-        }
+        const messageId = String(msg?.id || generateId('wamid'));
+        const route: WhatsAppWebhookJobPayload['route'] =
+          msgType === 'audio' || msgType === 'voice'
+            ? 'voice_intake'
+            : msgType === 'image' || msgType === 'document'
+            ? 'media_vision_router'
+            : msgType === 'text'
+            ? 'text_intake'
+            : 'ignored';
+        const transcript = String(
+          msg?.text?.body || msg?.audio?.transcript || msg?.caption || ''
+        );
+        const enq = await aiCartQueue.enqueue<WhatsAppWebhookJobPayload>(
+          QUEUE_TOPICS.WHATSAPP_WEBHOOK_PROCESS,
+          {
+            householdId,
+            messageId,
+            msgType,
+            senderPhone: String(msg?.from || ''),
+            senderName: String(msg?.senderName || defaultContactName),
+            transcript,
+            route,
+          },
+          {
+            householdId,
+            idempotencyKey: `wa_${messageId}`,
+            priority: route === 'voice_intake' || route === 'text_intake' ? 'high' : 'normal',
+            maxAttempts: 5,
+          }
+        );
+        routed.push({
+          messageId,
+          type: msgType,
+          route,
+          jobId: enq.jobId,
+          deduplicated: enq.deduplicated,
+        });
       }
     }
   }
 
-  logInfo(SERVICE_NAME, 'Received WhatsApp webhook event', {
+  logInfo(SERVICE_NAME, 'whatsapp_webhook_enqueued', {
     hasEntries: entries.length > 0,
     routedCount: routed.length,
+    deduplicatedCount: routed.filter((r) => r.deduplicated).length,
   });
-  res.status(200).json({ ok: true, received: true, routed });
+  // Fast <10ms 200 OK ack to WhatsApp Cloud API while background worker processes with retries
+  res.status(200).json({ ok: true, received: true, queued: routed.length, routed });
 });
 
 startService(app, { serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });

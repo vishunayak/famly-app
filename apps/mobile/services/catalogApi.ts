@@ -300,16 +300,8 @@ function buildOfflineMockSearch(payload: {
     request: {
       rawQuery: payload.rawQuery,
       pincode: payload.pincode,
-      pincodeCluster:
-        payload.pincode === '560066'
-          ? 'blr-east'
-          : payload.pincode === '576106' || payload.pincode === '576107'
-          ? 'udupi-cluster'
-          : null,
-      inCoverage:
-        payload.pincode === '560066' ||
-        payload.pincode === '576106' ||
-        payload.pincode === '576107',
+      pincodeCluster: payload.pincode ? `pin-${payload.pincode}` : null,
+      inCoverage: false,
       householdRules: payload.householdRules || [],
       activeConditions: payload.activeConditions || [],
       adapterMode: 'mock',
@@ -321,11 +313,7 @@ function buildOfflineMockSearch(payload: {
       catalogMisses: results.length,
       degradedPlatforms: [],
       staleOffers: 0,
-      outOfCoverage: !(
-        payload.pincode === '560066' ||
-        payload.pincode === '576106' ||
-        payload.pincode === '576107'
-      ),
+      outOfCoverage: true,
       totalLatencyMs: 0,
     },
     source: 'offline_mock',
@@ -376,8 +364,8 @@ export const catalogApi = {
         status: 'degraded',
         service: 'catalog-search-service',
         adapterMode: 'mock',
-        supportedPincodes: { '560066': 'blr-east', '576106': 'udupi-cluster' },
-        lastSyncedByPincode: { '560066': null, '576106': null },
+        supportedPincodes: {},
+        lastSyncedByPincode: {},
         adapters: [],
         timestamp: new Date().toISOString(),
         reachable: false,
@@ -573,7 +561,10 @@ export const catalogApi = {
     try {
       const res = await fetch(`${CATALOG_API_URL}/api/v1/orders`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json' },
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': `order_${order.id}`,
+        },
         body: JSON.stringify({ ...order, householdKey }),
       });
       if (!res.ok) return null;
@@ -681,6 +672,8 @@ export interface PersistedCartItemPayload {
   verifiedAt?: string | null;
   ownerCoordinatorId?: string | null;
   ownerName?: string | null;
+  forMemberId?: string | null;
+  forMemberName?: string | null;
 }
 
 export interface PersistedOrderPayload {

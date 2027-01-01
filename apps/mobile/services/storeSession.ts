@@ -13,7 +13,7 @@ export interface StoreSessionState {
 
 const memorySessions = new Map<CatalogPlatformKey, StoreSessionState>();
 
-const STORAGE_KEY = 'famly_store_sessions_v1';
+const STORAGE_KEY = 'care_store_sessions_v1';
 
 function readWebStorage(): Record<string, StoreSessionState> | null {
   try {

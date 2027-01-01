@@ -3,7 +3,7 @@ import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AppProvider } from './context/AppContext';
-import { FamlyV1Provider } from './context/FamlyV1Context';
+import { HouseholdProvider } from './context/HouseholdContext';
 import { AppNavigator } from './navigation/AppNavigator';
 import { navigationRef } from './navigation/navigationRef';
 import { CitationModal } from './components/CitationModal';
@@ -11,7 +11,7 @@ import { WhatsAppPreviewModal } from './components/WhatsAppPreviewModal';
 import { Toast } from './components/Toast';
 import { COLORS } from './theme/colors';
 
-const FamlyNavTheme = {
+const AppNavTheme = {
   ...DefaultTheme,
   colors: {
     ...DefaultTheme.colors,
@@ -27,15 +27,15 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AppProvider>
-        <FamlyV1Provider>
-          <NavigationContainer ref={navigationRef} theme={FamlyNavTheme}>
+        <HouseholdProvider>
+          <NavigationContainer ref={navigationRef} theme={AppNavTheme}>
             <StatusBar style="dark" />
             <AppNavigator />
             <WhatsAppPreviewModal />
             <CitationModal />
             <Toast />
           </NavigationContainer>
-        </FamlyV1Provider>
+        </HouseholdProvider>
       </AppProvider>
     </SafeAreaProvider>
   );

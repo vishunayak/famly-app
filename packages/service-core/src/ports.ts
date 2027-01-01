@@ -49,15 +49,31 @@ export interface RuntimeProviders {
   dbProvider: 'memory' | 'firestore' | 'postgres';
   storageProvider: 'local' | 'gcs' | 's3';
   eventBusProvider: 'memory' | 'pubsub' | 'redis';
+  queueProvider: 'database' | 'memory' | 'gcp_pubsub' | 'aws_sqs';
   authProvider: 'dev' | 'firebase' | 'oidc';
   aiProvider: 'heuristic' | 'gemini' | 'openai' | 'ollama';
 }
 
 export function getRuntimeProviders(): RuntimeProviders {
+  const dbProvider = (process.env.DB_PROVIDER as RuntimeProviders['dbProvider']) || 'memory';
+  const rawQueue = (process.env.QUEUE_PROVIDER || '').trim().toLowerCase();
+  const queueProvider: RuntimeProviders['queueProvider'] =
+    rawQueue === 'gcp_pubsub' || rawQueue === 'pubsub' || rawQueue === 'gcp'
+      ? 'gcp_pubsub'
+      : rawQueue === 'aws_sqs' || rawQueue === 'sqs' || rawQueue === 'aws'
+      ? 'aws_sqs'
+      : rawQueue === 'memory'
+      ? 'memory'
+      : rawQueue === 'database' || rawQueue === 'firestore'
+      ? 'database'
+      : dbProvider === 'firestore'
+      ? 'database'
+      : 'memory';
   return {
-    dbProvider: (process.env.DB_PROVIDER as RuntimeProviders['dbProvider']) || 'memory',
+    dbProvider,
     storageProvider: (process.env.STORAGE_PROVIDER as RuntimeProviders['storageProvider']) || 'local',
     eventBusProvider: (process.env.EVENT_BUS_PROVIDER as RuntimeProviders['eventBusProvider']) || 'memory',
+    queueProvider,
     authProvider: (process.env.AUTH_PROVIDER as RuntimeProviders['authProvider']) || 'dev',
     aiProvider: (process.env.AI_PROVIDER as RuntimeProviders['aiProvider']) || 'heuristic',
   };

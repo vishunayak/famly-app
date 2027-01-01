@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { APP_CONFIG } from '../../services/apiClient';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
@@ -220,7 +221,7 @@ export const ProfileScreen: React.FC = () => {
           style={{ marginTop: SPACING.sm }}
         />
         <Text style={styles.mockFoot}>
-          FamlyNest Mock Prototype v1.0 • All data stored locally in session state.
+          {APP_CONFIG.appName} Mock Prototype v1.0 • All data stored locally in session state.
         </Text>
       </ScrollView>
 

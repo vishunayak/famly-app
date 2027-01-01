@@ -105,6 +105,11 @@ export interface ExtractedMedicine {
   store?: Exclude<StoreKey, 'firstclub'>;
   change?: 'new' | 'updated' | 'kept' | 'stopped';
   previousDosage?: string;
+  packLabel?: string;
+  priceInr?: number;
+  mrpInr?: number;
+  refillInDays?: number;
+  defaultUrl?: string;
 }
 
 export interface MedicalRecord {

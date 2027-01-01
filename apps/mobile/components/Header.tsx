@@ -2,10 +2,10 @@ import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS, SPACING, scaleFont } from '../theme/colors';
-import { FamlyLogo } from './FamlyLogo';
+import { BrandLogo } from './BrandLogo';
 import { HeaderCartButton } from './HeaderCartButton';
 import { useApp, WhatsAppThreadKey } from '../context/AppContext';
-import { useFamlyV1 } from '../context/FamlyV1Context';
+import { useHousehold } from '../context/HouseholdContext';
 
 interface HeaderProps {
   title: string;
@@ -33,7 +33,7 @@ export const Header: React.FC<HeaderProps> = ({
   rightElement,
 }) => {
   const { openWhatsAppPreview } = useApp();
-  const { childName, familyMembers, openProfileSheet } = useFamlyV1();
+  const { childName, familyMembers, openProfileSheet } = useHousehold();
   const isParent = false;
   const initial = (childName.trim()[0] || 'A').toUpperCase();
 
@@ -53,7 +53,7 @@ export const Header: React.FC<HeaderProps> = ({
         ) : null}
         {showBrand ? (
           <View style={{ marginRight: showBack && onBack ? 8 : 10 }}>
-            <FamlyLogo size={showBack && onBack ? 28 : 34} />
+            <BrandLogo size={showBack && onBack ? 28 : 34} />
           </View>
         ) : null}
 

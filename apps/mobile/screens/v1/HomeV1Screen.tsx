@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import { useApp } from '../../context/AppContext';
-import { isCartItemOwnedBy, useFamlyV1 } from '../../context/FamlyV1Context';
+import { isCartItemOwnedBy, useHousehold } from '../../context/HouseholdContext';
 import { MainTabParamList } from '../../types';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
@@ -24,13 +24,13 @@ export const HomeV1Screen: React.FC = () => {
     coordinators,
     activeCoordinator,
     voiceNotes,
-    simulateIncomingVoiceNote,
+    syncVoiceNotesFromBackend,
     addMedToCart,
     cartBasket,
     orderHistory,
     medicines,
     bills,
-  } = useFamlyV1();
+  } = useHousehold();
 
   const activeCartItems = useMemo(
     () => cartBasket.filter((i) => i.status !== 'skipped' && isCartItemOwnedBy(i, activeCoordinator)),
@@ -63,14 +63,30 @@ export const HomeV1Screen: React.FC = () => {
     [voiceNotes, activeVoiceNote?.id]
   );
   const dueRefills = useMemo(
-    () => medicines.filter((m) => m.refillInDays <= 7),
+    () =>
+      [...medicines]
+        .filter((m) => m.refillInDays <= 7)
+        .sort((a, b) => a.refillInDays - b.refillInDays),
     [medicines]
   );
   const [isPlaying, setIsPlaying] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [notifOpen, setNotifOpen] = useState(false);
   const [nestBoardOpen, setNestBoardOpen] = useState(false);
-  const upcomingBills = useMemo(() => bills.filter((b) => b.status === 'upcoming'), [bills]);
+  const upcomingBills = useMemo(() => {
+    const parseDueScore = (raw?: string): number => {
+      if (!raw) return Number.MAX_SAFE_INTEGER;
+      const m = raw.trim().match(/^(\d{1,2})\s+([A-Za-z]{3})/);
+      if (!m) return Number.MAX_SAFE_INTEGER;
+      const months = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+      const monIdx = months.indexOf(m[2].toLowerCase());
+      if (monIdx < 0) return Number.MAX_SAFE_INTEGER;
+      return monIdx * 32 + Number(m[1]);
+    };
+    return [...bills]
+      .filter((b) => b.status === 'upcoming')
+      .sort((a, b) => parseDueScore(a.dueDate) - parseDueScore(b.dueDate));
+  }, [bills]);
   const [apiNotifs, setApiNotifs] = useState<
     Array<{
       id: string;
@@ -465,12 +481,18 @@ export const HomeV1Screen: React.FC = () => {
               </View>
               <Pressable
                 onPress={() => {
-                  const created = simulateIncomingVoiceNote();
-                  showToast(`New voice note received from ${created.sender}`, 'info');
+                  void syncVoiceNotesFromBackend().then((count) => {
+                    showToast(
+                      count > 0
+                        ? `Synced ${count} family note${count === 1 ? '' : 's'} from backend`
+                        : 'No new family notes on backend',
+                      'info'
+                    );
+                  });
                 }}
                 style={styles.simPill}
               >
-                <Text style={styles.simPillText}>+ Test Note</Text>
+                <Text style={styles.simPillText}>Sync Notes</Text>
               </Pressable>
             </View>
           </View>
@@ -539,7 +561,10 @@ export const HomeV1Screen: React.FC = () => {
 
               if (item.kind === 'refill') {
                 const { med } = item;
-                const alreadyInCart = activeCartItems.some((i) => i.linkedHealthMedId === med.id);
+                const medLower = med.name.trim().toLowerCase();
+                const alreadyInCart = activeCartItems.some(
+                  (i) => i.linkedHealthMedId === med.id || i.name.trim().toLowerCase() === medLower
+                );
                 const urgent = med.refillInDays <= 4;
                 const progressRatio = Math.max(12, Math.min(100, Math.round(((30 - Math.min(30, med.refillInDays)) / 30) * 100)));
                 return (
@@ -594,6 +619,28 @@ export const HomeV1Screen: React.FC = () => {
                 const statusLabel = bill.claimedByName
                   ? `${bill.claimedByName} handling`
                   : 'Open';
+                const billIcon: keyof typeof Ionicons.glyphMap =
+                  bill.category === 'gas'
+                    ? 'flame-outline'
+                    : bill.category === 'broadband'
+                    ? 'wifi-outline'
+                    : bill.category === 'mobile'
+                    ? 'call-outline'
+                    : bill.category === 'electricity'
+                    ? 'flash-outline'
+                    : 'receipt-outline';
+                const billIconBg =
+                  bill.category === 'gas'
+                    ? '#FFE4E6'
+                    : bill.category === 'broadband'
+                    ? '#E0F2FE'
+                    : '#FEF3C7';
+                const billIconColor =
+                  bill.category === 'gas'
+                    ? '#E11D48'
+                    : bill.category === 'broadband'
+                    ? '#0284C7'
+                    : '#D97706';
                 return (
                   <Pressable
                     key={item.key}
@@ -604,8 +651,8 @@ export const HomeV1Screen: React.FC = () => {
                       pressed && { backgroundColor: '#F3F8F6' },
                     ]}
                   >
-                    <View style={[styles.rowIconCircle, { backgroundColor: '#FEF3C7' }]}>
-                      <Ionicons name="flash-outline" size={17} color="#D97706" />
+                    <View style={[styles.rowIconCircle, { backgroundColor: billIconBg }]}>
+                      <Ionicons name={billIcon} size={17} color={billIconColor} />
                     </View>
                     <View style={{ flex: 1, paddingRight: 6 }}>
                       <Text style={styles.refillName} numberOfLines={2}>

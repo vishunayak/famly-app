@@ -1,4 +1,5 @@
 import React from 'react';
+import { APP_CONFIG } from '../services/apiClient';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
@@ -10,22 +11,22 @@ const THREAD_META: Record<
   { title: string; subtitle: string; badge: string }
 > = {
   care: {
-    title: 'FamlyNest Care Bot • WhatsApp',
+    title: `${APP_CONFIG.appName} Care Bot • WhatsApp`,
     subtitle: 'Zero-app refill check-in with Amma',
     badge: 'Grocery & Meds',
   },
   medical: {
-    title: 'FamlyNest Health Bot • WhatsApp',
+    title: `${APP_CONFIG.appName} Health Bot • WhatsApp`,
     subtitle: 'Daily pill reminders & forwarded PDFs',
     badge: 'Health Bridge',
   },
   wealth: {
-    title: 'FamlyNest Consent Bot • WhatsApp',
+    title: `${APP_CONFIG.appName} Consent Bot • WhatsApp`,
     subtitle: 'Private owner visibility & nominee prompts',
     badge: 'Privacy First',
   },
   safety: {
-    title: 'FamlyNest Shield Bot • WhatsApp',
+    title: `${APP_CONFIG.appName} Shield Bot • WhatsApp`,
     subtitle: 'Forward suspicious SMS / links instantly',
     badge: 'Scam Shield',
   },
@@ -66,7 +67,7 @@ export const WhatsAppPreviewModal: React.FC = () => {
           <View style={styles.infoRibbon}>
             <Ionicons name="sparkles" size={13} color="#065F46" />
             <Text style={styles.infoText}>
-              Family members never install FamlyNest — everything runs on WhatsApp & SMS.
+              Family members never install {APP_CONFIG.appName} — everything runs on WhatsApp & SMS.
             </Text>
           </View>
 

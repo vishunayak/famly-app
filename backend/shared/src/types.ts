@@ -85,6 +85,8 @@ export interface CatalogItemRecord {
   salt_composition: string | null;
   pack_size: string;
   dietary_tags: string[];
+  compound_tags?: string[];
+  nutrient_tags?: string[];
   is_otc?: boolean;
   origin?: 'curated' | 'discovered';
   generic_alternative?: GenericAlternative | null;

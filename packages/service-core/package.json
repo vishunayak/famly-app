@@ -1,12 +1,13 @@
 {
-  "name": "@famly/service-core",
+  "name": "@app/service-core",
   "version": "0.1.0",
   "private": true,
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "scripts": {
     "build": "tsc",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test dist/__tests__/resilience.test.js"
   },
   "dependencies": {
     "@google-cloud/firestore": "^9.4.1",

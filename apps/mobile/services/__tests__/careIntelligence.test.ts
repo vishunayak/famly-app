@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { GenericSaltAlternative, PantryGuardrail } from '@famly/shared';
-import type { ActiveRule, FamilyMember, HealthMedicine } from '../../context/FamlyV1Context';
+import type { GenericSaltAlternative, PantryGuardrail } from '@app/shared';
+import type { ActiveRule, FamilyMember, HealthMedicine } from '../../context/HouseholdContext';
 import {
   buildCareProfileSummary,
   evaluateItemCareFit,
@@ -262,4 +262,136 @@ test('Exact-salt generic suggestion never auto-swaps and summary scopes correctl
   });
   assert.ok(papaAlerts.some((a) => a.badgeLabel === 'Ask doctor (potassium)'));
   assert.ok(papaAlerts.some((a) => a.badgeLabel === 'Ask doctor (painkiller)'));
+  assert.ok(papaAlerts.some((a) => a.badgeLabel === 'Ask pharmacist (cold med)'));
+});
+
+test('Priority 1: Per-member isolation prevents Papa rules from flagging coordinator personal items', () => {
+  const personalCombiflam = evaluateItemCareFit('Combiflam Ibuprofen', 'Medicine', {
+    targetName: 'Myself',
+    familyMembers: [PAPA, AMMA],
+    medicines: baseMeds,
+    rules: RULES_OFF,
+    guardrails: GUARDRAILS,
+    genericAlts: GENERICS,
+  });
+  assert.equal(personalCombiflam.attributedTo, 'Myself');
+  assert.equal(personalCombiflam.badges.length, 0);
+  assert.equal(personalCombiflam.priorityRank, undefined);
+
+  const papaCombiflam = evaluateItemCareFit('Combiflam Ibuprofen', 'Medicine', {
+    targetName: 'Papa',
+    familyMembers: [PAPA, AMMA],
+    medicines: baseMeds,
+    rules: RULES_OFF,
+    guardrails: GUARDRAILS,
+    genericAlts: GENERICS,
+  });
+  assert.equal(papaCombiflam.priorityRank, 1);
+  assert.equal(papaCombiflam.badges[0].label, 'Avoid · Papa');
+  assert.match(papaCombiflam.disclaimer || '', /information only/i);
+});
+
+test('Priority 2 & Flywheel: OTC decongestant, antacid, potassium produce, and promoted global tags work deterministically', () => {
+  const coldactForPapa = evaluateItemCareFit('Coldact Cold & Flu', 'Medicine', {
+    targetName: 'Papa',
+    familyMembers: [PAPA, AMMA],
+    medicines: baseMeds,
+    rules: RULES_OFF,
+    guardrails: [],
+    genericAlts: GENERICS,
+  });
+  assert.ok(coldactForPapa.badges.some((b) => b.label === 'Ask pharmacist (BP & cold)'));
+  assert.equal(coldactForPapa.swapSuggestion?.targetName, 'Otrivin Saline Nasal Spray');
+  assert.ok((coldactForPapa.graphTrace || []).length >= 1);
+
+  const digeneForThyroid = evaluateItemCareFit('Digene Antacid Tablet', 'Medicine', {
+    targetName: 'Amma',
+    familyMembers: [PAPA, AMMA],
+    medicines: [...baseMeds, makeMed({ id: 'm-thy-2', memberId: 'fam_amma', name: 'Thyronorm 50mcg' })],
+    rules: RULES_OFF,
+    guardrails: [],
+    genericAlts: GENERICS,
+  });
+  assert.ok(digeneForThyroid.badges.some((b) => b.label === 'Keep 4 hrs from thyroid med'));
+
+  const promotedHit = evaluateItemCareFit('MTR Special Mango Achar Jar', 'Grocery', {
+    targetName: 'Papa',
+    familyMembers: [PAPA, AMMA],
+    medicines: baseMeds,
+    rules: RULES_OFF.map((r) => (r.key === 'bp_low_sodium' ? { ...r, enabled: true } : r)),
+    guardrails: [],
+    genericAlts: GENERICS,
+    promotedTagRules: [
+      {
+        id: 'rule_mtr_mango',
+        normalizedProductName: 'mtr special mango',
+        category: 'grocery',
+        aliases: ['mtr special mango'],
+        tags: ['high_sodium'],
+        confidence: 0.9,
+        approvedAt: '2026-12-30T00:00:00Z',
+        approvedBy: 'curator',
+      },
+    ],
+  });
+  assert.ok(promotedHit.badges.some((b) => b.label === 'High Sodium Note'));
+});
+
+test('Priority 4: Symptom logs and Lab Reports surface strictly informational cart context reminders', async () => {
+  const { buildCartContextReminders, extractLabMarkerSignals } = await import('../careIntelligence');
+  const labs = extractLabMarkerSignals({
+    records: [
+      {
+        id: 'lab-1',
+        memberId: 'fam_papa',
+        category: 'Lab Report',
+        title: 'Renal & Potassium Panel (eGFR 54, K+ 5.3)',
+        date: '2026-12-20',
+        status: 'active',
+      },
+    ],
+    guardrails: GUARDRAILS,
+    members: [PAPA],
+  });
+  assert.ok(labs.some((l) => l.markerKey === 'potassium'));
+  assert.ok(labs.some((l) => l.markerKey === 'egfr'));
+  assert.ok(labs.some((l) => l.markerKey === 'ferritin_iron'));
+
+  const reminders = buildCartContextReminders({
+    symptoms: [
+      {
+        id: 's1',
+        householdId: 'demo',
+        memberId: 'fam_papa',
+        memberCallName: 'Papa',
+        symptomTag: 'Morning Dizziness',
+        originalMessage: 'chakkar',
+        source: 'whatsapp_voice',
+        severity: 'mild',
+        loggedAt: '2026-12-27T08:00:00Z',
+        displayTime: 'Yesterday',
+      },
+      {
+        id: 's2',
+        householdId: 'demo',
+        memberId: 'fam_papa',
+        memberCallName: 'Papa',
+        symptomTag: 'Morning Dizziness',
+        originalMessage: 'chakkar again',
+        source: 'whatsapp_voice',
+        severity: 'mild',
+        loggedAt: '2026-12-21T08:00:00Z',
+        displayTime: '21 Dec',
+      },
+    ],
+    labMarkers: labs,
+    medicines: baseMeds,
+    memberIdsInScope: new Set(['fam_papa']),
+    cartItemNames: ['Telma 40 Tablet', 'Fresh Spinach (Palak)', 'Coconut Water'],
+  });
+
+  assert.ok(reminders.some((r) => /dizziness/i.test(r.title)));
+  assert.ok(reminders.some((r) => /Vitamin C|iron/i.test(r.detail)));
+  assert.ok(reminders.some((r) => /potassium/i.test(r.title)));
+  assert.ok(reminders.every((r) => /information only/i.test(r.disclaimer)));
 });

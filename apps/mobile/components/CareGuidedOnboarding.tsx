@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { APP_CONFIG } from '../services/apiClient';
 import {
   Pressable,
   ScrollView,
@@ -250,7 +251,7 @@ export const CareGuidedOnboarding: React.FC<CareGuidedOnboardingProps> = ({
                 Which apps do you already use to order for {parentLabel}?
               </Text>
               <Text style={styles.promptSub}>
-                Pick your existing / preferred shopping apps — FamlyNest will only compare prices there and pin delivery to {parentAddress.area}, {parentAddress.city}. {parentLabel} never need any app.
+                Pick your existing / preferred shopping apps — {APP_CONFIG.appName} will only compare prices there and pin delivery to {parentAddress.area}, {parentAddress.city}. {parentLabel} never need any app.
               </Text>
             </LinearGradient>
 
@@ -318,7 +319,7 @@ export const CareGuidedOnboarding: React.FC<CareGuidedOnboardingProps> = ({
                 Any food rules or monthly budget to keep in mind?
               </Text>
               <Text style={styles.promptSub}>
-                FamlyNest uses this once to flag sugar, high sodium, or wrong pack
+                {APP_CONFIG.appName} uses this once to flag sugar, high sodium, or wrong pack
                 sizes before anything goes into their cart.
               </Text>
             </LinearGradient>
@@ -458,7 +459,7 @@ export const CareGuidedOnboarding: React.FC<CareGuidedOnboardingProps> = ({
               </Pressable>
             </View>
 
-            {/* 1-Tap Derive From Prescription (Upload Once in FamlyNest) */}
+            {/* 1-Tap Derive From Prescription (Upload Once) */}
             {searchBucket === 'medicine' ? (
               <Pressable
                 onPress={onDeriveFromRx}
@@ -482,7 +483,7 @@ export const CareGuidedOnboarding: React.FC<CareGuidedOnboardingProps> = ({
                   <Text style={styles.rxCardSub}>
                     {linkedRx
                       ? `Added qty & Monthly refill • Reminder ${linkedRx.nextReminder}`
-                      : 'Upload once in FamlyNest — auto-sets qty, schedule & attaches at checkout'}
+                      : `Upload once in ${APP_CONFIG.appName} — auto-sets qty, schedule & attaches at checkout`}
                   </Text>
                 </View>
                 {!linkedRx ? (

@@ -4,6 +4,8 @@
   [string]$AdapterMode = "mock",
   [switch]$SkipInstall,
   [switch]$SkipValidation,
+  [switch]$SkipTestData,
+  [switch]$RestartEmulators,
   [switch]$EnableCronSync,
   [switch]$StartExpo,
   [switch]$OpenUI
@@ -15,14 +17,16 @@ $LogDir = Join-Path $PSScriptRoot "logs"
 New-Item -ItemType Directory -Force -Path $LogDir | Out-Null
 Set-Location $RepoRoot
 
+$AppDisplayName = if ($env:APP_NAME) { $env:APP_NAME } else { "Care App" }
+$ProjectId = if ($env:GCP_PROJECT_ID) { $env:GCP_PROJECT_ID } else { "care-app-2026" }
 Write-Host "=====================================================" -ForegroundColor Cyan
-Write-Host "  FamlyNest Local Stack — Setup, Seed, Run & Verify" -ForegroundColor Cyan
+Write-Host "  $AppDisplayName Local Stack — Setup, Seed, Run & Verify" -ForegroundColor Cyan
 Write-Host "=====================================================" -ForegroundColor Cyan
 
 # 1. Free any stale backend processes (never touches Expo on 8081)
 Write-Host ""
 Write-Host "[1/8] Cleaning up stale backend ports..." -ForegroundColor Cyan
-$backendPorts = @(8080, 8082, 8083, 8084, 8085, 8086, 8087, 8088, 8091, 8092, 4010, 4011)
+$backendPorts = @(8080, 8082, 8083, 8084, 8085, 8086, 8087, 8088, 8091, 8092, 8093, 8094, 8095, 4010, 4011)
 foreach ($p in $backendPorts) {
   $conns = Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue
   foreach ($c in $conns) {
@@ -55,7 +59,7 @@ if (-not $SkipInstall) {
 }
 
 # 3. Build all shared packages & microservices cleanly
-Write-Host "[3/8] Building shared packages & all 10 microservices..." -ForegroundColor Cyan
+Write-Host "[3/8] Building shared engine packages & all 13 microservices..." -ForegroundColor Cyan
 npm.cmd run services:build
 if ($LASTEXITCODE -ne 0) {
   Write-Host "Build failed!" -ForegroundColor Red
@@ -81,13 +85,24 @@ if (-not $SkipValidation) {
   Write-Host "[4/8] Skipping catalog-search-service validation (-SkipValidation)." -ForegroundColor DarkGray
 }
 
-# 5. Start local Firestore Emulator only if port 8089 isn't already listening
+# 5. Start local Firestore Emulator (:8089) + GCP Cloud Pub/Sub Emulator (:8099)
 Write-Host ""
-Write-Host "[5/8] Ensuring Firestore Emulator (127.0.0.1:8089) is running..." -ForegroundColor Cyan
+Write-Host "[5/8] Ensuring Firestore (:8089) & GCP Pub/Sub (:8099) Emulators are running..." -ForegroundColor Cyan
+if ($RestartEmulators) {
+  Write-Host "  Restarting local Firebase Emulators (-RestartEmulators)..." -ForegroundColor Yellow
+  foreach ($ep in @(8089, 8099, 4000)) {
+    $econns = Get-NetTCPConnection -LocalPort $ep -State Listen -ErrorAction SilentlyContinue
+    foreach ($ec in $econns) {
+      Stop-Process -Id $ec.OwningProcess -Force -ErrorAction SilentlyContinue
+    }
+  }
+  Start-Sleep -Seconds 1
+}
 $emulatorListening = Get-NetTCPConnection -LocalPort 8089 -State Listen -ErrorAction SilentlyContinue
+$pubsubListening = Get-NetTCPConnection -LocalPort 8099 -State Listen -ErrorAction SilentlyContinue
 if (-not $emulatorListening) {
-  $emuOut = Join-Path $LogDir "firestore-emulator.out.log"
-  $emuErr = Join-Path $LogDir "firestore-emulator.err.log"
+  $emuOut = Join-Path $LogDir "firebase-emulators.out.log"
+  $emuErr = Join-Path $LogDir "firebase-emulators.err.log"
   $jdk25 = "C:\Program Files\Eclipse Adoptium\jdk-25.0.5.10002-hotspot"
   if (Test-Path $jdk25) {
     $env:JAVA_HOME = $jdk25
@@ -96,46 +111,76 @@ if (-not $emulatorListening) {
     Write-Host "  Temurin JDK 25 not found at default path; using system JAVA_HOME/PATH." -ForegroundColor Yellow
   }
   Start-Process -FilePath "cmd.exe" `
-    -ArgumentList "/c", "npx.cmd firebase-tools emulators:start --only firestore --project famly-app-2026 --config infra/firebase.json" `
+    -ArgumentList "/c", "npx.cmd firebase-tools emulators:start --only firestore,pubsub --project $ProjectId --config infra/firebase.json" `
     -WorkingDirectory $RepoRoot `
     -WindowStyle Hidden `
     -RedirectStandardOutput $emuOut `
     -RedirectStandardError $emuErr | Out-Null
 
-  Write-Host "  Waiting for Firestore Emulator on 127.0.0.1:8089..." -ForegroundColor Yellow
+  Write-Host "  Waiting for Firestore (127.0.0.1:8089) & Pub/Sub (127.0.0.1:8099) Emulators..." -ForegroundColor Yellow
   $emuReady = $false
-  for ($i = 0; $i -lt 30; $i++) {
-    if (Get-NetTCPConnection -LocalPort 8089 -State Listen -ErrorAction SilentlyContinue) {
+  for ($i = 0; $i -lt 35; $i++) {
+    $fsUp = Get-NetTCPConnection -LocalPort 8089 -State Listen -ErrorAction SilentlyContinue
+    $psUp = Get-NetTCPConnection -LocalPort 8099 -State Listen -ErrorAction SilentlyContinue
+    if ($fsUp -and $psUp) {
       $emuReady = $true
+      $pubsubListening = $psUp
       break
     }
     Start-Sleep -Seconds 1
   }
   if (-not $emuReady) {
-    Write-Host "  Firestore Emulator did not start on 127.0.0.1:8089. Check $emuErr" -ForegroundColor Red
-    exit 1
+    # Fallback check if Firestore started but Pub/Sub did not
+    if (-not (Get-NetTCPConnection -LocalPort 8089 -State Listen -ErrorAction SilentlyContinue)) {
+      Write-Host "  Firestore Emulator did not start on 127.0.0.1:8089. Check $emuErr" -ForegroundColor Red
+      exit 1
+    }
+    Write-Host "  Firestore Emulator running on 127.0.0.1:8089 (Pub/Sub Emulator unavailable — falling back to durable Firestore queue)." -ForegroundColor Yellow
+  } else {
+    Write-Host "  Firestore (:8089) & GCP Pub/Sub (:8099) Emulators running hidden (logs: $emuOut)." -ForegroundColor Green
   }
-  Write-Host "  Firestore Emulator running hidden on 127.0.0.1:8089 (logs: $emuOut)." -ForegroundColor Green
 } else {
-  Write-Host "  Firestore Emulator already running on 127.0.0.1:8089." -ForegroundColor Green
+  if ($pubsubListening) {
+    Write-Host "  Firestore (:8089) & GCP Pub/Sub (:8099) Emulators already running." -ForegroundColor Green
+  } else {
+    Write-Host "  Firestore Emulator already running on 127.0.0.1:8089 without Pub/Sub (:8099). Pass -RestartEmulators to boot Pub/Sub Emulator too (falling back to durable Firestore queue)." -ForegroundColor Yellow
+  }
 }
 
-# 6. Run single-source-of-truth Firestore seed script
+# 6. Run Firestore base seed (platform & preference catalog)
 Write-Host ""
-Write-Host "[6/8] Seeding Firestore Emulator via infra/seed-firestore.mjs..." -ForegroundColor Cyan
+Write-Host "[6/8] Seeding Firestore Emulator (base platform & preference config)..." -ForegroundColor Cyan
 $env:FIRESTORE_EMULATOR_HOST = "127.0.0.1:8089"
+$env:GCP_PROJECT_ID = $ProjectId
 node infra/seed-firestore.mjs
 if ($LASTEXITCODE -ne 0) {
-  Write-Host "Seed failed!" -ForegroundColor Red
+  Write-Host "Base seed failed!" -ForegroundColor Red
   exit 1
 }
 
-# 7. Launch all microservices pointing strictly to Firestore Emulator
+# 7. Launch all microservices pointing strictly to Firestore Emulator (+ Pub/Sub Emulator when running)
 Write-Host ""
-Write-Host "[7/8] Launching all 10 microservices..." -ForegroundColor Cyan
+Write-Host "[7/8] Launching all 13 microservices..." -ForegroundColor Cyan
 $env:DB_PROVIDER = "firestore"
+if ($pubsubListening) {
+  $env:QUEUE_PROVIDER = "gcp_pubsub"
+  $env:PUBSUB_EMULATOR_HOST = "127.0.0.1:8099"
+  $env:QUEUE_DISABLE_LOCAL_POLLER = "true"
+  Write-Host "  Async Queue Broker: GCP Cloud Pub/Sub Emulator (127.0.0.1:8099, push subscriptions + DLQ)" -ForegroundColor Green
+} else {
+  $env:QUEUE_PROVIDER = "database"
+  Remove-Item Env:PUBSUB_EMULATOR_HOST -ErrorAction SilentlyContinue
+  $env:QUEUE_DISABLE_LOCAL_POLLER = "false"
+  Write-Host "  Async Queue Broker: Durable Firestore Queue (with retries + DLQ)" -ForegroundColor Yellow
+}
 $env:FAMILY_SERVICE_URL = "http://localhost:8091"
+$env:MEDICAL_SERVICE_URL = "http://localhost:8082"
+$env:AI_CART_SERVICE_URL = "http://localhost:8083"
+$env:NOTIFICATION_SERVICE_URL = "http://localhost:8088"
 $env:CATALOG_SEARCH_SERVICE_URL = "http://localhost:8092"
+$env:CARE_BRAIN_SERVICE_URL = "http://localhost:8093"
+$env:COST_ENGINE_SERVICE_URL = "http://localhost:8094"
+$env:FLYWHEEL_SERVICE_URL = "http://localhost:8095"
 $env:CACHE_TTL_SECONDS = "1800"
 $env:ADAPTER_MODE = $AdapterMode
 # Explicitly reset or apply SIMULATE_FAILURE so old session env vars don't linger
@@ -167,10 +212,14 @@ Start-Svc -Name "recommendation-service" -Entry "services/recommendation-service
 Start-Svc -Name "comparison-service" -Entry "services/comparison-service/dist/index.js" -Port "8087"
 Start-Svc -Name "notification-service" -Entry "services/notification-service/dist/index.js" -Port "8088"
 Start-Svc -Name "catalog-search-service" -Entry "services/catalog-search-service/dist/server.js" -Port "8092"
+Start-Svc -Name "care-brain-service" -Entry "services/care-brain-service/dist/index.js" -Port "8093"
+Start-Svc -Name "cost-engine-service" -Entry "services/cost-engine-service/dist/index.js" -Port "8094"
+Start-Svc -Name "flywheel-service" -Entry "services/flywheel-service/dist/index.js" -Port "8095"
 Start-Svc -Name "api-gateway" -Entry "services/api/dist/index.js" -Port "8080"
 
 # Only seed & sync standalone backend/ if Firestore isn't already populated (keeps sync service untouched!)
-$env:FIREBASE_PROJECT_ID = "famly-app-2026"
+$env:FIREBASE_PROJECT_ID = $ProjectId
+$env:GCP_PROJECT_ID = $ProjectId
 $env:CATALOG_SEARCH_PORT = "4010"
 $env:SYNC_WORKER_PORT = "4011"
 $env:SYNC_PINCODES = "560066,576106"
@@ -187,6 +236,17 @@ if ($SimulateFailure -or $checkPopulated.missingCurated -gt 0 -or $checkPopulate
   Write-Host "  Catalog already populated ($($checkPopulated.items) items, all $($checkPopulated.expectedItems) curated present, $($checkPopulated.offers) offers, $($checkPopulated.serv) serviceability rules) — skipping seed & sync." -ForegroundColor Green
   $env:SYNC_JITTER_MIN_MS = "1500"
   $env:SYNC_JITTER_MAX_MS = "4000"
+}
+# Seed rich Papa & Amma E2E test dataset AFTER catalog sync so verified multi-store offers stay intact
+if (-not $SkipTestData) {
+  Write-Host "  Seeding rich Papa & Amma E2E test data into Firestore (infra/seed-test-data.mjs)..." -ForegroundColor Cyan
+  node infra/seed-test-data.mjs
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "Rich E2E test data seed failed!" -ForegroundColor Red
+    exit 1
+  }
+} else {
+  Write-Host "  Skipped E2E test data seed (-SkipTestData)." -ForegroundColor DarkGray
 }
 Start-Svc -Name "standalone-catalog-search" -Entry "backend/dist/catalog-search-service/src/server.js" -Port "4010"
 if ($EnableCronSync) {
@@ -212,13 +272,26 @@ if (-not $ready) {
   exit 1
 }
 
+# Provision Pub/Sub Emulator topics, DLQs & push subscriptions once microservices are listening
+if ($pubsubListening) {
+  Write-Host "  Provisioning GCP Pub/Sub Emulator topics, DLQs & push subscriptions..." -ForegroundColor Cyan
+  node infra/setup-pubsub-emulator.mjs
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "  Warning: Pub/Sub Emulator topic setup reported an error." -ForegroundColor Yellow
+  }
+}
+
 # 8. Verify ALL endpoints end-to-end via API Gateway
 $endpoints = @(
   "http://localhost:8080/v1/family",
+  "http://localhost:8080/v1/coordinators",
   "http://localhost:8080/v1/rules",
+  "http://localhost:8080/v1/bills",
+  "http://localhost:8080/v1/bills/accounts",
   "http://localhost:8080/v1/records",
   "http://localhost:8080/v1/records/symptoms",
   "http://localhost:8080/v1/records/emergency/fam_papa",
+  "http://localhost:8080/v1/records/emergency/fam_amma",
   "http://localhost:8080/v1/carts",
   "http://localhost:8080/v1/voice-notes",
   "http://localhost:8080/v1/orders",
@@ -227,7 +300,11 @@ $endpoints = @(
   "http://localhost:8080/v1/catalog-search/health",
   "http://localhost:8080/v1/recommendations/defaults",
   "http://localhost:8080/v1/recommendations/pantry-guardrails",
-  "http://localhost:8080/v1/compare/generic-swaps"
+  "http://localhost:8080/v1/compare/generic-swaps",
+  "http://localhost:8080/v1/cost/generics",
+  "http://localhost:8080/v1/flywheel/calibration",
+  "http://localhost:8080/v1/flywheel/promotions",
+  "http://localhost:8080/v1/queues/health"
 )
 
 Write-Host ""
@@ -245,6 +322,33 @@ foreach ($url in $endpoints) {
     $failCount++
     Write-Host "  [FAIL] $url -> $($_.Exception.Message)" -ForegroundColor Red
   }
+}
+
+# Live Async Queue + Idempotency Replay smoke test (via API Gateway -> Flywheel Queue / Pub/Sub)
+try {
+  $idemSmokeKey = "setup-smoke-" + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+  $fwBody = @{
+    eventType = "stock_outcome"
+    clientEventId = $idemSmokeKey
+    payload = @{ storeKey = "tata_1mg"; inStock = $true; itemName = "Setup Smoke Verification" }
+  } | ConvertTo-Json -Depth 4
+  $fwHeaders = @{ "Idempotency-Key" = $idemSmokeKey }
+  $fw1 = Invoke-WebRequest -Uri "http://localhost:8080/v1/flywheel/events" -Method Post -ContentType "application/json" -Headers $fwHeaders -Body $fwBody -UseBasicParsing -TimeoutSec 6
+  $fw2 = Invoke-WebRequest -Uri "http://localhost:8080/v1/flywheel/events" -Method Post -ContentType "application/json" -Headers $fwHeaders -Body $fwBody -UseBasicParsing -TimeoutSec 6
+  $replayedHdr = $fw2.Headers["Idempotency-Replayed"]
+  $fw1Json = $fw1.Content | ConvertFrom-Json
+  $jobId = $fw1Json.data.jobs[0].jobId
+  Start-Sleep -Milliseconds 900
+  $jobRes = Invoke-RestMethod -Uri "http://localhost:8080/v1/flywheel/queue/jobs/$jobId" -TimeoutSec 5
+  if ($fw1.StatusCode -eq 202 -and $replayedHdr -eq "true" -and $jobRes.data.job.status -eq "completed") {
+    $brokerMode = if ($pubsubListening) { "GCP Pub/Sub Emulator push" } else { "Durable Firestore queue" }
+    Write-Host "  [OK]   Async Queue + Idempotency ($brokerMode -> job completed, duplicate replayed=true)" -ForegroundColor Green
+  } else {
+    Write-Host "  [WARN] Async Queue + Idempotency (status=$($fw1.StatusCode), replayed=$replayedHdr, job=$($jobRes.data.job.status))" -ForegroundColor Yellow
+  }
+} catch {
+  $failCount++
+  Write-Host "  [FAIL] Async Queue + Idempotency smoke test -> $($_.Exception.Message)" -ForegroundColor Red
 }
 
 # Live catalog-search smoke tests (Hinglish + Smart Swap, and unknown item fallback URLs)
@@ -340,7 +444,7 @@ if ($OpenUI) {
 
 if (-not (Get-NetTCPConnection -LocalPort 8089 -State Listen -ErrorAction SilentlyContinue)) {
   $failCount += 3
-  Write-Host "  [FAIL] Firestore Emulator (127.0.0.1:8089) stopped unexpectedly! Check $LogDir\firestore-emulator.err.log" -ForegroundColor Red
+  Write-Host "  [FAIL] Firestore Emulator (127.0.0.1:8089) stopped unexpectedly! Check $LogDir\firebase-emulators.err.log" -ForegroundColor Red
 } else {
   try {
     $standaloneHealth = Invoke-RestMethod -Uri "http://localhost:4010/api/v1/health" -TimeoutSec 8
@@ -392,10 +496,13 @@ if ($failCount -eq 0) {
   Write-Host "  STARTED WITH $failCount FAILURE(S) — check $LogDir" -ForegroundColor Red
 }
 Write-Host "  API Gateway:        http://localhost:8080" -ForegroundColor White
+Write-Host "  Queues Health:      http://localhost:8080/v1/queues/health ($(if ($pubsubListening) { 'GCP Pub/Sub Emulator :8099' } else { 'Durable Firestore Queue' }))" -ForegroundColor White
 Write-Host "  Catalog Search:     http://localhost:8080/v1/catalog-search/health ($AdapterMode)" -ForegroundColor White
-Write-Host "  Standalone Search:  http://localhost:4010/api/v1/health (560066 & 576106)" -ForegroundColor White
+Write-Host "  Standalone Search:  http://localhost:4010/api/v1/health (560066 & 576107)" -ForegroundColor White
+Write-Host "  Seed Data:          $(if ($SkipTestData) { 'Base config only (-SkipTestData)' } else { 'Papa & Amma + Arjun & Kavya E2E loaded in Firestore' })" -ForegroundColor White
 Write-Host "  Sync Worker (Cron): $(if ($EnableCronSync) { 'http://localhost:4011/api/v1/health' } else { 'paused (Live Agent is primary sensor)' })" -ForegroundColor White
-Write-Host "  Firestore UI:       http://localhost:4000" -ForegroundColor White
+Write-Host "  Emulator UI:        http://localhost:4000" -ForegroundColor White
+Write-Host "  Start Expo:         npm.cmd run mobile   (or re-run setup.ps1 -StartExpo)" -ForegroundColor Green
 Write-Host "  Logs:               $LogDir" -ForegroundColor DarkGray
 Write-Host "  Fault test mode:    powershell -ExecutionPolicy Bypass -File infra/start-local.ps1 -SimulateFailure blinkit" -ForegroundColor DarkGray
 Write-Host "=====================================================" -ForegroundColor Cyan

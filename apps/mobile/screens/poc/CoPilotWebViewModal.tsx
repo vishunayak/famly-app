@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { APP_CONFIG } from '../../services/apiClient';
 import {
   ActivityIndicator,
   Animated,
@@ -372,10 +373,10 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
         tone: 'amber',
         icon: 'hand-left',
         title: 'Auto-Add Paused (Search Page)',
-        body: 'Tap the exact single product you want above so FamlyNest does not add wrong or multiple items.',
+        body: `Tap the exact single product you want above so ${APP_CONFIG.appName} does not add wrong or multiple items.`,
       });
       setLastLog(
-        'Search results open — tap the exact product you want first, then FamlyNest will highlight/add just that 1 item.'
+        `Search results open — tap the exact product you want first, then ${APP_CONFIG.appName} will highlight/add just that 1 item.`
       );
       return;
     }
@@ -525,7 +526,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
             expectedPrice: payload.expectedPrice ?? activeItem.expectedPrice,
             reason:
               payload.reason ||
-              'Price or pack size does not match FamlyNest estimate.',
+              `Price or pack size does not match ${APP_CONFIG.appName} estimate.`,
             pageTitle: payload.pageTitle,
             matchScore: payload.matchScore,
             blockedKeywords: payload.blockedKeywords,
@@ -802,7 +803,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
                 <Text style={styles.bridgeBannerSub}>
                   {isAmazon
                     ? 'Why no fake 1-click button? Amazon India\'s legacy gp/aws/cart/add.html drops items without an AssociateTag, and browsers block embedding amazon.in. Open each product page below and tap Amazon\'s real Add to cart — Amazon Pharmacy shares your main amazon.in cart.'
-                    : 'Desktop browsers block embedding 1mg.com in a frame, so FamlyNest opens each exact medicine page live. Tap Add to Cart inside 1mg, then mark it done here.'}
+                    : `Desktop browsers block embedding 1mg.com in a frame, so ${APP_CONFIG.appName} opens each exact medicine page live. Tap Add to Cart inside 1mg, then mark it done here.`}
                 </Text>
                 <Text style={styles.bridgeNativeNote}>
                   Desktop web cannot embed {platformConfig.displayName} (blocked by X-Frame-Options). To test the real embedded Co-Pilot WebView with persistent OTP cookies &amp; pulsing auto-add, scan the QR code in Expo Go (iOS / Android). Desktop users would use a Chrome/Safari extension.
@@ -868,7 +869,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
                           <Text style={styles.bridgeQty}>× {qty}</Text>
                         </Text>
                         <Text style={styles.bridgePriceText}>
-                          FamlyNest Est. ₹{item.expectedPrice * qty}{' '}
+                          {APP_CONFIG.appName} Est. ₹{item.expectedPrice * qty}{' '}
                           <Text style={styles.bridgeMrpText}>
                             MRP ₹{item.mrp * qty}
                           </Text>
@@ -1076,7 +1077,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
                     tone: 'amber',
                     icon: 'hand-left',
                     title: 'Auto-Add Paused (Search Page)',
-                    body: 'Tap the exact single product you want above so FamlyNest does not add wrong or multiple items.',
+                    body: `Tap the exact single product you want above so ${APP_CONFIG.appName} does not add wrong or multiple items.`,
                   });
                   setLastLog(
                     'Search results — tap the exact product you want first (Auto-Add is paused here to prevent wrong items).'
@@ -1133,7 +1134,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
               <View style={styles.guardBanner}>
                 <ActivityIndicator size="small" color="#6EE7B7" />
                 <Text style={styles.guardBannerText}>
-                  FamlyNest is checking price &amp; adding {activeItem.shortLabel} — please wait...
+                  {APP_CONFIG.appName} is checking price &amp; adding {activeItem.shortLabel} — please wait...
                 </Text>
               </View>
             </View>
@@ -1162,7 +1163,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
                 {orderConfirmedState.countdown !== null &&
                 orderConfirmedState.countdown > 0 ? (
                   <Text style={styles.orderCountdown}>
-                    Returning to FamlyNest in {orderConfirmedState.countdown}s...
+                    Returning to {APP_CONFIG.appName} in {orderConfirmedState.countdown}s...
                   </Text>
                 ) : null}
                 <View style={styles.orderBtnRow}>
@@ -1174,7 +1175,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
                     style={styles.orderPrimaryBtn}
                   >
                     <Text style={styles.orderPrimaryBtnText}>
-                      Back to FamlyNest Now
+                      Back to {APP_CONFIG.appName} Now
                     </Text>
                   </Pressable>
                   <Pressable
@@ -1226,13 +1227,13 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
             )}
           </View>
 
-          {/* Clear Saved Rx Banner (Upload Once in FamlyNest -> Reuse at Pharmacy Checkout) */}
+          {/* Clear Saved Rx Banner (Upload Once -> Reuse at Pharmacy Checkout) */}
           {linkedRx && !orderConfirmedState ? (
             <View style={styles.rxReadyBanner}>
               <Ionicons name="document-text" size={16} color="#047857" />
               <View style={{ flex: 1 }}>
                 <Text style={styles.rxReadyTitle}>
-                  Rx Saved in FamlyNest — Ready to Attach
+                  Rx Saved in {APP_CONFIG.appName} — Ready to Attach
                 </Text>
                 <Text style={styles.rxReadySub} numberOfLines={1}>
                   {linkedRx.fileName} • {linkedRx.doctor} (no re-scan needed)
@@ -1470,7 +1471,7 @@ export const CoPilotWebViewModal: React.FC<CoPilotWebViewModalProps> = ({
             >
               <Ionicons name="checkmark-done-circle" size={17} color="#FFFFFF" />
               <Text style={styles.primaryAutoBtnText}>
-                I Placed This Order ✓ (Return to FamlyNest)
+                I Placed This Order ✓ (Return to {APP_CONFIG.appName})
               </Text>
             </Pressable>
           ) : isAutoAdding ? (

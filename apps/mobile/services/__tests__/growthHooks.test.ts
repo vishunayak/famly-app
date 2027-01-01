@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { getBrandConfig } from '@app/shared';
 import {
   buildDoctorBriefHtml,
   buildDoctorQuestionsToAsk,
@@ -21,9 +22,10 @@ test('generateShareToken creates unguessable tokens and safe public URLs', () =>
   const t2 = generateShareToken();
   assert.equal(t1.length, 24);
   assert.notEqual(t1, t2);
-  assert.match(buildPublicShareUrl('er_qr', t1), /^https:\/\/famlynest\.app\/er\/[A-Za-z0-9]{24}$/);
-  assert.match(buildPublicShareUrl('doctor_brief', t1), /^https:\/\/famlynest\.app\/brief\/[A-Za-z0-9]{24}$/);
-  assert.match(buildPublicShareUrl('nest_snapshot', t1), /^https:\/\/famlynest\.app\/nest\/[A-Za-z0-9]{24}$/);
+  const origin = getBrandConfig().webOrigin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  assert.match(buildPublicShareUrl('er_qr', t1), new RegExp(`^${origin}/er/[A-Za-z0-9]{24}$`));
+  assert.match(buildPublicShareUrl('doctor_brief', t1), new RegExp(`^${origin}/brief/[A-Za-z0-9]{24}$`));
+  assert.match(buildPublicShareUrl('nest_snapshot', t1), new RegExp(`^${origin}/nest/[A-Za-z0-9]{24}$`));
 });
 
 test('buildErQrRedactedPayload excludes insurance policy unless user opts in', () => {
@@ -139,6 +141,12 @@ test('checkPillStripAgainstMeds flags same-salt duplicate, strength mismatch, an
     appName: 'FamlyNest',
   });
   assert.match(hiReply, /Dono goli saath mat lijiyega/i);
+  assert.match(hiReply, /medical advice nahi/i);
+
+  const coldCombo = checkPillStripAgainstMeds('Coldact Cold & Flu 500mg Rs. 42', activeMeds);
+  assert.equal(coldCombo.verdict, 'new_or_unknown');
+  assert.match(coldCombo.detectedSalt || '', /Phenylephrine/i);
+  assert.match(coldCombo.disclaimer, /information only/i);
 });
 
 test('createQrMatrix produces valid finder-patterned QR SVG for tokenized ER URLs', () => {

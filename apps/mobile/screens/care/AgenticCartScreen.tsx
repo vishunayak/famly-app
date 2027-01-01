@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { APP_CONFIG } from '../../services/apiClient';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -352,7 +353,7 @@ export const AgenticCartScreen: React.FC<Props> = ({ navigation }) => {
                 setAccountInfo({
                   name: 'Tata 1mg',
                   kind: 'session',
-                  body: "One-time OTP login completed. FamlyNest reuses your encrypted session so you don't log in every week.",
+                  body: `One-time OTP login completed. ${APP_CONFIG.appName} reuses your encrypted session so you don't log in every week.`,
                 })
               }
               style={styles.connGreenPill}
@@ -366,7 +367,7 @@ export const AgenticCartScreen: React.FC<Props> = ({ navigation }) => {
                 setAccountInfo({
                   name: 'Amazon Fresh',
                   kind: 'session',
-                  body: "One-time OTP login completed. FamlyNest reuses your encrypted session so you don't log in every week.",
+                  body: `One-time OTP login completed. ${APP_CONFIG.appName} reuses your encrypted session so you don't log in every week.`,
                 })
               }
               style={styles.connGreenPill}

@@ -93,7 +93,7 @@ export const POC_PLATFORMS: Record<PoCPlatformKey, PoCPlatformConfig> = {
     accentBg: '#E6F7F4',
     defaultCartUrl: 'https://www.1mg.com/cart',
     launchButtonLabel: 'Open Tata 1mg & Add Items',
-    windowName: 'famly_live_tata1mg',
+    windowName: 'care_live_tata1mg',
     items: [
       {
         id: '1mg_cofsils_orange',
@@ -134,7 +134,7 @@ export const POC_PLATFORMS: Record<PoCPlatformKey, PoCPlatformConfig> = {
     accentBg: '#FEF3C7',
     defaultCartUrl: 'https://www.amazon.in/gp/cart/view.html',
     launchButtonLabel: 'Open Amazon & Add Items',
-    windowName: 'famly_live_amazon',
+    windowName: 'care_live_amazon',
     items: [
       {
         id: 'amz_otrivin_paed_oxy',
@@ -219,7 +219,7 @@ export const buildAmazonBulkCartUrl = (
  * Opens a live retailer URL. On desktop/mobile web, reuses a named popup/tab
  * synchronously inside the click handler so browsers do not block it.
  */
-export const openLiveUrl = (url: string, windowName = 'famly_live_store'): void => {
+export const openLiveUrl = (url: string, windowName = 'care_live_store'): void => {
   if (!url) return;
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.open) {
     window.open(url, windowName, 'noopener,noreferrer');
@@ -301,7 +301,7 @@ export const formatSpikeReport = (
   records: Record<PoCPlatformKey, PoCTelemetryRecord>
 ): string => {
   const lines: string[] = [
-    'FamlyNest Split-Cart Co-Pilot PoC — Spike Report',
+    'Split-Cart Co-Pilot PoC — Spike Report',
     `Timestamp: ${new Date().toLocaleString()}`,
     `Parent Pin Code: ${pinCode || DEFAULT_PARENT_PIN}`,
     '---',

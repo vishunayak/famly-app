@@ -2,22 +2,42 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { Linking, Platform } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import type {
+  CareRule,
+  GenericSaltAlternative,
   HouseholdBill,
   HouseholdCoordinator,
   HouseholdInvite,
+  MedicalRecord,
+  PantryGuardrail,
+  SymptomLogEntry,
   UtilityAccount,
-} from '@famly/shared';
+} from '@app/shared';
+import {
+  applyEventToCalibration,
+  createDefaultHouseholdCalibration,
+  type FlywheelEventType,
+  type HouseholdCalibration,
+  type PromotedGlobalTagRule,
+} from '@app/flywheel-core';
+import {
+  extractLabMarkerSignals,
+  type LabMarkerSignal,
+} from '@app/care-brain';
+import { resolveSwapPricePreview } from '@app/cost-engine';
 import { PoCPlatformKey, PoCMatchSpec } from '../screens/poc/types';
-import { apiClient } from '../services/apiClient';
+import { APP_CONFIG, apiClient } from '../services/apiClient';
 import { catalogApi, toCanonicalSlugId, type PersistedCartItemPayload } from '../services/catalogApi';
 import { generateNestInviteCode } from '../services/coordinatorLedger';
 import { findMatchingUtilityAccount, findProviderByKey } from '../services/billProviders';
 
 export type RuleKey =
   | 'bp_low_sodium'
+  | 'diabetic_friendly'
   | 'gluten_free'
   | 'no_curd'
-  | 'fresh_firstclub';
+  | 'fresh_firstclub'
+  | 'pure_veg'
+  | (string & {});
 
 export interface ActiveRule {
   key: RuleKey;
@@ -238,6 +258,8 @@ export interface CartBasketItem {
   verifiedAt?: string | null;
   ownerCoordinatorId?: string | null;
   ownerName?: string | null;
+  forMemberId?: string | null;
+  forMemberName?: string | null;
   matchSpec?: PoCMatchSpec;
 }
 
@@ -288,470 +310,32 @@ export interface ApprovalEvent {
   tone: 'emerald' | 'amber' | 'info';
 }
 
-export const HARDCODED_LIVE_URLS: Record<string, string> = {
-  med_telma40: 'https://www.1mg.com/drugs/telma-40-tablet-340679',
-  med_ecosprin75: 'https://www.1mg.com/drugs/ecosprin-75-tablet-40765',
-  med_shelcal500: 'https://www.amazon.in/s?k=Shelcal+500mg',
-  med_accuchek50: 'https://www.amazon.in/s?k=Accu-Chek+Active+50+strips',
-};
-
-export const HARDCODED_CART_URLS: Record<PoCPlatformKey, string> = {
+export const DEFAULT_STORE_CART_URLS: Record<PoCPlatformKey, string> = {
   tata_1mg: 'https://www.1mg.com/cart',
   amazon_pharmacy: 'https://www.amazon.in/gp/cart/view.html',
 };
 
-const INITIAL_RULES: ActiveRule[] = [
-  {
-    key: 'bp_low_sodium',
-    label: 'BP / Low Sodium',
-    description: 'Prefer low-sodium items and flag high-salt snacks for Papa.',
-    enabled: false,
-  },
-  {
-    key: 'gluten_free',
-    label: 'Gluten-Free',
-    description: 'Swap regular wheat atta/snacks to gluten-free alternatives.',
-    enabled: false,
-  },
-  {
-    key: 'no_curd',
-    label: 'No Curd',
-    description: 'Skip curd/dahi requests or offer dairy-free alternatives.',
-    enabled: false,
-  },
-  {
-    key: 'fresh_firstclub',
-    label: 'Fresh → FirstClub',
-    description: 'Route fresh greens, veggies & dairy to FirstClub automatically.',
-    enabled: false,
-  },
-];
-
-const INITIAL_FAMILY: FamilyMember[] = [
-  {
-    id: 'fam_papa',
-    callName: 'Papa',
-    fullName: 'Ramesh Deshmukh',
-    relationTag: 'Dad',
-    phone: '+91 98201 44121',
-    age: '68 yrs',
-    bloodGroup: 'B+',
-    pinCode: '576107',
-    conditions: 'Hypertension (BP), Mild Diabetes (HbA1c 7.1%)',
-    allergies: 'Penicillin, Avoid NSAIDs',
-    whatsappLinked: true,
-  },
-  {
-    id: 'fam_amma',
-    callName: 'Amma',
-    fullName: 'Sunita Deshmukh',
-    relationTag: 'Mom',
-    phone: '+91 98201 44120',
-    age: '64 yrs',
-    bloodGroup: 'O+',
-    pinCode: '576107',
-    conditions: 'Mild Osteopenia, Vitamin D deficiency',
-    allergies: 'None known',
-    whatsappLinked: true,
-  },
-];
-
-const INITIAL_MEDS: HealthMedicine[] = [
-  {
-    id: 'med_telma40',
-    memberId: 'fam_papa',
-    name: 'Telma 40 Tablet',
-    shortLabel: 'Telma 40 Tablet',
-    dosage: '40 mg • 1 tab',
-    timing: 'Morning after breakfast',
-    condition: 'BP / Hypertension',
-    store: 'tata_1mg',
-    defaultUrl: HARDCODED_LIVE_URLS.med_telma40,
-    price: 476,
-    mrp: 530,
-    refillInDays: 4,
-    packLabel: 'Strip of 30',
-    sourceRxId: 'rx-1',
-    sourceDoctor: 'Dr. S. Kulkarni',
-    matchSpec: {
-      requiredGroups: [['telma'], ['40']],
-      formTerms: ['tablet', 'strip'],
-      packTerms: ['15', '30'],
-      forbiddenTerms: ['combo', '80'],
-    },
-  },
-  {
-    id: 'med_ecosprin75',
-    memberId: 'fam_papa',
-    name: 'Ecosprin 75 Tablet',
-    shortLabel: 'Ecosprin 75 Tablet',
-    dosage: '75 mg • 1 tab',
-    timing: 'Afternoon after lunch',
-    condition: 'Cardiac care',
-    store: 'tata_1mg',
-    defaultUrl: HARDCODED_LIVE_URLS.med_ecosprin75,
-    price: 6,
-    mrp: 7,
-    refillInDays: 9,
-    packLabel: 'Strip of 14',
-    sourceRxId: 'rx-1',
-    sourceDoctor: 'Dr. S. Kulkarni',
-    matchSpec: {
-      requiredGroups: [['ecosprin'], ['75']],
-      formTerms: ['tablet', 'strip'],
-      packTerms: ['14', '75'],
-      forbiddenTerms: ['150', 'combo'],
-    },
-  },
-  {
-    id: 'med_shelcal500',
-    memberId: 'fam_amma',
-    name: 'Shelcal 500mg',
-    shortLabel: 'Shelcal 500mg',
-    dosage: '500 mg + Vit D3',
-    timing: 'Night after dinner',
-    condition: 'Bone & Vitamin D',
-    store: 'amazon_pharmacy',
-    defaultUrl: HARDCODED_LIVE_URLS.med_shelcal500,
-    price: 132,
-    mrp: 155,
-    refillInDays: 12,
-    packLabel: 'Strip of 15',
-    sourceRxId: 'rx-2',
-    sourceDoctor: 'Dr. Meera Joshi',
-    matchSpec: {
-      requiredGroups: [['shelcal'], ['500']],
-      formTerms: ['tablet'],
-      packTerms: ['500'],
-      forbiddenTerms: ['hd', 'xt', 'syrup'],
-    },
-  },
-  {
-    id: 'med_accuchek50',
-    memberId: 'fam_papa',
-    name: 'Accu-Chek Active 50 Strips',
-    shortLabel: 'Accu-Chek Active 50 Strips',
-    dosage: 'Glucose monitoring',
-    timing: 'Fasting check (3x/week)',
-    condition: 'Diabetes care',
-    store: 'amazon_pharmacy',
-    defaultUrl: HARDCODED_LIVE_URLS.med_accuchek50,
-    price: 986,
-    mrp: 1115,
-    refillInDays: 6,
-    packLabel: 'Box of 50 strips',
-    sourceRxId: 'rx-2',
-    sourceDoctor: 'Dr. Meera Joshi',
-    matchSpec: {
-      requiredGroups: [['accu'], ['active'], ['50']],
-      formTerms: ['strip'],
-      packTerms: ['50'],
-      forbiddenTerms: ['instant', 'guide', '100'],
-    },
-  },
-];
-
-const INITIAL_PRESCRIPTIONS: SavedPrescription[] = [
-  {
-    id: 'rx-1',
-    memberId: 'fam_papa',
-    category: 'Prescription',
-    title: 'BP & Cardiac Follow-up Rx',
-    doctor: 'Dr. S. Kulkarni',
-    specialty: 'Cardiology',
-    date: '14 Dec 2026',
-    version: 2,
-    status: 'active',
-    fileName: 'Papa_Rx_Kulkarni_Dec26.pdf',
-    files: [
-      { id: 'f-1a', name: 'Papa_Rx_Kulkarni_Dec26.pdf', pages: 2, type: 'PDF' },
-      { id: 'f-1b', name: 'ECG_Note_Dec26.jpg', pages: 1, type: 'Photo' },
-    ],
-    linkedMedCount: 2,
-    supersedesId: 'rx-old-1',
-    overrideNote:
-      'Follow-up visit: upgraded Telma 20 (evening) to Telma 40 (morning after breakfast) and continued Ecosprin 75.',
-    extractedMeds: [
-      {
-        name: 'Telma 40 Tablet',
-        dosage: '40 mg • 1 tab',
-        timing: 'Morning after breakfast',
-        condition: 'BP / Hypertension',
-        store: 'tata_1mg',
-        change: 'updated',
-        previousDosage: '20 mg • 1 tab (Evening)',
-      },
-      {
-        name: 'Ecosprin 75 Tablet',
-        dosage: '75 mg • 1 tab',
-        timing: 'Afternoon after lunch',
-        condition: 'Cardiac care',
-        store: 'tata_1mg',
-        change: 'kept',
-      },
-    ],
-  },
-  {
-    id: 'rx-2',
-    memberId: 'fam_amma',
-    category: 'Prescription',
-    title: 'Bone Health & Vit D Prescription',
-    doctor: 'Dr. Meera Joshi',
-    specialty: 'Ortho & Bone',
-    date: '02 Dec 2026',
-    version: 1,
-    status: 'active',
-    fileName: 'Amma_Rx_Joshi_Dec26.pdf',
-    files: [
-      { id: 'f-2a', name: 'Amma_Rx_Joshi_Dec26.pdf', pages: 1, type: 'PDF' },
-    ],
-    linkedMedCount: 1,
-    extractedMeds: [
-      {
-        name: 'Shelcal 500mg',
-        dosage: '500 mg + Vit D3',
-        timing: 'Night after dinner',
-        condition: 'Bone & Vitamin D',
-        store: 'amazon_pharmacy',
-        change: 'kept',
-      },
-    ],
-  },
-  {
-    id: 'rx-3',
-    memberId: 'fam_papa',
-    category: 'Lab Report',
-    title: 'HbA1c & Lipid Profile Report',
-    doctor: 'SRL Diagnostics',
-    specialty: 'Diabetes',
-    date: '28 Nov 2026',
-    version: 1,
-    status: 'active',
-    fileName: 'Papa_HbA1c_Nov26.pdf',
-    files: [
-      { id: 'f-3a', name: 'Papa_HbA1c_Nov26.pdf', pages: 3, type: 'PDF' },
-    ],
-    linkedMedCount: 1,
-    extractedMeds: [
-      {
-        name: 'Accu-Chek Active 50 Strips',
-        dosage: 'Glucose monitoring',
-        timing: 'Fasting check (3x/week)',
-        condition: 'Diabetes care',
-        store: 'amazon_pharmacy',
-        change: 'kept',
-      },
-    ],
-  },
-  {
-    id: 'rx-old-1',
-    memberId: 'fam_papa',
-    category: 'Prescription',
-    title: 'Initial Hypertension Rx',
-    doctor: 'Dr. S. Kulkarni',
-    specialty: 'Cardiology',
-    date: '12 Sep 2026',
-    version: 1,
-    status: 'superseded',
-    fileName: 'Papa_Rx_Kulkarni_Sep26.pdf',
-    files: [
-      { id: 'f-0a', name: 'Papa_Rx_Kulkarni_Sep26.pdf', pages: 1, type: 'PDF' },
-    ],
-    linkedMedCount: 2,
-    supersededById: 'rx-1',
-    overrideNote:
-      'Replaced by Dec 2026 follow-up — dose upgraded from Telma 20 to Telma 40.',
-    extractedMeds: [
-      {
-        name: 'Telma 20 Tablet',
-        dosage: '20 mg • 1 tab',
-        timing: 'Evening after dinner',
-        condition: 'BP / Hypertension',
-        store: 'tata_1mg',
-        change: 'stopped',
-      },
-      {
-        name: 'Ecosprin 75 Tablet',
-        dosage: '75 mg • 1 tab',
-        timing: 'Afternoon after lunch',
-        condition: 'Cardiac care',
-        store: 'tata_1mg',
-        change: 'kept',
-      },
-    ],
-  },
-];
-
-const VOICE_NOTE_POOL: VoiceNote[] = [
-  {
-    id: 'vn-1',
-    sender: 'Papa',
-    duration: '0:14',
-    receivedAt: 'Just now',
-    transcript: 'BP wali goli, dahi, normal atta, aur fresh palak mangwa do.',
-    parsed: false,
-    items: [
-      {
-        id: 'vni-1-bp',
-        spokenPhrase: 'BP wali goli',
-        category: 'Medicine',
-        linkedHealthMedId: 'med_telma40',
-        baseName: 'Telma 40 Tablet',
-        packLabel: 'Strip of 30',
-        defaultStore: 'tata_1mg',
-        basePrice: 476,
-        baseMrp: 530,
-        whySuggested: "Matched Papa's active BP med in Health (Telma 40)",
-      },
-      {
-        id: 'vni-1-curd',
-        spokenPhrase: 'dahi',
-        category: 'Grocery',
-        baseName: 'Fresh Curd / Dahi (400g)',
-        packLabel: '400 g Cup',
-        defaultStore: 'firstclub',
-        basePrice: 48,
-        baseMrp: 52,
-        conflictRule: 'no_curd',
-        conflictAction: 'skip',
-        conflictMessage: 'Skipped curd (Avoid curd-based rule)',
-        swapName: 'Almond Unsweetened Yogurt',
-        swapPrice: 120,
-        swapReason: 'Dairy-free substitute matching your No Curd rule',
-        freshRoutable: true,
-        whySuggested: 'Flagged by your active No Curd rule',
-      },
-      {
-        id: 'vni-1-atta',
-        spokenPhrase: 'normal atta',
-        category: 'Grocery',
-        baseName: 'Regular Wheat Atta (2 kg)',
-        packLabel: '2 kg Bag',
-        defaultStore: 'amazon_pharmacy',
-        basePrice: 138,
-        baseMrp: 155,
-        conflictRule: 'gluten_free',
-        conflictAction: 'swap',
-        conflictMessage: 'Swapped to Gluten-Free Atta',
-        swapName: 'Gluten-Free Atta (2 kg)',
-        swapPrice: 245,
-        swapReason: 'Swapped automatically for your Gluten-Free rule',
-        whySuggested: 'Recommended based on Gluten-Free preference',
-      },
-      {
-        id: 'vni-1-palak',
-        spokenPhrase: 'fresh palak',
-        category: 'Grocery',
-        baseName: 'Fresh Palak Bunch (500g)',
-        packLabel: '500 g',
-        defaultStore: 'firstclub',
-        basePrice: 45,
-        baseMrp: 55,
-        freshRoutable: true,
-        whySuggested: "Recommended based on Papa's BP + Low Sodium preference",
-      },
-    ],
-  },
-  {
-    id: 'vn-2',
-    sender: 'Amma',
-    messageType: 'text',
-    duration: 'Text',
-    receivedAt: '2 mins ago',
-    transcript:
-      'Shelcal aur sugar test strips bhej dena, aur ek Ecosprin bhi.',
-    parsed: false,
-    items: [
-      {
-        id: 'vni-2-shelcal',
-        spokenPhrase: 'Shelcal',
-        category: 'Medicine',
-        linkedHealthMedId: 'med_shelcal500',
-        baseName: 'Shelcal 500mg',
-        packLabel: 'Strip of 15',
-        defaultStore: 'amazon_pharmacy',
-        basePrice: 132,
-        baseMrp: 155,
-        whySuggested: "Matched Amma's Vitamin D & bone care record in Health",
-      },
-      {
-        id: 'vni-2-strips',
-        spokenPhrase: 'sugar test strips',
-        category: 'Medicine',
-        linkedHealthMedId: 'med_accuchek50',
-        baseName: 'Accu-Chek Active 50 Strips',
-        packLabel: 'Box of 50 strips',
-        defaultStore: 'amazon_pharmacy',
-        basePrice: 986,
-        baseMrp: 1115,
-        whySuggested: 'Matches weekly fasting glucose monitoring in Health',
-      },
-      {
-        id: 'vni-2-eco',
-        spokenPhrase: 'Ecosprin',
-        category: 'Medicine',
-        linkedHealthMedId: 'med_ecosprin75',
-        baseName: 'Ecosprin 75 Tablet',
-        packLabel: 'Strip of 14',
-        defaultStore: 'tata_1mg',
-        basePrice: 6,
-        baseMrp: 7,
-        whySuggested: "Matched Papa's active cardiac med in Health",
-      },
-    ],
-  },
-  {
-    id: 'vn-3',
-    sender: 'Papa',
-    duration: '0:09',
-    receivedAt: '5 mins ago',
-    transcript: 'Namkeen biscuits aur fresh methi la dena shaam tak.',
-    parsed: false,
-    items: [
-      {
-        id: 'vni-3-bisc',
-        spokenPhrase: 'namkeen biscuits',
-        category: 'Grocery',
-        baseName: 'Salted Namkeen Biscuits',
-        packLabel: '200 g Pack',
-        defaultStore: 'amazon_pharmacy',
-        basePrice: 60,
-        baseMrp: 65,
-        conflictRule: 'bp_low_sodium',
-        conflictAction: 'swap',
-        conflictMessage: 'Swapped to Low-Sodium Khapli Biscuits',
-        swapName: 'Low-Sodium Khapli Biscuits',
-        swapPrice: 110,
-        swapReason: "Recommended based on Papa's BP + Low Sodium preference",
-        whySuggested: "Protects Papa's BP by avoiding high-sodium biscuits",
-      },
-      {
-        id: 'vni-3-methi',
-        spokenPhrase: 'fresh methi',
-        category: 'Grocery',
-        baseName: 'Fresh Methi Leaves (250g)',
-        packLabel: '250 g',
-        defaultStore: 'firstclub',
-        basePrice: 38,
-        baseMrp: 45,
-        freshRoutable: true,
-        whySuggested: 'Fresh greens routed to FirstClub for same-day quality',
-      },
-    ],
-  },
-];
-
-const INITIAL_EMERGENCY: EmergencyProfile = {
+const EMPTY_EMERGENCY: EmergencyProfile = {
   parentName: '',
-  age: '68 yrs',
-  bloodGroup: 'B+',
-  allergiesConditions: 'Hypertension (BP), Mild Diabetes (HbA1c 7.1%), Penicillin allergy, Avoid NSAIDs',
-  preferredHospital: 'Deenanath Mangeshkar Hospital, Erandwane, Pune',
-  insurancePolicy: 'HDFC ERGO Optima Secure • #HD-8841-2093',
-  contacts: [
-    { id: 'c1', name: 'Arjun Deshmukh', relation: 'Son (Primary)', phone: '+91 98200 11223' },
-    { id: 'c2', name: 'Sunita Deshmukh', relation: 'Wife (Amma)', phone: '+91 98201 44120' },
-  ],
+  age: '',
+  bloodGroup: '',
+  allergiesConditions: '',
+  preferredHospital: '',
+  insurancePolicy: '',
+  contacts: [],
+};
+
+const EMPTY_COORDINATOR: HouseholdCoordinator = {
+  id: '',
+  householdId: '',
+  name: '',
+  phone: '',
+  role: 'owner',
+  relationLabel: 'Owner',
+  status: 'active',
+  joinedAt: '',
+  createdAt: '',
+  updatedAt: '',
 };
 
 export interface OrderRecord {
@@ -796,162 +380,7 @@ function isSameCartItem(
   return Boolean(a && b && a === b);
 }
 
-const INITIAL_CART_BASKET: CartBasketItem[] = [
-  {
-    id: 'seed-cart-telma',
-    sourceNoteId: 'vn-3',
-    category: 'Medicine',
-    name: 'Telma 40 Tablet',
-    shortLabel: 'Telma 40 Tablet',
-    originalSpoken: 'BP wali goli',
-    packLabel: 'Strip of 30',
-    store: 'tata_1mg',
-    price: 476,
-    mrp: 530,
-    qty: 1,
-    whySuggested: "Matched Papa's active BP Rx (refill due in 4 days)",
-    status: 'active',
-    linkedHealthMedId: 'med_telma40',
-    url: HARDCODED_LIVE_URLS.med_telma40,
-    matchSpec: {
-      requiredGroups: [['telma'], ['40']],
-      formTerms: ['tablet', 'strip'],
-      packTerms: ['15', '30'],
-      forbiddenTerms: ['combo', '80'],
-    },
-  },
-  {
-    id: 'seed-cart-accu',
-    sourceNoteId: 'vn-3',
-    category: 'Medicine',
-    name: 'Accu-Chek Active 50 Strips',
-    shortLabel: 'Accu-Chek 50 Strips',
-    originalSpoken: 'sugar test strips',
-    packLabel: 'Box of 50 strips',
-    store: 'amazon_pharmacy',
-    price: 986,
-    mrp: 1115,
-    qty: 1,
-    whySuggested: '₹42 cheaper on Amazon Pharmacy vs Tata 1mg',
-    status: 'active',
-    linkedHealthMedId: 'med_accuchek50',
-    url: HARDCODED_LIVE_URLS.med_accuchek50,
-    matchSpec: {
-      requiredGroups: [['accu'], ['active'], ['50']],
-      formTerms: ['strip'],
-      packTerms: ['50'],
-      forbiddenTerms: ['instant', 'guide', '100'],
-    },
-  },
-  {
-    id: 'seed-cart-bisc',
-    sourceNoteId: 'vn-3',
-    category: 'Grocery',
-    name: 'Salted Namkeen Biscuits',
-    shortLabel: 'Namkeen Biscuits',
-    originalSpoken: 'namkeen biscuits',
-    packLabel: '200 g Pack',
-    store: 'firstclub',
-    price: 60,
-    mrp: 95,
-    qty: 1,
-    whySuggested: 'Lower-sodium swap available for BP care',
-    status: 'active',
-    conflictRule: 'bp_low_sodium',
-    conflictAction: 'swap',
-    conflictMessage: 'Consider low-sodium Khapli biscuits',
-    swapApplied: false,
-    swapOptionName: 'Low-Sodium Khapli Biscuits',
-    swapOptionPrice: 78,
-    url: 'https://www.amazon.in/s?k=Low+Sodium+Khapli+Biscuits',
-  } as CartBasketItem,
-  {
-    id: 'seed-cart-methi',
-    sourceNoteId: 'vn-3',
-    category: 'Grocery',
-    name: 'Fresh Methi Leaves (250g)',
-    shortLabel: 'Fresh Methi',
-    originalSpoken: 'fresh methi',
-    packLabel: '250 g',
-    store: 'firstclub',
-    price: 38,
-    mrp: 45,
-    qty: 1,
-    whySuggested: 'Fresh greens routed to FirstClub (same-day delivery)',
-    status: 'active',
-    url: 'https://www.amazon.in/s?k=Fresh+Methi+Leaves',
-  },
-];
-
-const INITIAL_ORDERS: OrderRecord[] = [
-  {
-    id: 'ord-dec-1',
-    title: 'Monthly BP Refill & Essentials',
-    stores: ['Tata 1mg', 'FirstClub'],
-    total: 1240,
-    saved: 420,
-    itemCount: 5,
-    date: '18 Dec',
-    monthKey: 'Dec',
-    items: INITIAL_CART_BASKET.slice(0, 2),
-  },
-  {
-    id: 'ord-dec-2',
-    title: 'Diabetes Strips & Pantry',
-    stores: ['Amazon Pharmacy', 'FirstClub'],
-    total: 1890,
-    saved: 560,
-    itemCount: 4,
-    date: '04 Dec',
-    monthKey: 'Dec',
-    items: [INITIAL_CART_BASKET[1], INITIAL_CART_BASKET[3]],
-  },
-  {
-    id: 'ord-nov-1',
-    title: 'Amma & Papa Monthly Care Pack',
-    stores: ['Tata 1mg', 'Amazon Pharmacy'],
-    total: 2310,
-    saved: 740,
-    itemCount: 6,
-    date: '15 Nov',
-    monthKey: 'Nov',
-    items: INITIAL_CART_BASKET.slice(0, 2),
-  },
-];
-
-const INITIAL_APPROVALS: ApprovalEvent[] = [
-  {
-    id: 'ap-1',
-    title: 'Active Meds Synced',
-    detail: '4 medicines linked across Cart & Emergency Wallet',
-    time: 'Today, 9:10 AM',
-    tone: 'emerald',
-  },
-  {
-    id: 'ap-2',
-    title: 'Voice Note Received',
-    detail: 'Papa sent 0:14 note — ready to parse in Cart',
-    time: 'Just now',
-    tone: 'info',
-  },
-];
-
-const INITIAL_COORDINATORS: HouseholdCoordinator[] = [
-  {
-    id: 'coord-owner',
-    householdId: 'demo-household',
-    name: 'Arjun',
-    phone: '+91 98200 11223',
-    role: 'owner',
-    relationLabel: 'Owner',
-    status: 'active',
-    joinedAt: new Date().toISOString(),
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  },
-];
-
-interface FamlyV1ContextValue {
+interface HouseholdContextValue {
   onboardingCompleted: boolean;
   completeOnboarding: () => void;
   replayOnboarding: () => void;
@@ -1020,12 +449,30 @@ interface FamlyV1ContextValue {
   medicines: HealthMedicine[];
   addMedicine: (med: Omit<HealthMedicine, 'id' | 'matchSpec' | 'memberId'> & { memberId?: string }) => void;
   prescriptions: SavedPrescription[];
+  symptoms: SymptomLogEntry[];
+  guardrails: PantryGuardrail[];
+  dismissGuardrail: (id: string) => void;
+  labMarkers: LabMarkerSignal[];
+  backendDataLive: boolean;
+  refreshFromBackend: () => Promise<{ members: number; records: number; live: boolean }>;
+  flywheelCalibration: HouseholdCalibration;
+  promotedTagRules: PromotedGlobalTagRule[];
+  emitFlywheelEvent: (
+    eventType: FlywheelEventType,
+    payload?: Record<string, unknown>,
+    memberId?: string | null
+  ) => void;
+  toggleDoctorConfirmedGeneric: (
+    memberId: string | null | undefined,
+    alt: GenericSaltAlternative,
+    confirmed: boolean
+  ) => void;
   addPrescription: (title: string, doctor: string) => void;
   addOrOverridePrescription: (input: AddOrOverrideRxInput) => SavedPrescription;
   restorePrescription: (rxId: string) => void;
   archivePrescription: (rxId: string) => void;
   voiceNotes: VoiceNote[];
-  simulateIncomingVoiceNote: () => VoiceNote;
+  syncVoiceNotesFromBackend: () => Promise<number>;
   parseVoiceNoteToCart: (noteId: string) => void;
   markVoiceNoteParsed: (noteId: string) => void;
   claimVoiceNote: (noteId: string, handlerName: string | null, coordinatorId?: string | null) => void;
@@ -1060,6 +507,8 @@ interface FamlyV1ContextValue {
     whySuggested: string;
     originalSpoken?: string;
     verifiedAt?: string | null;
+    forMemberId?: string | null;
+    forMemberName?: string | null;
   }) => void;
   rebuildBaseCart: () => number;
   toggleBasketSwap: (itemId: string) => void;
@@ -1067,7 +516,14 @@ interface FamlyV1ContextValue {
     itemId: string,
     newName: string,
     searchQuery: string,
-    reason: string
+    reason: string,
+    preview?: {
+      price?: number | null;
+      mrp?: number | null;
+      priceVerified?: boolean;
+      ruleKey?: string;
+      safetyProtected?: boolean;
+    }
   ) => void;
   undoCareSwapOnCartItem: (itemId: string) => void;
   restoreSkippedItem: (itemId: string) => void;
@@ -1088,17 +544,17 @@ interface FamlyV1ContextValue {
   buildFormattedEmergencyText: () => string;
 }
 
-const FamlyV1Context = createContext<FamlyV1ContextValue | null>(null);
+const HouseholdContext = createContext<HouseholdContextValue | null>(null);
 
-export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
+export const HouseholdProvider: React.FC<{ children: React.ReactNode }> = ({
   children,
 }) => {
   const [onboardingCompleted, setOnboardingCompleted] = useState(false);
   const [childName, setChildName] = useState('');
   const [childPhone, setChildPhone] = useState('');
-  const [coordinators, setCoordinators] = useState<HouseholdCoordinator[]>(INITIAL_COORDINATORS);
+  const [coordinators, setCoordinators] = useState<HouseholdCoordinator[]>([]);
   const [pendingInvites, setPendingInvites] = useState<HouseholdInvite[]>([]);
-  const [activeCoordinatorId, setActiveCoordinatorId] = useState<string>(INITIAL_COORDINATORS[0].id);
+  const [activeCoordinatorId, setActiveCoordinatorId] = useState<string>('');
   const [monthlyCareBudgetInr, setMonthlyCareBudgetState] = useState<number | null>(null);
   const [bills, setBills] = useState<HouseholdBill[]>([]);
   const [utilityAccounts, setUtilityAccounts] = useState<UtilityAccount[]>([]);
@@ -1150,13 +606,14 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     return () => clearInterval(timer);
   }, [refreshSystemStatus]);
   const activeCoordinator = useMemo(
-    () => coordinators.find((c) => c.id === activeCoordinatorId) || coordinators[0] || INITIAL_COORDINATORS[0],
+    () => coordinators.find((c) => c.id === activeCoordinatorId) || coordinators[0] || EMPTY_COORDINATOR,
     [coordinators, activeCoordinatorId]
   );
   const isNestOwner = activeCoordinator.role === 'owner';
   const [parentPhone, setParentPhone] = useState('');
-  const [parentPinCode, setParentPinCode] = useState('560066');
-  const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>(INITIAL_FAMILY);
+  const [parentPinCode, setParentPinCode] = useState('');
+  const [backendDataLive, setBackendDataLive] = useState(false);
+  const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>([]);
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [profileStartAdding, setProfileStartAdding] = useState(false);
   const openProfileSheet = useCallback(() => {
@@ -1178,43 +635,328 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     amazon_pharmacy: true,
     firstclub: true,
   });
-  const [rules, setRules] = useState<ActiveRule[]>(INITIAL_RULES);
-  const [medicines, setMedicines] = useState<HealthMedicine[]>(INITIAL_MEDS);
-  const [prescriptions, setPrescriptions] = useState<SavedPrescription[]>(
-    INITIAL_PRESCRIPTIONS
+  const [rules, setRules] = useState<ActiveRule[]>([]);
+  const [medicines, setMedicines] = useState<HealthMedicine[]>([]);
+  const [prescriptions, setPrescriptions] = useState<SavedPrescription[]>([]);
+  const [symptoms, setSymptoms] = useState<SymptomLogEntry[]>([]);
+  const [guardrails, setGuardrails] = useState<PantryGuardrail[]>([]);
+  const dismissGuardrail = useCallback((id: string) => {
+    setGuardrails((prev) => prev.filter((g) => g.id !== id));
+    void apiClient.dismissPantryGuardrail(id).catch(() => undefined);
+  }, []);
+  const [flywheelCalibration, setFlywheelCalibration] = useState<HouseholdCalibration>(() =>
+    createDefaultHouseholdCalibration('demo-household')
   );
-  const [voiceNotes, setVoiceNotes] = useState<VoiceNote[]>([
-    { ...VOICE_NOTE_POOL[0], receivedAt: '10 mins ago', parsed: false },
-    { ...VOICE_NOTE_POOL[1], receivedAt: '25 mins ago', parsed: false },
-    { ...VOICE_NOTE_POOL[2], receivedAt: 'Yesterday', parsed: true },
-  ]);
-  const [nextPoolIdx, setNextPoolIdx] = useState(0);
-  // Zero mock carts or fake historical orders — hydrate strictly from Firestore!
+  const [promotedTagRules, setPromotedTagRules] = useState<PromotedGlobalTagRule[]>([]);
+  const labMarkers = useMemo<LabMarkerSignal[]>(
+    () =>
+      extractLabMarkerSignals({
+        records: prescriptions,
+        guardrails,
+        members: familyMembers,
+      }),
+    [prescriptions, guardrails, familyMembers]
+  );
+
+  const emitFlywheelEvent = useCallback(
+    (
+      eventType: FlywheelEventType,
+      payload: Record<string, unknown> = {},
+      memberId?: string | null
+    ) => {
+      const ev = {
+        id: `fw-local-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+        householdId: 'demo-household',
+        memberId: memberId ?? null,
+        eventType,
+        timestamp: new Date().toISOString(),
+        payload,
+      };
+      setFlywheelCalibration((prev) => applyEventToCalibration(prev, ev));
+      void apiClient
+        .recordFlywheelEvent({ eventType, clientEventId: ev.id, memberId: memberId ?? null, payload })
+        .catch(() => undefined);
+    },
+    []
+  );
+
+  const toggleDoctorConfirmedGeneric = useCallback(
+    (
+      memberId: string | null | undefined,
+      alt: GenericSaltAlternative,
+      confirmed: boolean
+    ) => {
+      emitFlywheelEvent(
+        confirmed ? 'generic_confirmed' : 'generic_declined',
+        {
+          genericId: alt.id,
+          genericName: alt.genericName,
+          saltComposition: alt.saltComposition,
+          brandedName: alt.brandedName,
+        },
+        memberId || 'household'
+      );
+    },
+    [emitFlywheelEvent]
+  );
+  const [voiceNotes, setVoiceNotes] = useState<VoiceNote[]>([]);
+  // Zero mock carts, orders, members, or records — hydrated strictly from backend / Firestore!
   const [cartBasket, setCartBasket] = useState<CartBasketItem[]>([]);
   const [orderHistory, setOrderHistory] = useState<OrderRecord[]>([]);
   const cartHydratedRef = useRef(false);
 
-  useEffect(() => {
-    let active = true;
-    catalogApi.getCart().then((items) => {
-      if (!active) return;
-      if (items) {
-        setCartBasket(
-          items.map((it) => ({
-            ...it,
-            store: (it.store === 'amazon_now' || it.store === 'amazon_pharmacy' || it.store === 'tata_1mg' || it.store === 'firstclub'
-              ? it.store
-              : 'firstclub') as CartBasketItem['store'],
-            conflictRule: it.conflictRule as RuleKey | undefined,
-          }))
-        );
-      }
-      cartHydratedRef.current = true;
+  const deriveMedicinesFromRecords = useCallback((records: MedicalRecord[]): HealthMedicine[] => {
+    const activeRecs = records.filter((r) => r.status === 'active');
+    const seen = new Set<string>();
+    const derived: HealthMedicine[] = [];
+
+    activeRecs.forEach((rec) => {
+      (rec.extractedMeds || []).forEach((em, idx) => {
+        if (em.change === 'stopped') return;
+        const dedupKey = `${rec.memberId}::${em.name.trim().toLowerCase()}`;
+        if (seen.has(dedupKey)) return;
+        seen.add(dedupKey);
+        const store: 'tata_1mg' | 'amazon_pharmacy' =
+          em.store === 'amazon_pharmacy' ? 'amazon_pharmacy' : 'tata_1mg';
+        const fallbackUrl =
+          store === 'amazon_pharmacy'
+            ? `https://www.amazon.in/s?k=${encodeURIComponent(em.name)}`
+            : `https://www.1mg.com/search/all?name=${encodeURIComponent(em.name)}`;
+        const firstToken = em.name.toLowerCase().split(/\s+/)[0] || 'med';
+        derived.push({
+          id: `med_${rec.memberId}_${idx}_${firstToken.replace(/[^a-z0-9]/g, '')}`,
+          memberId: rec.memberId,
+          name: em.name,
+          shortLabel: em.name,
+          dosage: em.dosage,
+          timing: em.timing,
+          condition: em.condition || rec.specialty,
+          store,
+          defaultUrl: em.defaultUrl || fallbackUrl,
+          price: typeof em.priceInr === 'number' ? em.priceInr : 0,
+          mrp: typeof em.mrpInr === 'number' ? em.mrpInr : typeof em.priceInr === 'number' ? em.priceInr : 0,
+          refillInDays: typeof em.refillInDays === 'number' ? em.refillInDays : 14,
+          packLabel: em.packLabel || '1 pack',
+          sourceRxId: rec.id,
+          sourceDoctor: rec.doctor,
+          matchSpec: {
+            requiredGroups: [[firstToken]],
+            formTerms: ['tablet', 'strip', 'capsule'],
+            packTerms: [],
+            forbiddenTerms: ['combo'],
+          },
+        });
+      });
     });
-    catalogApi.listOrders().then((orders) => {
-      if (!active || !orders) return;
+
+    return derived;
+  }, []);
+
+  const refreshFromBackend = useCallback(async (): Promise<{
+    members: number;
+    records: number;
+    live: boolean;
+  }> => {
+    const [
+      famRes,
+      rulesRes,
+      recRes,
+      vnRes,
+      symRes,
+      grRes,
+      coordRes,
+      billsRes,
+      acctRes,
+      fwCalRes,
+      fwPromRes,
+      cartItemsRes,
+      ordersRes,
+    ] = await Promise.all([
+      apiClient.listFamily().catch(() => null),
+      apiClient.listRules().catch(() => null),
+      apiClient.listRecords().catch(() => null),
+      apiClient.listVoiceNotes().catch(() => null),
+      apiClient.listSymptoms('all').catch(() => null),
+      apiClient.listPantryGuardrails().catch(() => null),
+      apiClient.listCoordinators().catch(() => null),
+      apiClient.listBills().catch(() => null),
+      apiClient.listUtilityAccounts().catch(() => null),
+      apiClient.getFlywheelCalibration().catch(() => null),
+      apiClient.getFlywheelPromotions().catch(() => null),
+      catalogApi.getCart().catch(() => null),
+      catalogApi.listOrders().catch(() => null),
+    ]);
+
+    const gotLiveFamily = Boolean(famRes && Array.isArray(famRes.members));
+    const gotLiveRecords = Boolean(recRes && Array.isArray(recRes.records));
+    const live = gotLiveFamily || gotLiveRecords || Boolean(coordRes);
+    setBackendDataLive(live);
+
+    if (gotLiveFamily && famRes) {
+      const mappedMembers: FamilyMember[] = famRes.members.map((m) => ({
+        id: m.id,
+        callName: m.callName,
+        fullName: m.fullName,
+        relationTag: m.relationTag,
+        phone: m.phone,
+        age: m.age,
+        bloodGroup: m.bloodGroup,
+        pinCode: m.pinCode,
+        conditions: m.conditions,
+        allergies: m.allergies,
+        whatsappLinked: Boolean(m.whatsappLinked),
+        addedByCoordinatorId: m.addedByCoordinatorId,
+        addedByName: m.addedByName,
+      }));
+      setFamilyMembers(mappedMembers);
+      const primary = mappedMembers[0];
+      if (primary?.pinCode) {
+        setParentPinCode((prev) => prev || primary.pinCode);
+      }
+      if (primary?.phone) {
+        setParentPhone((prev) => prev || primary.phone);
+      }
+      // Hydrate primary member emergency summary from backend
+      if (primary?.id) {
+        apiClient
+          .getEmergencySummary(primary.id)
+          .then((er) => {
+            if (!er) return;
+            setEmergencyProfile({
+              parentName: er.memberName || primary.fullName || '',
+              age: er.age || primary.age || '',
+              bloodGroup: er.bloodGroup || primary.bloodGroup || '',
+              allergiesConditions: [er.conditions, er.allergies].filter(Boolean).join(', '),
+              preferredHospital: er.preferredHospital || '',
+              insurancePolicy: er.insurancePolicy || '',
+              contacts: Array.isArray(er.emergencyContacts)
+                ? er.emergencyContacts.map((c, idx) => ({
+                    id: `ec-be-${idx}`,
+                    name: c.name,
+                    relation: c.relation,
+                    phone: c.phone,
+                  }))
+                : [],
+            });
+          })
+          .catch(() => undefined);
+      }
+    }
+
+    if (rulesRes && Array.isArray(rulesRes.rules)) {
+      setRules(
+        rulesRes.rules.map((r: CareRule) => ({
+          key: r.id as RuleKey,
+          label: r.label,
+          description: r.description,
+          enabled: Boolean(r.active),
+        }))
+      );
+    }
+
+    if (gotLiveRecords && recRes) {
+      const mappedRecs: SavedPrescription[] = recRes.records.map((r) => ({
+        id: r.id,
+        memberId: r.memberId,
+        category: r.category,
+        title: r.title,
+        doctor: r.doctor,
+        specialty: r.specialty,
+        date: r.date,
+        version: r.version,
+        status: r.status,
+        fileName: r.files?.[0]?.name || 'Record.pdf',
+        linkedMedCount: (r.extractedMeds || []).length,
+        files: (r.files || []).map((f) => ({
+          id: f.id,
+          name: f.name,
+          pages: f.pages,
+          type: f.type,
+        })),
+        extractedMeds: (r.extractedMeds || []).map((m) => ({
+          name: m.name,
+          dosage: m.dosage,
+          timing: m.timing,
+          condition: m.condition,
+          store: m.store,
+          change: m.change,
+          previousDosage: m.previousDosage,
+        })),
+        supersedesId: r.supersedesId,
+        supersededById: r.supersededById,
+        overrideNote: r.overrideNote,
+      }));
+      setPrescriptions(mappedRecs);
+      setMedicines(deriveMedicinesFromRecords(recRes.records));
+    }
+
+    if (vnRes && Array.isArray(vnRes.voiceNotes)) {
+      setVoiceNotes(vnRes.voiceNotes as VoiceNote[]);
+    }
+
+    if (symRes && Array.isArray(symRes.entries)) {
+      setSymptoms(symRes.entries);
+    }
+    if (grRes && Array.isArray(grRes.guardrails)) {
+      setGuardrails(grRes.guardrails);
+    }
+    if (coordRes) {
+      if (Array.isArray(coordRes.coordinators)) {
+        setCoordinators(coordRes.coordinators);
+        const ownerOrFirst =
+          coordRes.coordinators.find((c) => c.role === 'owner') || coordRes.coordinators[0];
+        if (ownerOrFirst) {
+          setActiveCoordinatorId((prev) =>
+            prev && coordRes.coordinators.some((c) => c.id === prev) ? prev : ownerOrFirst.id
+          );
+          setChildName((prev) => prev || ownerOrFirst.name);
+          setChildPhone((prev) => prev || ownerOrFirst.phone.replace(/^\+91\s*/, ''));
+          const summedBudget = coordRes.coordinators.reduce(
+            (sum, c) => sum + (typeof c.monthlyBudgetInr === 'number' ? c.monthlyBudgetInr : 0),
+            0
+          );
+          if (summedBudget > 0) {
+            setMonthlyCareBudgetState((prev) => prev ?? summedBudget);
+          }
+        }
+      }
+      if (Array.isArray(coordRes.pendingInvites)) {
+        setPendingInvites(coordRes.pendingInvites);
+      }
+    }
+    if (billsRes && Array.isArray(billsRes.bills)) {
+      setBills(billsRes.bills);
+    }
+    if (acctRes && Array.isArray(acctRes.accounts)) {
+      setUtilityAccounts(acctRes.accounts);
+    }
+    if (fwCalRes?.calibration) {
+      setFlywheelCalibration((prev) => ({
+        ...prev,
+        ...(fwCalRes.calibration as Partial<HouseholdCalibration>),
+      }));
+    }
+    if (fwPromRes && Array.isArray(fwPromRes.activePromotedRules)) {
+      setPromotedTagRules(fwPromRes.activePromotedRules as PromotedGlobalTagRule[]);
+    }
+    if (Array.isArray(cartItemsRes)) {
+      setCartBasket(
+        cartItemsRes.map((it) => ({
+          ...it,
+          store: (it.store === 'amazon_now' ||
+          it.store === 'amazon_pharmacy' ||
+          it.store === 'tata_1mg' ||
+          it.store === 'firstclub'
+            ? it.store
+            : 'firstclub') as CartBasketItem['store'],
+          conflictRule: it.conflictRule as RuleKey | undefined,
+        }))
+      );
+      cartHydratedRef.current = true;
+    }
+    if (Array.isArray(ordersRes)) {
       setOrderHistory(
-        orders.map((o) => ({
+        ordersRes.map((o) => ({
           id: o.id,
           title: o.title,
           stores: o.stores,
@@ -1229,47 +971,31 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
             (o as { placed_by_coordinator_id?: string | null }).placed_by_coordinator_id ?? null,
           placedByName: (o as { handled_by?: string | null }).handled_by ?? null,
           date: o.date,
-          monthKey: o.month_key || 'Dec',
+          monthKey: o.month_key || '',
           items: (o.items || []).map((it) => ({
             ...it,
-            store: (it.store === 'amazon_now' || it.store === 'amazon_pharmacy' || it.store === 'tata_1mg' || it.store === 'firstclub'
+            store: (it.store === 'amazon_now' ||
+            it.store === 'amazon_pharmacy' ||
+            it.store === 'tata_1mg' ||
+            it.store === 'firstclub'
               ? it.store
               : 'firstclub') as CartBasketItem['store'],
             conflictRule: it.conflictRule as RuleKey | undefined,
           })),
         }))
       );
-    });
-    apiClient
-      .listCoordinators()
-      .then((res) => {
-        if (!active || !res) return;
-        if (Array.isArray(res.coordinators) && res.coordinators.length > 0) {
-          setCoordinators(res.coordinators);
-        }
-        if (Array.isArray(res.pendingInvites)) {
-          setPendingInvites(res.pendingInvites);
-        }
-      })
-      .catch(() => undefined);
-    apiClient
-      .listBills()
-      .then((res) => {
-        if (!active || !res || !Array.isArray(res.bills)) return;
-        setBills(res.bills);
-      })
-      .catch(() => undefined);
-    apiClient
-      .listUtilityAccounts()
-      .then((res) => {
-        if (!active || !res || !Array.isArray(res.accounts)) return;
-        setUtilityAccounts(res.accounts);
-      })
-      .catch(() => undefined);
-    return () => {
-      active = false;
+    }
+
+    return {
+      members: famRes?.members?.length ?? 0,
+      records: recRes?.records?.length ?? 0,
+      live,
     };
-  }, []);
+  }, [deriveMedicinesFromRecords]);
+
+  useEffect(() => {
+    void refreshFromBackend();
+  }, [refreshFromBackend]);
 
   useEffect(() => {
     if (!cartHydratedRef.current) return;
@@ -1303,20 +1029,20 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
         verifiedAt: b.verifiedAt ?? null,
         ownerCoordinatorId: b.ownerCoordinatorId ?? null,
         ownerName: b.ownerName ?? null,
+        forMemberId: b.forMemberId ?? null,
+        forMemberName: b.forMemberName ?? null,
       }));
       void catalogApi.saveCart(payload);
     }, 350);
     return () => clearTimeout(timer);
   }, [cartBasket]);
-  const [liveUrls, setLiveUrls] = useState<Record<string, string>>({
-    ...HARDCODED_LIVE_URLS,
-  });
+  const [liveUrls, setLiveUrls] = useState<Record<string, string>>({});
   const [cartUrls, setCartUrls] = useState<Record<PoCPlatformKey, string>>({
-    ...HARDCODED_CART_URLS,
+    ...DEFAULT_STORE_CART_URLS,
   });
   const [emergencyProfile, setEmergencyProfile] =
-    useState<EmergencyProfile>(INITIAL_EMERGENCY);
-  const [approvals, setApprovals] = useState<ApprovalEvent[]>(INITIAL_APPROVALS);
+    useState<EmergencyProfile>(EMPTY_EMERGENCY);
+  const [approvals, setApprovals] = useState<ApprovalEvent[]>([]);
 
   const logApproval = useCallback(
     (
@@ -1419,7 +1145,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       const newMed: HealthMedicine = {
         ...med,
         id,
-        memberId: med.memberId || familyMembers[0]?.id || 'fam_papa',
+        memberId: med.memberId || familyMembers[0]?.id || '',
         matchSpec: {
           requiredGroups: [[med.name.split(' ')[0].toLowerCase()]],
           packTerms: [],
@@ -1463,7 +1189,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
 
       const newRx: SavedPrescription = {
         id: newId,
-        memberId: input.memberId || familyMembers[0]?.id || 'fam_papa',
+        memberId: input.memberId || familyMembers[0]?.id || '',
         category: input.category || 'Prescription',
         title: cleanTitle,
         doctor: cleanDoctor,
@@ -1529,7 +1255,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
               newUrlsToAdd[medId] = url;
               next.unshift({
                 id: medId,
-                memberId: input.memberId || familyMembers[0]?.id || 'fam_papa',
+                memberId: input.memberId || familyMembers[0]?.id || '',
                 name: em.name,
                 shortLabel: em.name,
                 dosage: em.dosage,
@@ -1537,10 +1263,10 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
                 condition: em.condition || input.specialty,
                 store,
                 defaultUrl: url,
-                price: store === 'tata_1mg' ? 165 : 195,
-                mrp: store === 'tata_1mg' ? 198 : 225,
-                refillInDays: 15,
-                packLabel: 'Strip of 15',
+                price: 0,
+                mrp: 0,
+                refillInDays: 14,
+                packLabel: '1 pack',
                 sourceRxId: newId,
                 sourceDoctor: cleanDoctor,
                 matchSpec: {
@@ -1638,23 +1364,18 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     [prescriptions, logApproval]
   );
 
-  const simulateIncomingVoiceNote = useCallback(() => {
-    const template = VOICE_NOTE_POOL[nextPoolIdx % VOICE_NOTE_POOL.length];
-    const created: VoiceNote = {
-      ...template,
-      id: `vn-${Date.now()}`,
-      receivedAt: 'Just now',
-      parsed: false,
-    };
-    setVoiceNotes((prev) => [created, ...prev]);
-    setNextPoolIdx((i) => i + 1);
-    logApproval(
-      `Voice Note from ${created.sender}`,
-      `"${created.transcript.slice(0, 42)}..."`,
-      'info'
-    );
-    return created;
-  }, [nextPoolIdx, logApproval]);
+  const syncVoiceNotesFromBackend = useCallback(async (): Promise<number> => {
+    try {
+      const res = await apiClient.listVoiceNotes();
+      if (Array.isArray(res.voiceNotes)) {
+        setVoiceNotes(res.voiceNotes as VoiceNote[]);
+        return res.voiceNotes.length;
+      }
+      return 0;
+    } catch {
+      return 0;
+    }
+  }, []);
 
   const parseVoiceNoteToCart = useCallback(
     (noteId: string) => {
@@ -1784,11 +1505,36 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const applyCareSwapToCartItem = useCallback(
-    (itemId: string, newName: string, searchQuery: string, reason: string) => {
+    (
+      itemId: string,
+      newName: string,
+      searchQuery: string,
+      reason: string,
+      preview?: {
+        price?: number | null;
+        mrp?: number | null;
+        priceVerified?: boolean;
+        ruleKey?: string;
+        safetyProtected?: boolean;
+      }
+    ) => {
       const q = encodeURIComponent(searchQuery || newName);
+      let swapMeta: { fromName: string; memberId?: string | null } | null = null;
       setCartBasket((prev) =>
         prev.map((item) => {
           if (item.id !== itemId) return item;
+          swapMeta = { fromName: item.name, memberId: item.forMemberId };
+          const refPreview =
+            preview?.price && preview.price > 0
+              ? {
+                  targetPriceInr: preview.price,
+                  targetMrpInr: preview.mrp ?? preview.price,
+                  targetPriceVerified: Boolean(preview.priceVerified),
+                }
+              : resolveSwapPricePreview({
+                  originalPrice: item.price,
+                  targetName: newName,
+                });
           const nextUrl =
             item.store === 'amazon_now'
               ? `https://www.amazon.in/s?k=${q}&i=nowstore`
@@ -1813,9 +1559,9 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
             ),
             name: newName,
             shortLabel: newName,
-            price: 0,
-            mrp: 0,
-            priceVerified: false,
+            price: refPreview.targetPriceInr ?? 0,
+            mrp: refPreview.targetMrpInr ?? refPreview.targetPriceInr ?? 0,
+            priceVerified: Boolean(refPreview.targetPriceVerified),
             swapOptionName: undefined,
             swapOptionPrice: undefined,
             swapApplied: false,
@@ -1825,31 +1571,59 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
           };
         })
       );
+      emitFlywheelEvent(
+        'swap_accepted',
+        {
+          ruleKey: preview?.ruleKey || reason.split('·')[0]?.trim() || 'care_swap',
+          targetName: newName,
+          fromName: (swapMeta as { fromName: string } | null)?.fromName || '',
+          safetyProtected: Boolean(preview?.safetyProtected),
+        },
+        (swapMeta as { memberId?: string | null } | null)?.memberId ?? null
+      );
     },
-    []
+    [emitFlywheelEvent]
   );
 
-  const undoCareSwapOnCartItem = useCallback((itemId: string) => {
-    setCartBasket((prev) =>
-      prev.map((item) => {
-        if (item.id !== itemId || !item.swappedFrom) return item;
-        const orig = item.swappedFrom;
-        return {
-          ...item,
-          canonicalId: orig.canonicalId,
-          name: orig.name,
-          shortLabel: orig.shortLabel,
-          price: orig.price,
-          mrp: orig.mrp,
-          priceVerified: orig.priceVerified,
-          url: orig.url,
-          whySuggested: orig.whySuggested,
-          swappedFrom: null,
-          status: 'active',
-        };
-      })
-    );
-  }, []);
+  const undoCareSwapOnCartItem = useCallback(
+    (itemId: string) => {
+      let undoneTarget = '';
+      let undoneMemberId: string | null = null;
+      setCartBasket((prev) =>
+        prev.map((item) => {
+          if (item.id !== itemId || !item.swappedFrom) return item;
+          undoneTarget = item.name;
+          undoneMemberId = item.forMemberId ?? null;
+          const orig = item.swappedFrom;
+          return {
+            ...item,
+            canonicalId: orig.canonicalId,
+            name: orig.name,
+            shortLabel: orig.shortLabel,
+            price: orig.price,
+            mrp: orig.mrp,
+            priceVerified: orig.priceVerified,
+            url: orig.url,
+            whySuggested: orig.whySuggested,
+            swappedFrom: null,
+            status: 'active',
+          };
+        })
+      );
+      if (undoneTarget) {
+        emitFlywheelEvent(
+          'swap_undone',
+          {
+            ruleKey: 'care_swap',
+            targetName: undoneTarget,
+            safetyProtected: false,
+          },
+          undoneMemberId
+        );
+      }
+    },
+    [emitFlywheelEvent]
+  );
 
   const restoreSkippedItem = useCallback((itemId: string) => {
     setCartBasket((prev) =>
@@ -2059,134 +1833,61 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
 
       const built: CartBasketItem[] = tokens.map((tok, idx) => {
         const lower = tok.toLowerCase();
-        if (lower.includes('bp') || lower.includes('telma')) {
-          const med = medicines.find((m) => m.id === 'med_telma40');
+        const matchedMed = medicines.find(
+          (m) =>
+            m.name.toLowerCase().includes(lower) ||
+            lower.includes(m.name.toLowerCase().split(/\s+/)[0] || '')
+        );
+        if (matchedMed) {
           return {
             id: `${noteId}-${idx}`,
             sourceNoteId: noteId,
             category: 'Medicine',
-            name: med?.name || 'Telma 40 Tablet',
-            shortLabel: med?.shortLabel || 'Telma 40',
+            name: matchedMed.name,
+            shortLabel: matchedMed.shortLabel,
             originalSpoken: tok,
-            packLabel: med?.packLabel || 'Strip of 30',
-            store: 'tata_1mg',
-            price: med?.price ?? 476,
-            mrp: med?.mrp ?? 530,
+            packLabel: matchedMed.packLabel,
+            store: matchedMed.store,
+            price: matchedMed.price,
+            mrp: matchedMed.mrp,
+            priceVerified: matchedMed.price > 0,
             qty: 1,
-            whySuggested: `For ${forWhom} · Matched active BP prescription`,
+            whySuggested: `For ${forWhom} · Matched saved Rx (${matchedMed.condition})`,
             status: 'active',
-            linkedHealthMedId: med?.id,
-            url: med?.defaultUrl || HARDCODED_LIVE_URLS.med_telma40,
-            matchSpec: med?.matchSpec,
+            linkedHealthMedId: matchedMed.id,
+            url: matchedMed.defaultUrl,
+            matchSpec: matchedMed.matchSpec,
           };
         }
-        if (lower.includes('strip') || lower.includes('sugar') || lower.includes('accu')) {
-          const med = medicines.find((m) => m.id === 'med_accuchek50');
-          return {
-            id: `${noteId}-${idx}`,
-            sourceNoteId: noteId,
-            category: 'Medicine',
-            name: med?.name || 'Accu-Chek Active 50 Strips',
-            shortLabel: 'Accu-Chek Strips',
-            originalSpoken: tok,
-            packLabel: 'Box of 50 strips',
-            store: 'amazon_pharmacy',
-            price: med?.price ?? 986,
-            mrp: med?.mrp ?? 1115,
-            qty: 1,
-            whySuggested: `For ${forWhom} · Best price on Amazon Pharmacy`,
-            status: 'active',
-            linkedHealthMedId: med?.id,
-            url: med?.defaultUrl || HARDCODED_LIVE_URLS.med_accuchek50,
-            matchSpec: med?.matchSpec,
-          };
-        }
-        if (lower.includes('salt')) {
-          const lowSod = isRuleOn('bp_low_sodium');
-          return {
-            id: `${noteId}-${idx}`,
-            sourceNoteId: noteId,
-            category: 'Grocery',
-            name: lowSod ? 'Tata Salt Lite (Low Sodium)' : 'Tata Iodised Salt (1kg)',
-            shortLabel: lowSod ? 'Tata Salt Lite' : 'Tata Salt',
-            originalSpoken: tok,
-            packLabel: '1 kg Pack',
-            store: 'firstclub',
-            price: lowSod ? 45 : 28,
-            mrp: lowSod ? 52 : 30,
-            qty: 1,
-            whySuggested: lowSod
-              ? `For ${forWhom} · Swapped for BP / Low Sodium rule`
-              : `For ${forWhom} · Everyday staple`,
-            status: lowSod ? 'swapped' : 'active',
-            swapApplied: lowSod,
-            swapOptionName: lowSod ? 'Tata Salt Lite (Low Sodium)' : 'Tata Salt Lite (Low Sodium)',
-            swapOptionPrice: 45,
-            url: 'https://www.amazon.in/s?k=Tata+Salt+Lite',
-          };
-        }
-        if (lower.includes('milk')) {
-          return {
-            id: `${noteId}-${idx}`,
-            sourceNoteId: noteId,
-            category: 'Grocery',
-            name: 'Double Toned Fresh Milk (1L)',
-            shortLabel: 'Fresh Milk 1L',
-            originalSpoken: tok,
-            packLabel: '1 L Pack',
-            store: 'firstclub',
-            price: 64,
-            mrp: 72,
-            qty: 1,
-            whySuggested: `For ${forWhom} · Fresh daily delivery on FirstClub`,
-            status: 'active',
-            url: 'https://www.amazon.in/s?k=Fresh+Toned+Milk',
-          };
-        }
-        if (lower.includes('biscuit') || lower.includes('cookie')) {
-          const lowSod = isRuleOn('bp_low_sodium');
-          return {
-            id: `${noteId}-${idx}`,
-            sourceNoteId: noteId,
-            category: 'Grocery',
-            name: lowSod ? 'Low-Sodium Khapli Biscuits' : 'Digestive Wheat Biscuits',
-            shortLabel: lowSod ? 'Khapli Biscuits' : 'Digestive Biscuits',
-            originalSpoken: tok,
-            packLabel: '200 g Pack',
-            store: 'firstclub',
-            price: lowSod ? 78 : 55,
-            mrp: lowSod ? 95 : 65,
-            qty: 1,
-            whySuggested: `For ${forWhom} · Smart healthier pick`,
-            status: lowSod ? 'swapped' : 'active',
-            swapApplied: lowSod,
-            swapOptionName: 'Low-Sodium Khapli Biscuits',
-            swapOptionPrice: 78,
-            url: 'https://www.amazon.in/s?k=Digestive+Biscuits',
-          };
-        }
+        const label = tok.charAt(0).toUpperCase() + tok.slice(1);
         return {
           id: `${noteId}-${idx}`,
           sourceNoteId: noteId,
           category: 'Grocery',
-          name: tok.charAt(0).toUpperCase() + tok.slice(1),
-          shortLabel: tok.charAt(0).toUpperCase() + tok.slice(1),
+          name: label,
+          shortLabel: label,
           originalSpoken: tok,
           packLabel: '1 unit',
           store: 'firstclub',
-          price: 90,
-          mrp: 105,
+          price: 0,
+          mrp: 0,
+          priceVerified: false,
           qty: 1,
-          whySuggested: `For ${forWhom} · Added via On-Demand Cart`,
+          whySuggested: `For ${forWhom} · Check live store price`,
           status: 'active',
           url: `https://www.amazon.in/s?k=${encodeURIComponent(tok)}`,
         };
       });
 
+      const matchedMember = familyMembers.find(
+        (m) => m.callName.toLowerCase() === forWhom.trim().toLowerCase()
+      );
       const stampedBuilt: CartBasketItem[] = built.map((item) => ({
         ...item,
         ownerCoordinatorId: activeCoordinator.id,
         ownerName: activeCoordinator.name,
+        forMemberId: matchedMember?.id ?? null,
+        forMemberName: forWhom.trim() || 'Everyone',
       }));
       setCartBasket((prev) => {
         const next = prev.map((item) => ({ ...item }));
@@ -2259,6 +1960,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       whySuggested: string;
       originalSpoken?: string;
       verifiedAt?: string | null;
+      forMemberId?: string | null;
+      forMemberName?: string | null;
     }) => {
       const addQty = Math.max(1, input.qty ?? 1);
       const id = `srch-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
@@ -2292,6 +1995,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
                   verifiedAt: input.verifiedAt ?? (isVerified ? new Date().toISOString() : b.verifiedAt ?? null),
                   ownerCoordinatorId: b.ownerCoordinatorId || activeCoordinator.id,
                   ownerName: b.ownerName || activeCoordinator.name,
+                  forMemberId: input.forMemberId ?? b.forMemberId ?? null,
+                  forMemberName: input.forMemberName ?? b.forMemberName ?? 'Everyone',
                   whySuggested: input.whySuggested || b.whySuggested,
                 }
               : b
@@ -2319,6 +2024,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
           verifiedAt: input.verifiedAt ?? (isVerified ? new Date().toISOString() : null),
           ownerCoordinatorId: activeCoordinator.id,
           ownerName: activeCoordinator.name,
+          forMemberId: input.forMemberId ?? null,
+          forMemberName: input.forMemberName ?? 'Everyone',
         };
         return [next, ...prev];
       });
@@ -2705,8 +2412,8 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
   }, []);
 
   const resetLiveUrls = useCallback(() => {
-    setLiveUrls({ ...HARDCODED_LIVE_URLS });
-    setCartUrls({ ...HARDCODED_CART_URLS });
+    setLiveUrls({});
+    setCartUrls({ ...DEFAULT_STORE_CART_URLS });
   }, []);
 
   const updateEmergencyProfile = useCallback((patch: Partial<EmergencyProfile>) => {
@@ -2731,7 +2438,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       .map((c) => `• ${c.name} (${c.relation}): ${c.phone}`)
       .join('\n');
     return [
-      '🚨 FAMLYNEST EMERGENCY MEDICAL CARD',
+      `🚨 ${APP_CONFIG.appName.toUpperCase()} EMERGENCY MEDICAL CARD`,
       `Patient: ${emergencyProfile.parentName} (${emergencyProfile.age})`,
       `Blood Group: ${emergencyProfile.bloodGroup}`,
       `Allergies / Conditions: ${emergencyProfile.allergiesConditions}`,
@@ -2771,25 +2478,25 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     (name: string, phone: string) => {
       setChildName(name);
       setChildPhone(phone);
-      const contactName = name.trim() || 'Arjun';
+      const contactName = name.trim();
       const cleanPhone = phone.trim();
       const formattedPhone = cleanPhone
         ? cleanPhone.startsWith('+')
           ? cleanPhone
           : `+91 ${cleanPhone}`
-        : '+91 98200 11223';
+        : '';
       setCoordinators((prev) =>
         prev.map((c) =>
           c.id === activeCoordinatorId
-            ? { ...c, name: name.trim() || c.name, phone: formattedPhone, updatedAt: new Date().toISOString() }
+            ? { ...c, name: contactName || c.name, phone: formattedPhone || c.phone, updatedAt: new Date().toISOString() }
             : c
         )
       );
-      if (isNestOwner) {
+      if (isNestOwner && contactName) {
         setEmergencyProfile((prev) => ({
           ...prev,
           contacts: prev.contacts.map((c, idx) =>
-            idx === 0 ? { ...c, name: contactName, phone: formattedPhone } : c
+            idx === 0 ? { ...c, name: contactName, phone: formattedPhone || c.phone } : c
           ),
         }));
       }
@@ -3006,12 +2713,13 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
 
   const completeOnboarding = useCallback(() => {
     setOnboardingCompleted(true);
+    void refreshFromBackend();
     logApproval(
       'Onboarding Complete',
       `${emergencyProfile.parentName} linked via WhatsApp • PIN ${parentPinCode}`,
       'emerald'
     );
-  }, [emergencyProfile.parentName, parentPinCode, logApproval]);
+  }, [emergencyProfile.parentName, parentPinCode, logApproval, refreshFromBackend]);
 
   const addFamilyMember = useCallback(
     (member: Omit<FamilyMember, 'id'>): FamilyMember => {
@@ -3058,7 +2766,7 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
     setOnboardingCompleted(false);
   }, []);
 
-  const value = useMemo<FamlyV1ContextValue>(
+  const value = useMemo<HouseholdContextValue>(
     () => ({
       onboardingCompleted,
       completeOnboarding,
@@ -3112,12 +2820,22 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       medicines,
       addMedicine,
       prescriptions,
+      symptoms,
+      guardrails,
+      dismissGuardrail,
+      labMarkers,
+      backendDataLive,
+      refreshFromBackend,
+      flywheelCalibration,
+      promotedTagRules,
+      emitFlywheelEvent,
+      toggleDoctorConfirmedGeneric,
       addPrescription,
       addOrOverridePrescription,
       restorePrescription,
       archivePrescription,
       voiceNotes,
-      simulateIncomingVoiceNote,
+      syncVoiceNotesFromBackend,
       parseVoiceNoteToCart,
       markVoiceNoteParsed,
       claimVoiceNote,
@@ -3199,12 +2917,22 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
       medicines,
       addMedicine,
       prescriptions,
+      symptoms,
+      guardrails,
+      dismissGuardrail,
+      labMarkers,
+      backendDataLive,
+      refreshFromBackend,
+      flywheelCalibration,
+      promotedTagRules,
+      emitFlywheelEvent,
+      toggleDoctorConfirmedGeneric,
       addPrescription,
       addOrOverridePrescription,
       restorePrescription,
       archivePrescription,
       voiceNotes,
-      simulateIncomingVoiceNote,
+      syncVoiceNotesFromBackend,
       parseVoiceNoteToCart,
       markVoiceNoteParsed,
       claimVoiceNote,
@@ -3238,14 +2966,14 @@ export const FamlyV1Provider: React.FC<{ children: React.ReactNode }> = ({
   );
 
   return (
-    <FamlyV1Context.Provider value={value}>{children}</FamlyV1Context.Provider>
+    <HouseholdContext.Provider value={value}>{children}</HouseholdContext.Provider>
   );
 };
 
-export const useFamlyV1 = (): FamlyV1ContextValue => {
-  const ctx = useContext(FamlyV1Context);
+export const useHousehold = (): HouseholdContextValue => {
+  const ctx = useContext(HouseholdContext);
   if (!ctx) {
-    throw new Error('useFamlyV1 must be used inside FamlyV1Provider');
+    throw new Error('useHousehold must be used inside HouseholdProvider');
   }
   return ctx;
 };

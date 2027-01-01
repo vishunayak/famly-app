@@ -13,11 +13,11 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../../context/AppContext';
-import { useFamlyV1 } from '../../context/FamlyV1Context';
+import { useHousehold } from '../../context/HouseholdContext';
 import { authAdapter } from '../../services/authAdapter';
-import { apiClient } from '../../services/apiClient';
+import { APP_CONFIG, apiClient } from '../../services/apiClient';
 import { ScreenContainer } from '../../components/ScreenContainer';
-import { FamlyEmblem } from '../../components/FamlyLogo';
+import { BrandEmblem } from '../../components/BrandLogo';
 import { Button } from '../../components/Button';
 import { PlatformLogo } from '../../components/PlatformLogo';
 import { Card } from '../../components/Card';
@@ -25,17 +25,6 @@ import { COLORS, GRADIENTS, RADIUS, SPACING } from '../../theme/colors';
 
 const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'];
 const RELATIONSHIPS = ['Mom', 'Dad', 'Spouse', 'Sibling', 'Grandparent', 'Child'];
-const FALLBACK_PREFS = [
-  { key: 'bp_low_sodium', label: 'BP / Low Sodium' },
-  { key: 'diabetic_friendly', label: 'Diabetic Friendly' },
-  { key: 'gluten_free', label: 'Gluten-Free' },
-  { key: 'no_curd', label: 'No Curd' },
-  { key: 'pure_veg', label: 'Pure Veg' },
-  { key: 'jain_no_onion_garlic', label: 'Jain (No Onion/Garlic)' },
-  { key: 'lactose_free', label: 'Lactose-Free' },
-  { key: 'zero_added_sugar', label: 'No Added Sugar' },
-  { key: 'fresh_firstclub', label: 'Fresh → FirstClub' },
-];
 
 export const OnboardingV1Screen: React.FC = () => {
   const { showToast } = useApp();
@@ -55,8 +44,22 @@ export const OnboardingV1Screen: React.FC = () => {
     preferredStores,
     togglePreferredStore,
     completeOnboarding,
+    refreshFromBackend,
     joinNestWithInviteCode,
-  } = useFamlyV1();
+  } = useHousehold();
+
+  const enterDemoWithLiveBackend = async () => {
+    completeOnboarding();
+    const stats = await refreshFromBackend();
+    if (stats.live) {
+      showToast(
+        `Demo live from backend · ${stats.members} members, ${stats.records} records`,
+        'success'
+      );
+    } else {
+      showToast('Entered demo (start local backend to test live records)', 'info');
+    }
+  };
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [joinMode, setJoinMode] = useState(false);
@@ -68,14 +71,10 @@ export const OnboardingV1Screen: React.FC = () => {
   const [selectedRelation, setSelectedRelation] = useState('');
   const [selectedPrefs, setSelectedPrefs] = useState<string[]>([]);
   const [connectedApps, setConnectedApps] = useState<string[]>([]);
-  const [availablePrefs, setAvailablePrefs] = useState<Array<{ key: string; label: string }>>(FALLBACK_PREFS);
-  const [availablePlatforms, setAvailablePlatforms] = useState([
-    { key: 'tata_1mg', name: 'Tata 1mg', sub: 'Medicines & Rx refills', icon: 'medkit' as const, color: '#0F766E' },
-    { key: 'amazon_pharmacy', name: 'Amazon', sub: 'Pharmacy, Fresh & Daily', icon: 'bag-handle' as const, color: '#B45309' },
-    { key: 'firstclub', name: 'FirstClub', sub: 'Fresh veggies & daily essentials', icon: 'leaf' as const, color: '#059669' },
-    { key: 'blinkit', name: 'Blinkit', sub: 'Quick groceries & staples', icon: 'flash' as const, color: '#D97706' },
-    { key: 'zepto', name: 'Zepto', sub: '10-min groceries & essentials', icon: 'timer' as const, color: '#7C3AED' },
-  ]);
+  const [availablePrefs, setAvailablePrefs] = useState<Array<{ key: string; label: string }>>([]);
+  const [availablePlatforms, setAvailablePlatforms] = useState<
+    Array<{ key: string; name: string; sub: string; icon: 'medkit' | 'bag-handle' | 'leaf' | 'flash' | 'timer'; color: string }>
+  >([]);
 
   useEffect(() => {
     let mounted = true;
@@ -164,7 +163,7 @@ export const OnboardingV1Screen: React.FC = () => {
   const handleFinish = () => {
     apiClient.updateOnboardingModules(connectedApps).catch(() => undefined);
     completeOnboarding();
-    showToast('Setup complete! Welcome to FamlyNest.', 'success');
+    showToast(`Setup complete! Welcome to ${APP_CONFIG.appName}.`, 'success');
   };
 
   const content = (
@@ -647,8 +646,7 @@ export const OnboardingV1Screen: React.FC = () => {
                 </View>
                 <Pressable
                   onPress={() => {
-                    completeOnboarding();
-                    showToast('Jumped straight into demo', 'info');
+                    void enterDemoWithLiveBackend();
                   }}
                   hitSlop={10}
                   style={({ pressed }) => [styles.skipPillBtn, pressed && { opacity: 0.72 }]}
@@ -667,12 +665,15 @@ export const OnboardingV1Screen: React.FC = () => {
                     style={styles.brandTileWrap}
                   >
                     <View style={styles.brandSpecularSheen} />
-                    <FamlyEmblem size={60} />
+                    <BrandEmblem size={60} />
                   </LinearGradient>
                 </View>
 
                 <Text style={styles.waveWordmark}>
-                  Famly<Text style={{ color: '#A7F3D0', fontWeight: '700' }}>Nest</Text>
+                  {APP_CONFIG.wordmarkLeading}
+            {APP_CONFIG.wordmarkAccent ? (
+              <Text style={{ color: '#A7F3D0', fontWeight: '700' }}>{APP_CONFIG.wordmarkAccent}</Text>
+            ) : null}
                   <Text style={{ color: '#FCD34D' }}>.</Text>
                 </Text>
                 <Text style={styles.waveTagline}>
@@ -693,10 +694,10 @@ export const OnboardingV1Screen: React.FC = () => {
 
                   <View style={styles.pillarItem}>
                     <View style={[styles.pillarDotIcon, { backgroundColor: 'rgba(56, 189, 248, 0.22)' }]}>
-                      <Ionicons name="shield-checkmark" size={12} color="#7DD3FC" />
+                      <Ionicons name="git-network" size={12} color="#7DD3FC" />
                     </View>
-                    <Text style={styles.pillarTitle} numberOfLines={1}>Health-Safe</Text>
-                    <Text style={styles.pillarSub} numberOfLines={1}>Diet, Rx &amp; Price</Text>
+                    <Text style={styles.pillarTitle} numberOfLines={1}>{APP_CONFIG.engines.brainName}</Text>
+                    <Text style={styles.pillarSub} numberOfLines={1}>Diet, Rx &amp; {APP_CONFIG.engines.costName}</Text>
                   </View>
 
                   <View style={styles.pillarDivider} />
@@ -970,9 +971,7 @@ export const OnboardingV1Screen: React.FC = () => {
               {__DEV__ && authAdapter.mode === 'mock' ? (
                 <Pressable
                   onPress={() => {
-                    setChildInfo('Arjun', '98200 11223');
-                    completeOnboarding();
-                    showToast('Entered preview mode', 'info');
+                    void enterDemoWithLiveBackend();
                   }}
                   style={({ pressed }) => [styles.demoLinkBtn, pressed && { opacity: 0.72 }]}
                 >

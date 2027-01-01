@@ -1,4 +1,5 @@
 import React from 'react';
+import { APP_CONFIG } from '../../services/apiClient';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -83,7 +84,7 @@ export const ErSummaryScreen: React.FC<Props> = ({ navigation }) => {
         <View style={styles.paper}>
           <View style={styles.paperHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.paperBrand}>FamlyNest · Health Hub Brief</Text>
+              <Text style={styles.paperBrand}>{APP_CONFIG.appName} · Health Hub Brief</Text>
               <Text style={styles.paperTitle}>{t.sheetTitle}</Text>
               <Text style={styles.paperSub}>{t.sheetSubtitle}</Text>
             </View>

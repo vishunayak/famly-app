@@ -1,15 +1,21 @@
 import { Response } from 'express';
 import {
   AuthedRequest,
+  createAsyncQueue,
   createDatabaseAdapter,
   createServiceApp,
   generateId,
+  idempotencyMiddleware,
   logInfo,
+  mountQueueAdminRoutes,
+  NonRetryableJobError,
   okResponse,
+  QUEUE_TOPICS,
   requireHouseholdAuth,
+  runIdempotent,
   startService,
-} from '@famly/service-core';
-import { getBrandConfig } from '@famly/shared';
+} from '@app/service-core';
+import { getBrandConfig } from '@app/shared';
 
 const brand = getBrandConfig();
 const SERVICE_NAME = `${brand.servicePrefix}-notification-service`;
@@ -39,6 +45,64 @@ const db = createDatabaseAdapter<NotificationItem>();
 const collectionPath = (householdId: string) => `households/${householdId}/notifications`;
 
 const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
+const idem = idempotencyMiddleware({ serviceName: SERVICE_NAME });
+
+interface NotificationJobPayload {
+  householdId: string;
+  type: NotificationType;
+  priority: 'high' | 'normal';
+  title: string;
+  body: string;
+  targetTab: 'CartTab' | 'HealthTab' | 'HomeTab';
+}
+
+const notifQueue = createAsyncQueue({
+  serviceName: SERVICE_NAME,
+  jobsCollection: 'notification_queue_jobs',
+  dlqCollection: 'notification_queue_dlq',
+  maxConcurrency: 5,
+  defaultMaxAttempts: 5,
+  defaultBackoffBaseMs: 400,
+});
+
+notifQueue.registerHandler<NotificationJobPayload, NotificationItem>(
+  QUEUE_TOPICS.NOTIFICATION_DISPATCH,
+  async (job) => {
+    const p = job.payload;
+    if (!p || !p.householdId || !p.title) {
+      throw new NonRetryableJobError('Notification job missing householdId or title');
+    }
+    const { result } = await runIdempotent({
+      scopeKey: `notif_${job.idempotencyKey || job.id}`,
+      serviceName: SERVICE_NAME,
+      householdId: p.householdId,
+      fn: async () => {
+        const item: NotificationItem = {
+          id: generateId('notif'),
+          householdId: p.householdId,
+          type: p.type,
+          priority: p.priority,
+          title: p.title,
+          body: p.body,
+          targetTab: p.targetTab,
+          read: false,
+          createdAt: new Date().toISOString(),
+        };
+        await db.put(collectionPath(p.householdId), item);
+        logInfo(SERVICE_NAME, 'coordinator_notification_dispatched', {
+          householdId: p.householdId,
+          type: item.type,
+          priority: item.priority,
+        });
+        return item;
+      },
+    });
+    return result;
+  }
+);
+notifQueue.startWorker();
+
+mountQueueAdminRoutes(app, '/v1/notifications/queue', notifQueue, SERVICE_NAME);
 
 app.get('/v1/notifications', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
@@ -47,17 +111,33 @@ app.get('/v1/notifications', requireHouseholdAuth, async (req: AuthedRequest, re
   okResponse(res, SERVICE_NAME, { householdId, unreadCount, notifications: items });
 });
 
-app.post('/v1/notifications', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+app.post('/v1/notifications', requireHouseholdAuth, idem, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
   const type = (req.body?.type || 'whatsapp.text_received') as NotificationType;
-  const item: NotificationItem = {
-    id: generateId('notif'),
+  const payload: NotificationJobPayload = {
     householdId,
     type,
     priority: req.body?.priority === 'high' || type.startsWith('refill.') ? 'high' : 'normal',
     title: String(req.body?.title || 'Family update'),
     body: String(req.body?.body || ''),
     targetTab: req.body?.targetTab || (type.startsWith('refill.') ? 'HealthTab' : 'CartTab'),
+  };
+
+  if (String(req.query.async || '').toLowerCase() === 'true') {
+    const reqIdemKey = req.header('idempotency-key') || req.header('x-idempotency-key') || undefined;
+    const enq = await notifQueue.enqueue(QUEUE_TOPICS.NOTIFICATION_DISPATCH, payload, {
+      householdId,
+      idempotencyKey: reqIdemKey,
+      priority: payload.priority,
+      maxAttempts: 5,
+    });
+    okResponse(res, SERVICE_NAME, { jobId: enq.jobId, status: enq.status, deduplicated: enq.deduplicated }, 202);
+    return;
+  }
+
+  const item: NotificationItem = {
+    id: generateId('notif'),
+    ...payload,
     read: false,
     createdAt: new Date().toISOString(),
   };
@@ -65,6 +145,37 @@ app.post('/v1/notifications', requireHouseholdAuth, async (req: AuthedRequest, r
   await db.put(collectionPath(householdId), item);
   logInfo(SERVICE_NAME, 'coordinator_notification_created', { householdId, type: item.type, priority: item.priority });
   okResponse(res, SERVICE_NAME, item, 201);
+});
+
+app.post('/v1/notifications/enqueue', requireHouseholdAuth, idem, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const type = (req.body?.type || 'whatsapp.text_received') as NotificationType;
+  const payload: NotificationJobPayload = {
+    householdId,
+    type,
+    priority: req.body?.priority === 'high' || type.startsWith('refill.') ? 'high' : 'normal',
+    title: String(req.body?.title || 'Family update'),
+    body: String(req.body?.body || ''),
+    targetTab: req.body?.targetTab || (type.startsWith('refill.') ? 'HealthTab' : 'CartTab'),
+  };
+  const reqIdemKey = req.header('idempotency-key') || req.header('x-idempotency-key') || undefined;
+  const enq = await notifQueue.enqueue(QUEUE_TOPICS.NOTIFICATION_DISPATCH, payload, {
+    householdId,
+    idempotencyKey: reqIdemKey,
+    priority: payload.priority,
+    maxAttempts: 5,
+  });
+  okResponse(
+    res,
+    SERVICE_NAME,
+    {
+      jobId: enq.jobId,
+      status: enq.status,
+      deduplicated: enq.deduplicated,
+      statusUrl: `/v1/notifications/queue/jobs/${enq.jobId}`,
+    },
+    202
+  );
 });
 
 app.patch('/v1/notifications/:id/read', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {

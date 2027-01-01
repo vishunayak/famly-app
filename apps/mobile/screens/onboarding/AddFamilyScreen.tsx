@@ -44,15 +44,19 @@ export const AddFamilyScreen: React.FC<Props> = ({ navigation }) => {
     showToast,
   } = useApp();
 
-  const [name, setName] = useState('Amma');
+  const [name, setName] = useState('');
   const [relationship, setRelationship] = useState<RelationshipType>('Mom');
-  const [phone, setPhone] = useState('98201 44120');
+  const [phone, setPhone] = useState('');
   const [showForm, setShowForm] = useState(true);
   const [pendingMember, setPendingMember] = useState<FamilyMember | null>(null);
   const [otpModalOpen, setOtpModalOpen] = useState(false);
 
   // Parent Address & Map Pin local state
-  const [addrCity, setAddrCity] = useState<'Pune' | 'Bengaluru' | 'Mumbai'>(parentAddress.city);
+  const [addrCity, setAddrCity] = useState<'Pune' | 'Bengaluru' | 'Mumbai'>(
+    parentAddress.city === 'Bengaluru' || parentAddress.city === 'Mumbai'
+      ? parentAddress.city
+      : 'Pune'
+  );
   const [addrArea, setAddrArea] = useState(parentAddress.area);
   const [addrFlat, setAddrFlat] = useState(parentAddress.flat);
   const [addrLandmark, setAddrLandmark] = useState(parentAddress.landmark);

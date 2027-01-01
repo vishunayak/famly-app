@@ -9,7 +9,7 @@ export type LocalLanguage = 'en' | 'hi' | 'mr';
 export type VendorKey = 'smart' | 'tata1mg' | 'amazon' | 'quick';
 
 export interface ParentAddress {
-  city: 'Pune' | 'Bengaluru' | 'Mumbai';
+  city: string;
   area: string;
   flat: string;
   landmark: string;
@@ -97,7 +97,7 @@ export interface RecurringSchedule {
 
 export interface WhatsAppMessage {
   id: string;
-  sender: 'famly' | 'parent' | 'system';
+  sender: 'assistant' | 'parent' | 'system';
   text: string;
   time: string;
   tag?: string;

@@ -1,4 +1,5 @@
 import React, { ComponentRef, useEffect, useRef, useState } from 'react';
+import { APP_CONFIG } from '../../services/apiClient';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -15,7 +16,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { OnboardingStackParamList } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { ScreenContainer } from '../../components/ScreenContainer';
-import { FamlyLogo } from '../../components/FamlyLogo';
+import { BrandLogo } from '../../components/BrandLogo';
 import { Button } from '../../components/Button';
 import { COLORS, GRADIENTS, RADIUS, SHADOWS, SPACING } from '../../theme/colors';
 
@@ -87,8 +88,8 @@ export const WelcomePhoneScreen: React.FC<Props> = ({ navigation }) => {
             </View>
 
             <View style={styles.brandCenter}>
-              <FamlyLogo size={58} light />
-              <Text style={styles.wordmark}>Famly<Text style={{ color: '#A7F3D0', fontWeight: '700' }}>Nest</Text><Text style={{ color: '#F59E0B' }}>.</Text></Text>
+              <BrandLogo size={58} light />
+              <Text style={styles.wordmark}>{APP_CONFIG.wordmarkLeading}{APP_CONFIG.wordmarkAccent ? <Text style={{ color: '#A7F3D0', fontWeight: '700' }}>{APP_CONFIG.wordmarkAccent}</Text> : null}<Text style={{ color: '#F59E0B' }}>.</Text></Text>
               <Text style={styles.tagline}>
                 One place to manage your parents' daily life, health, wealth, and safety.
               </Text>

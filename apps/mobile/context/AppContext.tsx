@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { APP_CONFIG } from '../services/apiClient';
 import {
   AiSwapOffer,
   CartItem,
@@ -23,15 +24,6 @@ import {
 import {
   calculateMonthlyPrice,
   CITATION_SOURCES,
-  INITIAL_AI_SWAPS,
-  INITIAL_CART_ITEMS,
-  INITIAL_DOCTOR_QUESTIONS,
-  INITIAL_MED_REMINDERS,
-  INITIAL_SCHEDULES,
-  INITIAL_THREAT_LOG,
-  INITIAL_TIMELINE_RECORDS,
-  INITIAL_VITAL_DOCS,
-  INITIAL_WEALTH_ASSETS,
 } from '../data/mockData';
 
 export type WhatsAppThreadKey = 'care' | 'medical' | 'wealth' | 'safety';
@@ -203,33 +195,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // App is exclusively built for the adult child; parents use WhatsApp & SMS
   const [personaMode] = useState<PersonaMode>('child');
 
-  const [userName, setUserName] = useState('Arjun');
-  const [userPhone, setUserPhone] = useState('98200 11223');
-  const [userCity] = useState('Pune');
+  const [userName, setUserName] = useState('');
+  const [userPhone, setUserPhone] = useState('');
+  const [userCity] = useState('');
   const [userVerified, setUserVerified] = useState(false);
   const [localLanguage, setLocalLanguage] = useState<LocalLanguage>('hi');
 
   const [parentAddress, setParentAddress] = useState<ParentAddress>({
-    city: 'Pune',
-    area: 'Kothrud',
-    flat: 'Flat 402, Shivam Heights',
-    landmark: 'Near Karve Statue',
+    city: '',
+    area: '',
+    flat: '',
+    landmark: '',
     pinIndex: 0,
     confirmed: false,
   });
 
   const [householdPrefs, setHouseholdPrefs] = useState<HouseholdPreferences>({
-    pureVeg: true,
+    pureVeg: false,
     jain: false,
     nonVeg: false,
-    lowSodiumDiabetic: true,
-    regionalStaples: true,
+    lowSodiumDiabetic: false,
+    regionalStaples: false,
   });
 
-  const [monthlyBudgetCap, setMonthlyBudgetCap] = useState<number>(8000);
-  const [spentThisMonth, setSpentThisMonth] = useState<number>(5240);
-  const [savedThisMonthBase, setSavedThisMonthBase] = useState<number>(640);
-  const [ordersDeliveredCount, setOrdersDeliveredCount] = useState<number>(14);
+  const [monthlyBudgetCap, setMonthlyBudgetCap] = useState<number>(0);
+  const [spentThisMonth, setSpentThisMonth] = useState<number>(0);
+  const [savedThisMonthBase, setSavedThisMonthBase] = useState<number>(0);
+  const [ordersDeliveredCount, setOrdersDeliveredCount] = useState<number>(0);
   const [selectedHealthMember, setSelectedHealthMember] = useState<string>('All');
 
   const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>([]);
@@ -240,23 +232,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     'safety',
   ]);
 
-  const [schedules, setSchedules] = useState<RecurringSchedule[]>(INITIAL_SCHEDULES);
-  const [aiSwaps, setAiSwaps] = useState<AiSwapOffer[]>(INITIAL_AI_SWAPS);
-  const [cartItems, setCartItems] = useState<CartItem[]>(INITIAL_CART_ITEMS);
+  const [schedules, setSchedules] = useState<RecurringSchedule[]>([]);
+  const [aiSwaps, setAiSwaps] = useState<AiSwapOffer[]>([]);
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [lastOrderId, setLastOrderId] = useState<string | null>(null);
 
-  const [timelineRecords, setTimelineRecords] =
-    useState<TimelineRecord[]>(INITIAL_TIMELINE_RECORDS);
-  const [vitalDocs, setVitalDocs] = useState<VitalDocument[]>(INITIAL_VITAL_DOCS);
-  const [medReminders, setMedReminders] = useState<MedReminder[]>(INITIAL_MED_REMINDERS);
-  const [doctorQuestions, setDoctorQuestions] =
-    useState<DoctorQuestion[]>(INITIAL_DOCTOR_QUESTIONS);
+  const [timelineRecords, setTimelineRecords] = useState<TimelineRecord[]>([]);
+  const [vitalDocs, setVitalDocs] = useState<VitalDocument[]>([]);
+  const [medReminders, setMedReminders] = useState<MedReminder[]>([]);
+  const [doctorQuestions, setDoctorQuestions] = useState<DoctorQuestion[]>([]);
   const [alertDismissed, setAlertDismissed] = useState(false);
 
-  const [wealthAssets, setWealthAssets] = useState<WealthAsset[]>(INITIAL_WEALTH_ASSETS);
+  const [wealthAssets, setWealthAssets] = useState<WealthAsset[]>([]);
   const [wealthViewerRole, setWealthViewerRole] = useState<PersonaMode>('child');
 
-  const [threatLog, setThreatLog] = useState<ThreatLogEntry[]>(INITIAL_THREAT_LOG);
+  const [threatLog, setThreatLog] = useState<ThreatLogEntry[]>([]);
   const [shieldChannels, setShieldChannels] = useState<ShieldChannels>({
     whatsappBot: true,
     smsAutoFlag: true,
@@ -329,58 +319,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const seedDefaultFamilyIfEmpty = useCallback(() => {
-    setFamilyMembers((prev) => {
-      if (prev.length > 0) return prev;
-      return [
-        {
-          id: 'fam-default-amma',
-          name: 'Amma',
-          relationship: 'Mom',
-          phone: '98201 44120',
-          city: 'Pune',
-          verified: false,
-        },
-        {
-          id: 'fam-default-appa',
-          name: 'Appa',
-          relationship: 'Dad',
-          phone: '98201 44121',
-          city: 'Pune',
-          verified: false,
-        },
-      ];
-    });
+    // No client-side mock seeding — family members come strictly from backend/Firestore.
   }, []);
 
   const seedVerifiedDemoFamily = useCallback(() => {
-    setFamilyMembers((prev) => {
-      if (prev.some((m) => m.verified)) return prev;
-      return [
-        {
-          id: 'fam-demo-amma',
-          name: 'Amma',
-          relationship: 'Mom',
-          phone: '98201 44120',
-          city: 'Pune',
-          verified: true,
-        },
-        {
-          id: 'fam-demo-appa',
-          name: 'Appa',
-          relationship: 'Dad',
-          phone: '98201 44121',
-          city: 'Pune',
-          verified: true,
-        },
-      ];
-    });
     setUserVerified(true);
   }, []);
 
   const verifiedFamilySummary = useMemo(() => {
     const verified = familyMembers.filter((m) => m.verified);
     const list = verified.length > 0 ? verified : familyMembers;
-    if (list.length === 0) return 'Amma & Appa';
+    if (list.length === 0) return 'Family';
     if (list.length === 1) return list[0].name;
     if (list.length === 2) return `${list[0].name} & ${list[1].name}`;
     return `${list[0].name}, ${list[1].name} +${list.length - 2}`;
@@ -391,7 +340,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       familyMembers.find((m) => m.verified && (m.relationship === 'Mom' || m.relationship === 'Dad')) ||
       familyMembers.find((m) => m.verified) ||
       familyMembers[0];
-    return momOrDad?.name ?? 'Amma';
+    return momOrDad?.name ?? 'Family';
   }, [familyMembers]);
 
   const toggleModule = useCallback(
@@ -499,7 +448,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         estimatedPrice: Math.max(50, data.estimatedPrice),
         notes:
           data.triggerMode === 'whatsapp_3d'
-            ? 'FamlyNest pings parent on WhatsApp 3 days before refill'
+            ? `${APP_CONFIG.appName} pings parent on WhatsApp 3 days before refill`
             : data.triggerMode === 'smart_usage'
             ? 'Predicted automatically from dosage & past orders'
             : 'Triggered when parent sends a quick photo on WhatsApp',
@@ -570,8 +519,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             };
           }
           // Revert back to original item cleanly
-          const orig = INITIAL_CART_ITEMS.find((ci) => ci.id === target.cartItemId);
-          return orig ? { ...orig, units: item.units } : item;
+          return { ...item, name: target.fromName, isSwapped: false };
         })
       );
 
@@ -766,7 +714,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (target) {
         showToast(
           target.visibleToFamily
-            ? `${target.title} hidden from Arjun’s view`
+            ? `${target.title} hidden from coordinator view`
             : `${target.title} shared via owner consent`,
           'info'
         );
@@ -784,7 +732,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (target) {
         showToast(
           target.visibleToFamily
-            ? `${target.title} hidden from Arjun’s view`
+            ? `${target.title} hidden from coordinator view`
             : `${target.title} shared via owner consent`,
           'info'
         );
@@ -808,7 +756,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setWealthAssets((prev) =>
         prev.map((a) =>
           a.id === id
-            ? { ...a, nomineeStatus: 'Verified', nomineeName: 'Amma (100%)' }
+            ? { ...a, nomineeStatus: 'Verified', nomineeName: a.nomineeName || 'Primary Family Member (100%)' }
             : a
         )
       );
@@ -837,7 +785,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ownerName: data.ownerName,
         valueAmount: data.valueAmount,
         displayValueLabel: `${formatINRSimple(data.valueAmount)}${isIns ? ' Cover' : ''}`,
-        valueCaption: isIns ? 'Active policy • digital copy saved' : 'Added via FamlyNest vault',
+        valueCaption: isIns ? 'Active policy • digital copy saved' : `Added via ${APP_CONFIG.appName} vault`,
         maturityOrRenewal: data.maturityOrRenewal.trim() || 'Renews Dec 2027',
         nomineeName: data.nomineeName.trim() || 'Pending',
         nomineeStatus: data.nomineeName.trim() ? 'Verified' : 'Action Needed',
@@ -882,7 +830,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             reviewed: true,
             actionTaken:
               action === 'Blocked'
-                ? `Blocked on ${t.protectedMember}’s line by ${userName || 'Arjun'}`
+                ? `Blocked on ${t.protectedMember}’s line by ${userName || 'Coordinator'}`
                 : action === 'Reported'
                 ? 'Filed 1930 Cyber Crime draft report'
                 : 'Marked safe / false alarm',
@@ -920,7 +868,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const completeOnboarding = useCallback(() => {
     setHasCompletedOnboarding(true);
-    showToast(`Welcome to FamlyNest, ${userName.trim() || 'Arjun'}!`, 'success');
+    showToast(`Welcome to ${APP_CONFIG.appName}${userName.trim() ? `, ${userName.trim()}` : ''}!`, 'success');
   }, [showToast, userName]);
 
   const completeOnboardingQuietly = useCallback(() => {

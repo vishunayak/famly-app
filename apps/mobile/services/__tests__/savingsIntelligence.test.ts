@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import type { GenericSaltAlternative } from '@famly/shared';
-import type { CartBasketItem } from '../../context/FamlyV1Context';
+import type { GenericSaltAlternative } from '@app/shared';
+import type { CartBasketItem } from '../../context/HouseholdContext';
 import {
   analyzeStoreSplitFeeRisk,
   buildBatchedGenericWhatsAppDraft,
@@ -137,4 +137,97 @@ test('formatRelativeAge and isPriceFresh handle valid, stale, and invalid timest
   assert.equal(isPriceFresh(new Date(now - 2 * 3600 * 1000).toISOString(), 24), true);
   assert.equal(isPriceFresh(new Date(now - 30 * 3600 * 1000).toISOString(), 24), false);
   assert.equal(isPriceFresh(null, 24), false);
+});
+
+test('Priority 3: optimizeSplitCart weighs delivery fees and respects household split threshold', async () => {
+  const { optimizeSplitCart } = await import('../savingsIntelligence');
+
+  // Splitting saves only ₹15 on item price, but triggers an extra ₹40 delivery fee -> Single store wins!
+  const singleWins = optimizeSplitCart([
+    {
+      itemId: 'i1',
+      name: 'Telma 40 Tablet',
+      qty: 1,
+      quotes: {
+        tata_1mg: { storeKey: 'tata_1mg', priceInr: 476, inStock: true },
+        amazon_pharmacy: { storeKey: 'amazon_pharmacy', priceInr: 495, inStock: true },
+      },
+    },
+    {
+      itemId: 'i2',
+      name: 'Shelcal 500mg',
+      qty: 1,
+      quotes: {
+        tata_1mg: { storeKey: 'tata_1mg', priceInr: 145, inStock: true },
+        amazon_pharmacy: { storeKey: 'amazon_pharmacy', priceInr: 130, inStock: true },
+      },
+    },
+  ]);
+  assert.equal(singleWins.recommendedMode, 'single_store');
+  assert.equal(singleWins.bestSingleStore?.storeKey, 'tata_1mg');
+  assert.equal(singleWins.bestSingleStore?.landedTotalInr, 621); // >499 free delivery
+
+  // Large split savings (₹120 net after fees) -> Split wins at default ₹25 threshold
+  const splitWins = optimizeSplitCart([
+    {
+      itemId: 'm1',
+      name: 'Telma 40',
+      qty: 1,
+      quotes: {
+        tata_1mg: { storeKey: 'tata_1mg', priceInr: 520, inStock: true },
+        amazon_pharmacy: { storeKey: 'amazon_pharmacy', priceInr: 680, inStock: true },
+      },
+    },
+    {
+      itemId: 'm2',
+      name: 'Accu-Chek Strips',
+      qty: 1,
+      quotes: {
+        tata_1mg: { storeKey: 'tata_1mg', priceInr: 1120, inStock: true },
+        amazon_pharmacy: { storeKey: 'amazon_pharmacy', priceInr: 920, inStock: true },
+      },
+    },
+  ]);
+  assert.equal(splitWins.recommendedMode, 'split_cart');
+  assert.ok(splitWins.netSavingsVsBestSingleInr >= 100);
+});
+
+test('Priority 1 & 3: Swap price preview, chronic 30-tab pack arbitrage, and 8-salt generics memory work cleanly', async () => {
+  const {
+    analyzePackSizeValue,
+    CHRONIC_SALT_GENERIC_CATALOG,
+    isGenericConfirmedForMember,
+    resolveSwapPricePreview,
+  } = await import('../savingsIntelligence');
+
+  const packHint = analyzePackSizeValue('Telma 40 Tablet', 'Strip of 15', 248, true);
+  assert.ok(packHint);
+  assert.equal(packHint.recommendedPackLabel, 'Strip of 30');
+  assert.equal(analyzePackSizeValue('Telma 40 Tablet', 'Strip of 30', 476, true), null);
+
+  const swapPreview = resolveSwapPricePreview({
+    originalPrice: 28,
+    targetName: 'Tata Salt Lite (Low Sodium)',
+  });
+  assert.equal(swapPreview.targetPriceInr, 45);
+  assert.equal(swapPreview.deltaInr, 17);
+  assert.equal(swapPreview.targetPriceVerified, false);
+
+  assert.ok(CHRONIC_SALT_GENERIC_CATALOG.length >= 8);
+  const confirmed = isGenericConfirmedForMember(
+    CHRONIC_SALT_GENERIC_CATALOG[0],
+    'fam_papa',
+    {
+      householdId: 'hh',
+      updatedAt: '',
+      swapAffinity: {},
+      dismissedSoftSwapKeys: [],
+      splitSavingsThresholdInr: 25,
+      confirmedGenericsByMember: { fam_papa: ['telmisartan 40mg'] },
+      declinedGenericsByMember: {},
+      storeReliabilityBias: {},
+      eventCount: 1,
+    }
+  );
+  assert.equal(confirmed, true);
 });

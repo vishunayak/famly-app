@@ -15,7 +15,7 @@ export const COLORS = {
   obsidianSoft: '#123331',
   obsidianCard: '#153A37',
 
-  // Signature Forest-Teal Glass palette (synced with FamlyNest video visual identity)
+  // Signature Forest-Teal Glass palette
   forestCanvas: '#072421',
   forestCard: '#0B3B36',
   forestInner: '#124E47',

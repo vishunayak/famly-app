@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { APP_CONFIG } from '../services/apiClient';
 import {
   ActivityIndicator,
   Modal,
@@ -287,7 +288,7 @@ export const CheckoutQueueModal: React.FC<CheckoutQueueModalProps> = ({
               <View style={styles.trustBox}>
                 <Ionicons name="lock-closed" size={14} color={COLORS.primaryDark} />
                 <Text style={styles.trustText}>
-                  Verify delivery slot & pay via {selectedUpi} — FamlyNest never stores your UPI PIN.
+                  Verify delivery slot & pay via {selectedUpi} — {APP_CONFIG.appName} never stores your UPI PIN.
                 </Text>
               </View>
 
@@ -433,7 +434,7 @@ export const CheckoutQueueModal: React.FC<CheckoutQueueModalProps> = ({
               <View style={styles.trustBox}>
                 <Ionicons name="shield-checkmark" size={15} color={COLORS.primaryDark} />
                 <Text style={styles.trustText}>
-                  Cart ready. Verify delivery slot & pay via UPI — FamlyNest never stores your UPI PIN.
+                  Cart ready. Verify delivery slot & pay via UPI — {APP_CONFIG.appName} never stores your UPI PIN.
                 </Text>
               </View>
 

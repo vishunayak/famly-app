@@ -9,10 +9,10 @@ services:
       - "8080:8080"
     environment:
       - PORT=8080
-      - APP_NAME=${APP_NAME:-FamlyNest}
-      - APP_SLUG=${APP_SLUG:-famlynest}
-      - SERVICE_PREFIX=${SERVICE_PREFIX:-famly}
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - APP_NAME=${APP_NAME:-CareApp}
+      - APP_SLUG=${APP_SLUG:-care-app}
+      - SERVICE_PREFIX=${SERVICE_PREFIX:-care}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
       - FAMILY_SERVICE_URL=http://family-service:8081
       - MEDICAL_SERVICE_URL=http://medical-service:8082
       - AI_CART_SERVICE_URL=http://ai-cart-service:8083
@@ -22,6 +22,9 @@ services:
       - COMPARISON_SERVICE_URL=http://comparison-service:8087
       - NOTIFICATION_SERVICE_URL=http://notification-service:8088
       - CATALOG_SEARCH_SERVICE_URL=http://catalog-search-service:8092
+      - CARE_BRAIN_SERVICE_URL=http://care-brain-service:8093
+      - COST_ENGINE_SERVICE_URL=http://cost-engine-service:8094
+      - FLYWHEEL_SERVICE_URL=http://flywheel-service:8095
     depends_on:
       - family-service
       - medical-service
@@ -32,6 +35,9 @@ services:
       - comparison-service
       - notification-service
       - catalog-search-service
+      - care-brain-service
+      - cost-engine-service
+      - flywheel-service
 
   family-service:
     build:
@@ -43,7 +49,12 @@ services:
       - PORT=8081
       - DATA_MODE=memory
       - AUTH_MODE=dev
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
+      - QUEUE_PROVIDER=${QUEUE_PROVIDER:-memory}
+      - PUBSUB_EMULATOR_HOST=${PUBSUB_EMULATOR_HOST:-}
+      - AWS_REGION=${AWS_REGION:-ap-south-1}
+      - AWS_ACCOUNT_ID=${AWS_ACCOUNT_ID:-}
+      - AWS_SQS_ENDPOINT=${AWS_SQS_ENDPOINT:-}
 
   medical-service:
     build:
@@ -55,7 +66,12 @@ services:
       - PORT=8082
       - DATA_MODE=memory
       - AUTH_MODE=dev
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
+      - QUEUE_PROVIDER=${QUEUE_PROVIDER:-memory}
+      - PUBSUB_EMULATOR_HOST=${PUBSUB_EMULATOR_HOST:-}
+      - AWS_REGION=${AWS_REGION:-ap-south-1}
+      - AWS_ACCOUNT_ID=${AWS_ACCOUNT_ID:-}
+      - AWS_SQS_ENDPOINT=${AWS_SQS_ENDPOINT:-}
 
   ai-cart-service:
     build:
@@ -67,7 +83,12 @@ services:
       - PORT=8083
       - DATA_MODE=memory
       - AUTH_MODE=dev
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
+      - QUEUE_PROVIDER=${QUEUE_PROVIDER:-memory}
+      - PUBSUB_EMULATOR_HOST=${PUBSUB_EMULATOR_HOST:-}
+      - AWS_REGION=${AWS_REGION:-ap-south-1}
+      - AWS_ACCOUNT_ID=${AWS_ACCOUNT_ID:-}
+      - AWS_SQS_ENDPOINT=${AWS_SQS_ENDPOINT:-}
 
   catalog-service:
     build:
@@ -77,7 +98,7 @@ services:
       - "8084:8084"
     environment:
       - PORT=8084
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
       - TATA_1MG_SEARCH_MODE=${TATA_1MG_SEARCH_MODE:-hybrid}
       - AMAZON_PHARMACY_SEARCH_MODE=${AMAZON_PHARMACY_SEARCH_MODE:-direct}
       - FIRSTCLUB_SEARCH_MODE=${FIRSTCLUB_SEARCH_MODE:-cached}
@@ -91,7 +112,7 @@ services:
     environment:
       - PORT=8085
       - AUTH_MODE=dev
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
 
   recommendation-service:
     build:
@@ -102,7 +123,7 @@ services:
     environment:
       - PORT=8086
       - AUTH_MODE=dev
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
 
   comparison-service:
     build:
@@ -112,7 +133,7 @@ services:
       - "8087:8087"
     environment:
       - PORT=8087
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
 
   notification-service:
     build:
@@ -123,8 +144,8 @@ services:
     environment:
       - PORT=8088
       - ENABLE_SEED_DATA=${ENABLE_SEED_DATA:-true}
-      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-famly-app-2026}
-      - WHATSAPP_VERIFY_TOKEN=${WHATSAPP_VERIFY_TOKEN:-famly-dev-verify}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
+      - WHATSAPP_VERIFY_TOKEN=${WHATSAPP_VERIFY_TOKEN:-care-dev-verify}
 
   catalog-search-service:
     build:
@@ -136,3 +157,55 @@ services:
       - PORT=8092
       - ADAPTER_MODE=${ADAPTER_MODE:-mock}
       - SIMULATE_FAILURE=${SIMULATE_FAILURE:-}
+
+  care-brain-service:
+    build:
+      context: ..
+      dockerfile: services/care-brain-service/Dockerfile
+    ports:
+      - "8093:8093"
+    environment:
+      - PORT=8093
+      - DATA_MODE=memory
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
+      - QUEUE_PROVIDER=${QUEUE_PROVIDER:-memory}
+      - PUBSUB_EMULATOR_HOST=${PUBSUB_EMULATOR_HOST:-}
+      - AWS_REGION=${AWS_REGION:-ap-south-1}
+      - AWS_ACCOUNT_ID=${AWS_ACCOUNT_ID:-}
+      - AWS_SQS_ENDPOINT=${AWS_SQS_ENDPOINT:-}
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+
+  cost-engine-service:
+    build:
+      context: ..
+      dockerfile: services/cost-engine-service/Dockerfile
+    ports:
+      - "8094:8094"
+    environment:
+      - PORT=8094
+      - DATA_MODE=memory
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
+      - QUEUE_PROVIDER=${QUEUE_PROVIDER:-memory}
+      - PUBSUB_EMULATOR_HOST=${PUBSUB_EMULATOR_HOST:-}
+      - AWS_REGION=${AWS_REGION:-ap-south-1}
+      - AWS_ACCOUNT_ID=${AWS_ACCOUNT_ID:-}
+      - AWS_SQS_ENDPOINT=${AWS_SQS_ENDPOINT:-}
+
+  flywheel-service:
+    build:
+      context: ..
+      dockerfile: services/flywheel-service/Dockerfile
+    ports:
+      - "8095:8095"
+    environment:
+      - PORT=8095
+      - DATA_MODE=memory
+      - AUTH_MODE=dev
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID:-care-app-2026}
+      - QUEUE_PROVIDER=${QUEUE_PROVIDER:-memory}
+      - PUBSUB_EMULATOR_HOST=${PUBSUB_EMULATOR_HOST:-}
+      - AWS_REGION=${AWS_REGION:-ap-south-1}
+      - AWS_ACCOUNT_ID=${AWS_ACCOUNT_ID:-}
+      - AWS_SQS_ENDPOINT=${AWS_SQS_ENDPOINT:-}

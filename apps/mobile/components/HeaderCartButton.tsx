@@ -4,12 +4,12 @@ import { Ionicons } from '@expo/vector-icons';
 import { useNavigation } from '@react-navigation/native';
 import type { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
 import type { MainTabParamList } from '../types';
-import { isCartItemOwnedBy, useFamlyV1 } from '../context/FamlyV1Context';
+import { isCartItemOwnedBy, useHousehold } from '../context/HouseholdContext';
 import { COLORS } from '../theme/colors';
 
 export const HeaderCartButton: React.FC = () => {
   const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList>>();
-  const { cartBasket, activeCoordinator } = useFamlyV1();
+  const { cartBasket, activeCoordinator } = useHousehold();
   const count = cartBasket.filter(
     (i) => i.status !== 'skipped' && isCartItemOwnedBy(i, activeCoordinator)
   ).length;

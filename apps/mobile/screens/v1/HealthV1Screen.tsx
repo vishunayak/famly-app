@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import type { GenericSaltAlternative, MedicalRecord, SymptomLogEntry } from '@famly/shared';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { GenericSaltAlternative, MedicalRecord, SymptomLogEntry } from '@app/shared';
 import * as Clipboard from 'expo-clipboard';
 import { APP_CONFIG, apiClient } from '../../services/apiClient';
 import { getActiveDrugPantryAlerts } from '../../services/careIntelligence';
@@ -25,8 +25,8 @@ import {
   RxFileAttachment,
   RxSpecialty,
   SavedPrescription,
-  useFamlyV1,
-} from '../../context/FamlyV1Context';
+  useHousehold,
+} from '../../context/HouseholdContext';
 import { ScreenContainer } from '../../components/ScreenContainer';
 import { Header } from '../../components/Header';
 import { MemberPickerBar } from '../../components/ui/MemberPickerBar';
@@ -84,92 +84,6 @@ const CHANGE_BADGE: Record<
   stopped: { label: 'Replaced', tone: 'coral' },
 };
 
-interface RecordPreset {
-  id: string;
-  label: string;
-  category: RecordCategory;
-  title: string;
-  doctor: string;
-  specialty: RxSpecialty;
-  files: RxFileAttachment[];
-  overrideNote: string;
-  extractedMeds: RxExtractedMed[];
-}
-
-const UPLOAD_PRESETS: RecordPreset[] = [
-  {
-    id: 'preset-cardio-followup',
-    label: 'Same Doctor Follow-up',
-    category: 'Prescription',
-    title: 'BP & Cardiac Quarterly Review',
-    doctor: 'Dr. S. Kulkarni',
-    specialty: 'Cardiology',
-    files: [
-      { id: 'pf-1', name: 'Kulkarni_Followup_Jan27.pdf', pages: 2, type: 'PDF' },
-      { id: 'pf-2', name: 'Echo_Summary_Page2.jpg', pages: 1, type: 'Photo' },
-    ],
-    overrideNote: 'Updated Telma 40 timing & added Atorva 10mg.',
-    extractedMeds: [
-      {
-        name: 'Telma 40 Tablet',
-        dosage: '40 mg • 1 tab',
-        timing: 'Morning empty stomach',
-        condition: 'BP / Hypertension',
-        store: 'tata_1mg',
-        change: 'updated',
-        previousDosage: '40 mg • Morning after breakfast',
-      },
-      {
-        name: 'Ecosprin 75 Tablet',
-        dosage: '75 mg • 1 tab',
-        timing: 'Afternoon after lunch',
-        condition: 'Cardiac care',
-        store: 'tata_1mg',
-        change: 'kept',
-      },
-      {
-        name: 'Atorva 10 Tablet',
-        dosage: '10 mg • 1 tab',
-        timing: 'Night after dinner',
-        condition: 'Cholesterol / Cardiac',
-        store: 'tata_1mg',
-        change: 'new',
-      },
-    ],
-  },
-  {
-    id: 'preset-cross-doc',
-    label: 'Cross-Doctor Overlap',
-    category: 'Prescription',
-    title: 'Diabetes Second Opinion',
-    doctor: 'Dr. R. Mehta',
-    specialty: 'Diabetes',
-    files: [{ id: 'pf-3', name: 'Mehta_Diabetes_Opinion.pdf', pages: 2, type: 'PDF' }],
-    overrideNote: 'Second opinion — compare against active Diabetes records.',
-    extractedMeds: [
-      {
-        name: 'Glycomet GP1 Tablet',
-        dosage: '1 tab',
-        timing: 'Before breakfast',
-        condition: 'Diabetes care',
-        store: 'tata_1mg',
-        change: 'new',
-      },
-    ],
-  },
-  {
-    id: 'preset-discharge',
-    label: 'Hospital Summary',
-    category: 'Discharge Summary',
-    title: 'Day-Care Knee Procedure Summary',
-    doctor: 'Deenanath Hospital',
-    specialty: 'Ortho & Bone',
-    files: [{ id: 'pf-4', name: 'Discharge_Summary_2p.pdf', pages: 2, type: 'PDF' }],
-    overrideNote: 'Separate orthopedic record — existing meds unchanged.',
-    extractedMeds: [],
-  },
-];
-
 export const HealthV1Screen: React.FC = () => {
   const navigation = useNavigation<NavProp>();
   const route = useRoute<RouteProp<MainTabParamList, 'HealthTab'>>();
@@ -182,21 +96,30 @@ export const HealthV1Screen: React.FC = () => {
     orderHistory,
     addMedicine,
     prescriptions,
+    symptoms: contextSymptoms,
+    guardrails: contextGuardrails,
     addOrOverridePrescription,
     restorePrescription,
     archivePrescription,
     addMedToCart,
-  } = useFamlyV1();
+  } = useHousehold();
 
   const [selectedMember, setSelectedMember] = useState<string>(
     () => familyMembers[0]?.id || 'all'
   );
+  const autoSelectedMemberRef = useRef(Boolean(familyMembers[0]?.id));
+  useEffect(() => {
+    if (!autoSelectedMemberRef.current && familyMembers.length > 0) {
+      setSelectedMember(familyMembers[0].id);
+      autoSelectedMemberRef.current = true;
+    }
+  }, [familyMembers]);
   const [section, setSection] = useState<MainSection>('records');
   const [recordFilter, setRecordFilter] = useState<RecordFilter>('active');
   const [detailRx, setDetailRx] = useState<SavedPrescription | null>(null);
   const [apiRecords, setApiRecords] = useState<SavedPrescription[] | null>(null);
   const [apiLive, setApiLive] = useState(false);
-  const [symptomSummary, setSymptomSummary] = useState('3 mentions of morning dizziness in the last 14 days');
+  const [symptomSummary, setSymptomSummary] = useState('');
   const [symptomEntries, setSymptomEntries] = useState<SymptomLogEntry[]>([]);
   const [doctorPackOpen, setDoctorPackOpen] = useState(false);
   const [symptomModalOpen, setSymptomModalOpen] = useState(false);
@@ -271,7 +194,7 @@ export const HealthV1Screen: React.FC = () => {
       familyMembers,
       medicines,
       rules,
-      guardrails: [],
+      guardrails: contextGuardrails,
       genericAlts: genericSwaps,
     });
   }, [doctorPackMember, familyMembers, medicines, rules, genericSwaps]);
@@ -404,45 +327,6 @@ export const HealthV1Screen: React.FC = () => {
 
   useEffect(() => {
     let mounted = true;
-    const FALLBACK_SYMPTOMS: SymptomLogEntry[] = [
-      {
-        id: 'sym_1',
-        householdId: 'demo-household',
-        memberId: 'fam_papa',
-        memberCallName: 'Papa',
-        symptomTag: 'Morning Dizziness',
-        originalMessage: 'Beta, subah se thoda chakkar aa raha hai',
-        source: 'whatsapp_voice',
-        severity: 'moderate',
-        loggedAt: '2026-12-26T08:15:00.000Z',
-        displayTime: 'Yesterday, 8:15 AM',
-      },
-      {
-        id: 'sym_2',
-        householdId: 'demo-household',
-        memberId: 'fam_papa',
-        memberCallName: 'Papa',
-        symptomTag: 'Morning Dizziness',
-        originalMessage: 'Aaj phir uthte waqt halka chakkar laga',
-        source: 'whatsapp_voice',
-        severity: 'mild',
-        loggedAt: '2026-12-21T07:50:00.000Z',
-        displayTime: '21 Dec, 7:50 AM',
-      },
-      {
-        id: 'sym_3',
-        householdId: 'demo-household',
-        memberId: 'fam_papa',
-        memberCallName: 'Papa',
-        symptomTag: 'Morning Dizziness',
-        originalMessage: 'Subah BP goli ke baad thoda halka chakkar tha',
-        source: 'whatsapp_text',
-        severity: 'mild',
-        loggedAt: '2026-12-15T09:10:00.000Z',
-        displayTime: '15 Dec, 9:10 AM',
-      },
-    ];
-
     const buildSummary = (entries: SymptomLogEntry[], forMemberId: string) => {
       const m = familyMembers.find((f) => f.id === forMemberId);
       const who = m ? m.callName : 'family';
@@ -480,15 +364,15 @@ export const HealthV1Screen: React.FC = () => {
         if (!mounted) return;
         const scoped =
           selectedMember === 'all'
-            ? FALLBACK_SYMPTOMS
-            : FALLBACK_SYMPTOMS.filter((e) => e.memberId === selectedMember);
+            ? contextSymptoms
+            : contextSymptoms.filter((e) => e.memberId === selectedMember);
         setSymptomEntries(scoped);
         setSymptomSummary(buildSummary(scoped, selectedMember));
       });
     return () => {
       mounted = false;
     };
-  }, [selectedMember, familyMembers]);
+  }, [selectedMember, familyMembers, contextSymptoms]);
 
   const effectiveRecords = apiLive && apiRecords !== null ? apiRecords : prescriptions;
 
@@ -514,7 +398,12 @@ export const HealthV1Screen: React.FC = () => {
   const [uploadOpen, setUploadOpen] = useState(false);
   const [uploadStep, setUploadStep] = useState<1 | 2>(1);
   const [recCategory, setRecCategory] = useState<RecordCategory>('Prescription');
-  const [recMemberId, setRecMemberId] = useState<string>(familyMembers[0]?.id || 'fam_papa');
+  const [recMemberId, setRecMemberId] = useState<string>(familyMembers[0]?.id || '');
+  useEffect(() => {
+    if (!recMemberId && familyMembers[0]?.id) {
+      setRecMemberId(familyMembers[0].id);
+    }
+  }, [familyMembers, recMemberId]);
   const [recFiles, setRecFiles] = useState<RxFileAttachment[]>([
     { id: 'init-f1', name: 'Record_Page_1.jpg', pages: 1, type: 'Photo' },
   ]);
@@ -602,7 +491,7 @@ export const HealthV1Screen: React.FC = () => {
     setUploadStep(1);
     setRecCategory('Prescription');
     setRecMemberId(
-      selectedMember !== 'all' ? selectedMember : familyMembers[0]?.id || 'fam_papa'
+      selectedMember !== 'all' ? selectedMember : familyMembers[0]?.id || ''
     );
     setRecFiles([{ id: `f-${Date.now()}`, name: 'Record_Scan_1.jpg', pages: 1, type: 'Photo' }]);
     setRecTitle('');
@@ -647,21 +536,6 @@ export const HealthV1Screen: React.FC = () => {
     setRecTargetId(rx.id);
     setDetailRx(null);
     setUploadOpen(true);
-  };
-
-  const applyPreset = (p: RecordPreset) => {
-    setRecCategory(p.category);
-    setRecTitle(p.title);
-    setRecDoctor(p.doctor);
-    setRecSpecialty(p.specialty);
-    setRecFiles(p.files.map((f, i) => ({ ...f, id: `${f.id}-${Date.now()}-${i}` })));
-    setRecExtracted(p.extractedMeds);
-    setRecNote(p.overrideNote);
-    setRecTargetId(null);
-    if (p.id === 'preset-cardio-followup' || p.id === 'preset-cross-doc') {
-      setRecMemberId('fam_papa');
-    }
-    setRecMode(p.id === 'preset-cross-doc' ? 'keep_both' : 'override');
   };
 
   const addMockFile = (type: 'PDF' | 'Photo') => {
@@ -720,7 +594,7 @@ export const HealthV1Screen: React.FC = () => {
     if (!clean) return;
     addMedicine({
       memberId:
-        selectedMember !== 'all' ? selectedMember : familyMembers[0]?.id || 'fam_papa',
+        selectedMember !== 'all' ? selectedMember : familyMembers[0]?.id || '',
       name: clean,
       shortLabel: clean,
       dosage: medDosage.trim() || 'As prescribed',
@@ -731,10 +605,10 @@ export const HealthV1Screen: React.FC = () => {
         medStore === 'tata_1mg'
           ? `https://www.1mg.com/search/all?name=${encodeURIComponent(clean)}`
           : `https://www.amazon.in/s?k=${encodeURIComponent(clean)}`,
-      price: 120,
-      mrp: 140,
+      price: 0,
+      mrp: 0,
       refillInDays: 14,
-      packLabel: 'Strip of 15',
+      packLabel: '1 pack',
     });
     setMedName('');
     setAddMedOpen(false);
@@ -1304,27 +1178,6 @@ export const HealthV1Screen: React.FC = () => {
                 </>
               ) : (
                 <>
-                  {__DEV__ ? (
-                    <>
-                      <Text style={styles.miniLbl}>QUICK SAMPLE PRESETS</Text>
-                      <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        contentContainerStyle={{ gap: 6 }}
-                      >
-                        {UPLOAD_PRESETS.map((p) => (
-                          <Pressable
-                            key={p.id}
-                            onPress={() => applyPreset(p)}
-                            style={styles.presetPill}
-                          >
-                            <Text style={styles.presetText}>{p.label}</Text>
-                          </Pressable>
-                        ))}
-                      </ScrollView>
-                    </>
-                  ) : null}
-
                   <TextInput
                     value={recTitle}
                     onChangeText={setRecTitle}
@@ -1882,7 +1735,7 @@ export const HealthV1Screen: React.FC = () => {
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                     <Ionicons name="warning" size={14} color="#D97706" />
                     <Text style={{ fontSize: 11, fontWeight: '800', color: '#B45309', letterSpacing: 0.6 }}>
-                      FOOD &amp; RX CHECKS
+                      {APP_CONFIG.engines.brainName.toUpperCase()} · FOOD &amp; RX INFO
                     </Text>
                   </View>
                   {doctorPackAlerts.map((a, idx) => (
@@ -1904,7 +1757,7 @@ export const HealthV1Screen: React.FC = () => {
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1 }}>
                       <Ionicons name="sparkles" size={14} color="#B45309" />
                       <Text style={{ fontSize: 11, fontWeight: '800', color: '#92400E', letterSpacing: 0.5 }}>
-                        EXACT-SALT GENERICS TO ASK
+                        {APP_CONFIG.engines.pillName.toUpperCase()} · SAME-SALT OPTIONS TO ASK
                       </Text>
                     </View>
                     <Pressable
@@ -1966,7 +1819,7 @@ export const HealthV1Screen: React.FC = () => {
               </View>
 
               <Text style={{ fontSize: 11, color: '#64748B', textAlign: 'center', lineHeight: 15, paddingHorizontal: 8 }}>
-                Discussion prompts only — never a diagnosis or automatic prescription change.
+                {APP_CONFIG.engines.brainName} ({APP_CONFIG.engines.brainSubtitle}): data-backed summary of your saved records &amp; labels only — not medical advice or expert guidance.
               </Text>
             </ScrollView>
 
@@ -2137,6 +1990,11 @@ export const HealthV1Screen: React.FC = () => {
           dosage: m.dosage,
           timing: m.timing,
         }))}
+        referencePrices={Object.fromEntries(
+          doctorPackMeds
+            .filter((m) => m.price > 0)
+            .map((m) => [m.name.toLowerCase(), m.price])
+        )}
       />
     </ScreenContainer>
   );

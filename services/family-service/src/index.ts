@@ -4,23 +4,26 @@ import {
   createDatabaseAdapter,
   createServiceApp,
   generateId,
+  idempotencyMiddleware,
   okResponse,
   requireHouseholdAuth,
   startService,
-} from '@famly/service-core';
-import type {
-  CareRule,
-  FamilyMember,
-  HouseholdBill,
-  HouseholdCoordinator,
-  HouseholdInvite,
-  PublicShareRecord,
-  UtilityAccount,
-} from '@famly/shared';
+} from '@app/service-core';
+import {
+  getBrandConfig,
+  type CareRule,
+  type FamilyMember,
+  type HouseholdBill,
+  type HouseholdCoordinator,
+  type HouseholdInvite,
+  type PublicShareRecord,
+  type UtilityAccount,
+} from '@app/shared';
 
-const SERVICE_NAME = 'famly-family-service';
+const brand = getBrandConfig();
+const SERVICE_NAME = `${brand.servicePrefix}-family-service`;
 const PORT = Number(process.env.PORT || 8081);
-const PROJECT_ID = process.env.GCP_PROJECT_ID || 'famly-app-2026';
+const PROJECT_ID = brand.projectId;
 
 const memberDb = createDatabaseAdapter<FamilyMember>();
 const ruleDb = createDatabaseAdapter<CareRule>();
@@ -57,6 +60,7 @@ function generateInviteCode(): string {
 }
 
 const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
+app.use(idempotencyMiddleware({ serviceName: SERVICE_NAME }));
 
 app.get('/v1/family', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;

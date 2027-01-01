@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import Svg, { Rect } from 'react-native-svg';
+import { APP_CONFIG } from '../services/apiClient';
 import { createQrMatrix } from '../services/qrMatrix';
 
 interface QrCodeSvgProps {
@@ -21,7 +22,7 @@ export const QrCodeSvg: React.FC<QrCodeSvgProps> = ({
     try {
       return createQrMatrix(value);
     } catch {
-      return createQrMatrix('https://famlynest.app');
+      return createQrMatrix(APP_CONFIG.webOrigin);
     }
   }, [value]);
 

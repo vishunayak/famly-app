@@ -7,7 +7,7 @@ let sharedFirestore: Firestore | null = null;
 function getFirestoreClient(): Firestore {
   if (!sharedFirestore) {
     sharedFirestore = new Firestore({
-      projectId: process.env.GCP_PROJECT_ID || 'famly-app-2026',
+      projectId: process.env.GCP_PROJECT_ID || 'care-app-2026',
     });
   }
   return sharedFirestore;

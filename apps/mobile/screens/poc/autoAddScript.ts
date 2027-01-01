@@ -222,7 +222,7 @@ export const buildAutoAddScript = (
         reasonParts.push('Blocked keyword: ' + blockedKeywords.join(', '));
       }
       if (!priceOk && detectedPrice !== null) {
-        reasonParts.push('Price ₹' + detectedPrice + ' vs FamlyNest Est. ₹' + expectedPrice);
+        reasonParts.push('Price ₹' + detectedPrice + ' vs Est. ₹' + expectedPrice);
       }
       if (score < 70 && pageTitle.length > 0) {
         reasonParts.push('Match score ' + score + '/100');
@@ -383,16 +383,16 @@ export const buildAutoAddScript = (
         scrollNode.scrollIntoView({ behavior: 'smooth', block: 'center' });
       } catch (e) {}
 
-      var styleId = 'famly-copilot-pulse-style';
+      var styleId = 'care-copilot-pulse-style';
       if (!document.getElementById(styleId)) {
         var st = document.createElement('style');
         st.id = styleId;
-        st.textContent = '@keyframes famlyPulse { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,0.75); } 70% { box-shadow: 0 0 0 10px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } } .famly-pulse-target { outline: 3px solid #10B981 !important; outline-offset: 2px !important; animation: famlyPulse 1.3s ease-out infinite !important; border-radius: 6px !important; }';
+        st.textContent = '@keyframes carePulse { 0% { box-shadow: 0 0 0 0 rgba(16,185,129,0.75); } 70% { box-shadow: 0 0 0 10px rgba(16,185,129,0); } 100% { box-shadow: 0 0 0 0 rgba(16,185,129,0); } } .care-pulse-target { outline: 3px solid #10B981 !important; outline-offset: 2px !important; animation: carePulse 1.3s ease-out infinite !important; border-radius: 6px !important; }';
         (document.head || document.documentElement).appendChild(st);
       }
 
       var visualNode = (target.tagName === 'INPUT' && target.closest && target.closest('.a-button')) || target;
-      visualNode.classList.add('famly-pulse-target');
+      visualNode.classList.add('care-pulse-target');
 
       // Step 1: Set exact requested quantity BEFORE clicking Add to Cart (both <select> and hidden <input name="quantity"> inside target.form!)
       var trySetSelectQty = function () {
@@ -513,7 +513,7 @@ export const buildAutoAddScript = (
           });
           setTimeout(function () {
             try {
-              visualNode.classList.remove('famly-pulse-target');
+              visualNode.classList.remove('care-pulse-target');
             } catch (e) {}
           }, 2200);
         };
@@ -571,8 +571,8 @@ true;
 export const buildManualAddObserverScript = (): string => `
 (function () {
   try {
-    if (window.__famlyCartObserverActive) return true;
-    window.__famlyCartObserverActive = true;
+    if (window.__careCartObserverActive) return true;
+    window.__careCartObserverActive = true;
 
     var readCartCount = function () {
       var el = document.querySelector('#nav-cart-count, [data-testid="cart-count"], .nav-cart-count, [class*="cartCount" i], [class*="CartCount" i]');
@@ -621,7 +621,7 @@ export const buildManualAddObserverScript = (): string => `
     var timer = setInterval(check, 600);
     setTimeout(function () {
       clearInterval(timer);
-      window.__famlyCartObserverActive = false;
+      window.__careCartObserverActive = false;
     }, 90000);
   } catch (e) {}
 })();

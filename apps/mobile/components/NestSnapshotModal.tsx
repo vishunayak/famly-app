@@ -11,7 +11,7 @@ import {
 import * as Clipboard from 'expo-clipboard';
 import { Ionicons } from '@expo/vector-icons';
 import { useApp } from '../context/AppContext';
-import { useFamlyV1 } from '../context/FamlyV1Context';
+import { useHousehold } from '../context/HouseholdContext';
 import { APP_CONFIG, apiClient } from '../services/apiClient';
 import {
   buildNestSnapshotPayload,
@@ -31,7 +31,7 @@ export const NestSnapshotModal: React.FC<NestSnapshotModalProps> = ({
   onClose,
 }) => {
   const { showToast } = useApp();
-  const { medicines, voiceNotes, bills, orderHistory, familyMembers } = useFamlyV1();
+  const { medicines, voiceNotes, bills, orderHistory, familyMembers } = useHousehold();
   const [token, setToken] = useState<string>(() => generateShareToken());
   const [copied, setCopied] = useState(false);
 

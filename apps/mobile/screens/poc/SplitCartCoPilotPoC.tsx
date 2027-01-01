@@ -983,7 +983,7 @@ export const SplitCartCoPilotPoC: React.FC = () => {
                         variant="outline"
                         fullWidth
                         onPress={() =>
-                          openLiveUrl(entries[0].offer.exactUrl, `famly_${platKey}`)
+                          openLiveUrl(entries[0].offer.exactUrl, `care_${platKey}`)
                         }
                       />
                     )}

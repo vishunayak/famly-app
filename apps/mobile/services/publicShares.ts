@@ -1,4 +1,4 @@
-import type { HouseholdBill, PublicShareKind } from '@famly/shared';
+import { getBrandConfig, type HouseholdBill, type PublicShareKind } from '@app/shared';
 
 const TOKEN_ALPHABET = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -23,7 +23,7 @@ export function generateShareToken(length = 24): string {
   return out;
 }
 
-export function buildPublicShareUrl(kind: PublicShareKind, token: string, baseDomain = 'https://famlynest.app'): string {
+export function buildPublicShareUrl(kind: PublicShareKind, token: string, baseDomain = getBrandConfig().webOrigin): string {
   const cleanBase = baseDomain.replace(/\/+$/, '');
   const seg = kind === 'er_qr' ? 'er' : kind === 'doctor_brief' ? 'brief' : 'nest';
   return `${cleanBase}/${seg}/${encodeURIComponent(token)}`;

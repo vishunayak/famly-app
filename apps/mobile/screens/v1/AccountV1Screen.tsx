@@ -16,10 +16,10 @@ import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { CareRule } from '@famly/shared';
+import type { CareRule } from '@app/shared';
 import { MainTabParamList } from '../../types';
 import { APP_CONFIG, apiClient } from '../../services/apiClient';
-import { useFamlyV1 } from '../../context/FamlyV1Context';
+import { useHousehold } from '../../context/HouseholdContext';
 import {
   buildCoordinatorInviteMessage,
   calculateShareAmountInr,
@@ -31,21 +31,6 @@ import { Header } from '../../components/Header';
 import { ScreenHero } from '../../components/ui/ScreenHero';
 import { AttributionChip, resolveAttributionTone } from '../../components/AttributionChip';
 import { COLORS, GRADIENTS, RADIUS, SHADOWS } from '../../theme/colors';
-
-const DEFAULT_REFINEMENTS = [
-  { id: 'rule_low_sodium', label: 'Low Sodium', description: 'Prefer low-sodium staples for BP care', active: true },
-  { id: 'rule_diabetic_friendly', label: 'Diabetic Friendly', description: 'Swap refined sugar for low-GI picks', active: true },
-  { id: 'rule_pure_veg', label: 'Pure Veg', description: 'Filter out non-veg recommendations', active: false },
-  { id: 'rule_regional', label: 'Regional Staples', description: 'Prioritize local home-style brands', active: true },
-];
-
-const DEFAULT_PLATFORMS = [
-  { key: 'tata_1mg', name: 'Tata 1mg', category: 'Medicines', mode: 'hybrid', connected: true },
-  { key: 'amazon_pharmacy', name: 'Amazon', category: 'Pharmacy, Fresh & Daily', mode: 'direct', connected: true },
-  { key: 'firstclub', name: 'FirstClub', category: 'Daily Groceries', mode: 'cached', connected: true },
-  { key: 'blinkit', name: 'Blinkit', category: 'Quick Groceries', mode: 'direct', connected: false },
-  { key: 'zepto', name: 'Zepto', category: 'Quick Groceries', mode: 'direct', connected: false },
-];
 
 export const AccountV1Screen: React.FC = () => {
   const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList>>();
@@ -65,7 +50,7 @@ export const AccountV1Screen: React.FC = () => {
     monthlyCareBudgetInr,
     setMonthlyCareBudgetInr,
     joinNestWithInviteCode,
-  } = useFamlyV1();
+  } = useHousehold();
   const [inviteFormOpen, setInviteFormOpen] = useState(false);
   const [inviteName, setInviteName] = useState('');
   const [invitePhone, setInvitePhone] = useState('');
@@ -82,10 +67,10 @@ export const AccountV1Screen: React.FC = () => {
   const shareValidation = validatePlannedShares(coordinators);
   const planBreakdown = computeCoordinatorPlanBreakdown(coordinators, monthlyCareBudgetInr);
   const planById = new Map(planBreakdown.map((b) => [b.id, b]));
-  const [rules, setRules] = useState<Array<{ id: string; label: string; description: string; active: boolean }>>(
-    DEFAULT_REFINEMENTS
-  );
-  const [platforms, setPlatforms] = useState(DEFAULT_PLATFORMS);
+  const [rules, setRules] = useState<Array<{ id: string; label: string; description: string; active: boolean }>>([]);
+  const [platforms, setPlatforms] = useState<
+    Array<{ key: string; name: string; category: string; mode: string; connected: boolean }>
+  >([]);
   const [showAddPlatform, setShowAddPlatform] = useState(false);
   const [apiConnected, setApiConnected] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');

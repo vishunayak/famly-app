@@ -1,6 +1,6 @@
 /**
  * Compact, zero-dependency QR Code matrix generator (ISO/IEC 18004, Byte mode, ECC Level M).
- * Supports Versions 1–6 (up to 106 UTF-8 bytes — comfortably holds https://famlynest.app/er/<token>).
+ * Supports Versions 1–6 (up to 106 UTF-8 bytes — comfortably holds https://<app-domain>/er/<token>).
  * Renders identically via react-native-svg on iOS, Android, and Web and inside printable HTML cards.
  */
 

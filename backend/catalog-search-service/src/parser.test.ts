@@ -102,3 +102,27 @@ test('parseQueryWithExtractor prefers LLM result and falls back cleanly on error
   assert.equal(empty.intents.length, 1);
   assert.equal(empty.intents[0].canonicalQuery, 'Fresh Curd (Dahi)');
 });
+
+test('brand-agnostic compound tags & chronic generic catalog evaluate accurately', async () => {
+  const { buildValidationCatalogItems } = await import('../../shared/src');
+  const { evaluateDietaryAndClinicalFlags, isExactSaltSwapMatch } = await import('./ruleMatcher');
+
+  const items = buildValidationCatalogItems();
+  const coldact = items.find((i) => i.id === 'med-coldact-otc')!;
+  const digene = items.find((i) => i.id === 'med-digene-antacid')!;
+  const coconut = items.find((i) => i.id === 'groc-coconut-water')!;
+  const atorva = items.find((i) => i.id === 'med-atorva-10')!;
+  const glycomet = items.find((i) => i.id === 'med-glycomet-gp1')!;
+
+  const coldFlags = evaluateDietaryAndClinicalFlags(coldact, ['low_sodium'], ['BP / Hypertension']);
+  assert.ok(coldFlags.some((f) => /decongestant/i.test(f)));
+
+  const digeneFlags = evaluateDietaryAndClinicalFlags(digene, [], ['Thyroid']);
+  assert.ok(digeneFlags.some((f) => /4 hours/i.test(f)));
+
+  const cocoFlags = evaluateDietaryAndClinicalFlags(coconut, [], ['Kidney / Potassium']);
+  assert.ok(cocoFlags.some((f) => /potassium/i.test(f)));
+
+  assert.equal(isExactSaltSwapMatch(atorva), true);
+  assert.equal(isExactSaltSwapMatch(glycomet), true);
+});

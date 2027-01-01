@@ -6,8 +6,8 @@ import {
   okResponse,
   requireHouseholdAuth,
   startService,
-} from '@famly/service-core';
-import { getBrandConfig } from '@famly/shared';
+} from '@app/service-core';
+import { getBrandConfig } from '@app/shared';
 
 const brand = getBrandConfig();
 const SERVICE_NAME = `${brand.servicePrefix}-onboarding-service`;

@@ -77,26 +77,52 @@ export function evaluateDietaryAndClinicalFlags(
     condLower.some((c) => c.includes('diabet') || c.includes('sugar') || c.includes('hba1c')) ||
     rulesLower.some((r) => r.includes('diabet') || r.includes('sugar'));
   const hasCholesterol = condLower.some((c) => c.includes('cholesterol') || c.includes('lipid') || c.includes('heart'));
+  const hasThyroid = condLower.some((c) => c.includes('thyroid') || c.includes('tsh'));
+  const hasKidneyOrPotassium = condLower.some(
+    (c) => c.includes('kidney') || c.includes('egfr') || c.includes('potassium')
+  );
+
+  const compounds = new Set([...(item.compound_tags || []), ...(item.nutrient_tags || [])]);
 
   if (item.category === 'grocery') {
-    if (hasLowIron && item.dietary_tags.includes('iron_rich')) {
-      flags.push('Good pairing for Low Iron');
+    if (hasLowIron && (item.dietary_tags.includes('iron_rich') || compounds.has('iron_rich'))) {
+      flags.push('Info: Iron-rich pick aligned with Low Iron note');
     }
     if (hasBp && (item.dietary_tags.includes('low_sodium') || item.dietary_tags.includes('bp_friendly'))) {
-      flags.push('Matches BP / Low Sodium rule');
+      flags.push('Matches BP / Low Sodium preference');
     }
     if (hasDiabetes && item.dietary_tags.includes('diabetic_friendly')) {
-      flags.push('Diabetic-friendly pick');
+      flags.push('Matches low-sugar / low-GI preference');
     }
     if (hasCholesterol && (item.dietary_tags.includes('cholesterol_friendly') || item.dietary_tags.includes('heart_friendly'))) {
-      flags.push('Supports heart & cholesterol care');
+      flags.push('Aligns with heart & lipid preference');
+    }
+    if ((hasBp || hasKidneyOrPotassium) && compounds.has('high_potassium')) {
+      flags.push('Info note: Contains potassium — confirm with doctor if taking BP/kidney meds');
+    }
+    if (hasDiabetes && (compounds.has('high_gi') || compounds.has('refined_sugar'))) {
+      flags.push('Info note: Higher glycemic/sugar content — check label against diabetes preference');
+    }
+    if (hasBp && compounds.has('high_sodium')) {
+      flags.push('Info note: Higher sodium content — check label against low-sodium preference');
     }
   }
 
-  if (item.category === 'medicine' && item.generic_alternative) {
-    flags.push(
-      `Same-salt alternative available (${item.generic_alternative.salt_composition}) — save ~₹${item.generic_alternative.savings_estimate_inr} (requires confirmation)`
-    );
+  if (item.category === 'medicine') {
+    if (hasBp && compounds.has('decongestant')) {
+      flags.push('Info note: Contains decongestant — check BP suitability with pharmacist/doctor');
+    }
+    if (hasThyroid && (compounds.has('antacid_cation') || compounds.has('calcium_rich'))) {
+      flags.push('Timing note: Separate calcium/antacids ~4 hours from thyroid dose');
+    }
+    if ((hasBp || hasKidneyOrPotassium) && compounds.has('nsaid')) {
+      flags.push('Info note: OTC NSAID painkiller — confirm suitability with doctor');
+    }
+    if (item.generic_alternative) {
+      flags.push(
+        `Same-salt price reference (${item.generic_alternative.salt_composition}) — est. savings ~₹${item.generic_alternative.savings_estimate_inr} (confirm with doctor)`
+      );
+    }
   }
 
   return flags;

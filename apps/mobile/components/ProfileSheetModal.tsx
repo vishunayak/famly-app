@@ -21,8 +21,8 @@ import {
   FamilyLanguage,
   RelationTag,
   SUPPORTED_FAMILY_LANGUAGES,
-  useFamlyV1,
-} from '../context/FamlyV1Context';
+  useHousehold,
+} from '../context/HouseholdContext';
 import { Card } from './Card';
 import { Badge } from './Badge';
 import { Button } from './Button';
@@ -74,7 +74,7 @@ export const ProfileSheetModal: React.FC = () => {
     preferredStores,
     togglePreferredStore,
     replayOnboarding,
-  } = useFamlyV1();
+  } = useHousehold();
 
   const [editingMe, setEditingMe] = useState(false);
   const [addingMember, setAddingMember] = useState(false);
@@ -183,7 +183,7 @@ export const ProfileSheetModal: React.FC = () => {
                 </View>
                 <View style={{ flex: 1 }}>
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                    <Text style={styles.meName}>{activeCoordinator.name || childName.trim() || 'Arjun'}</Text>
+                    <Text style={styles.meName}>{activeCoordinator.name || childName.trim() || 'Coordinator'}</Text>
                     <View
                       style={{
                         paddingHorizontal: 6,

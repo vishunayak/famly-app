@@ -12,6 +12,7 @@ export interface AuthedRequest extends Request {
   userId?: string;
   coordinatorId?: string;
   coordinatorName?: string;
+  requestId?: string;
 }
 
 export function logInfo(service: string, message: string, meta: Record<string, unknown> = {}) {
@@ -47,11 +48,30 @@ export function createServiceApp(config: ServiceConfig): Express {
         }
         return cb(null, false);
       },
+      allowedHeaders: [
+        'Content-Type',
+        'Authorization',
+        'Idempotency-Key',
+        'X-Idempotency-Key',
+        'X-Household-Id',
+        'X-Coordinator-Id',
+        'X-Coordinator-Name',
+        'X-Request-Id',
+        'X-Correlation-Id',
+      ],
+      exposedHeaders: ['Idempotency-Key', 'Idempotency-Replayed', 'X-Request-Id', 'Retry-After'],
     })
   );
 
-  // Security headers
-  app.use((_req: Request, res: Response, next: NextFunction) => {
+  // Request correlation ID + security headers
+  app.use((req: AuthedRequest, res: Response, next: NextFunction) => {
+    const incomingId = req.header('x-request-id') || req.header('x-correlation-id');
+    const requestId =
+      typeof incomingId === 'string' && incomingId.trim()
+        ? incomingId.trim().slice(0, 64)
+        : generateId('req');
+    req.requestId = requestId;
+    res.setHeader('X-Request-Id', requestId);
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -195,3 +215,6 @@ export * from './ports';
 export * from './memoryDb';
 export * from './firestoreDb';
 export * from './auditLog';
+export * from './idempotency';
+export * from './queueBrokers';
+export * from './asyncQueue';

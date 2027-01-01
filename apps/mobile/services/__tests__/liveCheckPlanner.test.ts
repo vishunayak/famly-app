@@ -133,3 +133,27 @@ test('buildLiveCheckPlan falls back to Amazon Pharmacy when Tata 1mg is not serv
   assert.equal(amazonRec?.evidenceNote, '5 previous checks');
   assert.ok(plan.skippedStores.some((s) => s.platform === 'tata1mg'));
 });
+
+test('buildLiveCheckPlan falls back to Blinkit/Zepto/FirstClub when Amazon Now is not serviceable', () => {
+  const res = makeSearch([
+    {
+      intent: { raw: 'palak', type: 'grocery', canonicalQuery: 'Fresh Spinach', qty: '500g' },
+      matched: true,
+      catalogItem: { id: 'g1', canonicalName: 'Fresh Spinach', category: 'grocery', saltComposition: null, packSize: '500g', dietaryTags: [] },
+      smartSwapSuggestion: null,
+      dietaryFlags: [],
+      platformResults: [
+        makePr({ platform: 'amazon_now', status: 'not_serviceable' }),
+        makePr({ platform: 'blinkit', status: 'ok' }),
+        makePr({ platform: 'zepto', status: 'ok' }),
+      ],
+      fallbackSearchUrls: {},
+      needsDiscovery: false,
+    },
+  ]);
+
+  const plan = buildLiveCheckPlan(res);
+  assert.equal(plan.tasks.length, 1);
+  assert.equal(plan.tasks[0].platform, 'blinkit');
+  assert.ok(plan.skippedStores.some((s) => s.platform === 'amazon_now'));
+});

@@ -18,10 +18,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import type { BillCategory, HouseholdBill, UtilityAccount } from '@famly/shared';
+import type { BillCategory, HouseholdBill, UtilityAccount } from '@app/shared';
 import { MainTabParamList } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { useFamlyV1 } from '../../context/FamlyV1Context';
+import { useHousehold } from '../../context/HouseholdContext';
 import { APP_CONFIG } from '../../services/apiClient';
 import {
   buildOfficialGasWhatsAppUrl,
@@ -46,21 +46,6 @@ import { COLORS, GRADIENTS, RADIUS, SHADOWS } from '../../theme/colors';
 
 type BillsSegment = 'upcoming' | 'accounts' | 'history';
 type SheetMode = 'add' | 'scan';
-
-const SAMPLE_SMS_OPTIONS = [
-  {
-    label: 'BESCOM Electricity',
-    text: 'BESCOM Bill for Account ID 4920184712: Amt Rs. 1,850 due on 05 Jan 2027. Pay before due date.',
-  },
-  {
-    label: 'Indane LPG Gas',
-    text: 'Indane Gas refill reminder for LPG ID 7210948271. Estimated Rs 903.',
-  },
-  {
-    label: 'ACT Broadband',
-    text: 'ACT Fibernet bill of INR 1,178 due by 12 Jan 2027. Account No. 10293847.',
-  },
-];
 
 const ALL_CATEGORIES: BillCategory[] = [
   'electricity',
@@ -113,7 +98,7 @@ export const BillsV1Screen: React.FC = () => {
     parentPinCode,
     coordinators,
     activeCoordinator,
-  } = useFamlyV1();
+  } = useHousehold();
 
   const [segment, setSegment] = useState<BillsSegment>('upcoming');
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -944,25 +929,6 @@ export const BillsV1Screen: React.FC = () => {
                       Paste a utility SMS or message below to auto-fill provider, consumer ID, amount, and due date.
                     </Text>
                   </View>
-
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    contentContainerStyle={{ gap: 6 }}
-                  >
-                    {SAMPLE_SMS_OPTIONS.map((s) => (
-                      <Pressable
-                        key={s.label}
-                        onPress={() => {
-                          setRawScanText(s.text);
-                          handleRunScan(s.text);
-                        }}
-                        style={styles.samplePill}
-                      >
-                        <Text style={styles.samplePillText}>Sample: {s.label}</Text>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
 
                   <TextInput
                     value={rawScanText}

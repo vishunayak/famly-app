@@ -1,4 +1,4 @@
-import type { BillActionType, BillCategory, UtilityAccount } from '@famly/shared';
+import type { BillActionType, BillCategory, UtilityAccount } from '@app/shared';
 
 export interface BillProviderDef {
   key: string;

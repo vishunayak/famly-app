@@ -46,7 +46,7 @@ function getFirestore(): FirestoreLike | null {
     const { Firestore } = require('@google-cloud/firestore') as {
       Firestore: new (opts: { projectId: string }) => FirestoreLike;
     };
-    const projectId = process.env.GCP_PROJECT_ID || 'famly-app-2026';
+    const projectId = process.env.GCP_PROJECT_ID || 'care-app-2026';
     firestoreClient = new Firestore({ projectId });
     return firestoreClient;
   } catch (err) {

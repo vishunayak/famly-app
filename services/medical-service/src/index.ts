@@ -1,29 +1,37 @@
 import { Response } from 'express';
 import {
   AuthedRequest,
+  createAsyncQueue,
   createDatabaseAdapter,
   createServiceApp,
   generateId,
+  idempotencyMiddleware,
   listAuditEvents,
+  mountQueueAdminRoutes,
+  NonRetryableJobError,
   okResponse,
+  QUEUE_TOPICS,
   recordAuditEvent,
   requireHouseholdAuth,
+  runIdempotent,
   startService,
-} from '@famly/service-core';
-import type {
-  EmergencySummary,
-  ExtractedMedicine,
-  MedicalRecord,
-  RecordConflictCheck,
-  RecordParseRequest,
-  RecordParseResponse,
-  SignedUploadResponse,
-  SymptomLogEntry,
-} from '@famly/shared';
+} from '@app/service-core';
+import {
+  getBrandConfig,
+  type EmergencySummary,
+  type ExtractedMedicine,
+  type MedicalRecord,
+  type RecordConflictCheck,
+  type RecordParseRequest,
+  type RecordParseResponse,
+  type SignedUploadResponse,
+  type SymptomLogEntry,
+} from '@app/shared';
 
-const SERVICE_NAME = 'famly-medical-service';
+const brand = getBrandConfig();
+const SERVICE_NAME = `${brand.servicePrefix}-medical-service`;
 const PORT = Number(process.env.PORT || 8082);
-const PROJECT_ID = process.env.GCP_PROJECT_ID || 'famly-app-2026';
+const PROJECT_ID = brand.projectId;
 
 const db = createDatabaseAdapter<MedicalRecord>();
 const symptomDb = createDatabaseAdapter<SymptomLogEntry>();
@@ -52,45 +60,14 @@ function extractMedsHeuristic(text: string): ExtractedMedicine[] {
 }
 
 const app = createServiceApp({ serviceName: SERVICE_NAME, port: PORT, projectId: PROJECT_ID });
+const idem = idempotencyMiddleware({ serviceName: SERVICE_NAME });
 
-app.get('/v1/records', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
-  const householdId = req.householdId!;
-  const memberId = typeof req.query.memberId === 'string' ? req.query.memberId : undefined;
-  const records = await db.list(collectionPath(householdId), memberId ? { memberId } : undefined);
-  okResponse(res, SERVICE_NAME, { householdId, records });
-});
-
-app.post('/v1/records/signed-upload', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
-  const fileName = String(req.body?.fileName || 'record.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
-  const memberId = String(req.body?.memberId || 'unknown');
-  const storagePath = `households/${req.householdId}/members/${memberId}/${Date.now()}_${fileName}`;
-  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-
-  const payload: SignedUploadResponse = {
-    storagePath,
-    uploadUrl: process.env.GCS_BUCKET
-      ? `https://storage.googleapis.com/${process.env.GCS_BUCKET}/${storagePath}?placeholder=sign-with-gcs-sdk`
-      : `http://localhost:${PORT}/v1/records/mock-upload/${encodeURIComponent(storagePath)}`,
-    expiresAt,
-    provider: process.env.GCS_BUCKET ? 'gcs' : 'local-mock',
-  };
-
-  recordAuditEvent({
-    householdId: req.householdId!,
-    actorId: req.userId || req.householdId!,
-    service: SERVICE_NAME,
-    action: 'record.upload_url_created',
-    resourceType: 'medical_file',
-    resourceId: storagePath,
-  });
-
-  okResponse(res, SERVICE_NAME, payload);
-});
-
-app.post('/v1/records/parse', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
-  const householdId = req.householdId!;
+async function executeRecordParse(
+  householdId: string,
+  actorId: string,
+  body: Partial<RecordParseRequest>
+): Promise<RecordParseResponse> {
   const col = collectionPath(householdId);
-  const body = (req.body || {}) as Partial<RecordParseRequest>;
   const existing = await db.list(col);
 
   const memberId = body.memberId || 'unknown';
@@ -152,12 +129,140 @@ app.post('/v1/records/parse', requireHouseholdAuth, async (req: AuthedRequest, r
     aiProvider: process.env.GEMINI_API_KEY ? 'gemini' : 'heuristic-fallback',
   };
 
-  recordAuditEvent({ householdId, actorId: req.userId || householdId, service: SERVICE_NAME, action: 'record.parsed', resourceType: 'medical_record', resourceId: record.id });
+  recordAuditEvent({
+    householdId,
+    actorId,
+    service: SERVICE_NAME,
+    action: 'record.parsed',
+    resourceType: 'medical_record',
+    resourceId: record.id,
+  });
   if (conflicting) {
-    recordAuditEvent({ householdId, actorId: req.userId || householdId, service: SERVICE_NAME, action: 'record.superseded', resourceType: 'medical_record', resourceId: conflicting.id });
+    recordAuditEvent({
+      householdId,
+      actorId,
+      service: SERVICE_NAME,
+      action: 'record.superseded',
+      resourceType: 'medical_record',
+      resourceId: conflicting.id,
+    });
   }
 
+  return response;
+}
+
+const medicalQueue = createAsyncQueue({
+  serviceName: SERVICE_NAME,
+  jobsCollection: 'medical_queue_jobs',
+  dlqCollection: 'medical_queue_dlq',
+  maxConcurrency: 3,
+  defaultMaxAttempts: 5,
+  defaultBackoffBaseMs: 600,
+});
+
+medicalQueue.registerHandler<
+  { householdId: string; actorId: string; body: Partial<RecordParseRequest> },
+  RecordParseResponse
+>(QUEUE_TOPICS.MEDICAL_RECORD_PARSE, async (job) => {
+  if (!job.payload?.householdId) {
+    throw new NonRetryableJobError('Missing householdId on medical parse job');
+  }
+  const { result } = await runIdempotent({
+    scopeKey: `med_parse_${job.idempotencyKey || job.id}`,
+    serviceName: SERVICE_NAME,
+    householdId: job.payload.householdId,
+    fn: () => executeRecordParse(job.payload.householdId, job.payload.actorId, job.payload.body),
+  });
+  return result;
+});
+medicalQueue.startWorker();
+
+mountQueueAdminRoutes(app, '/v1/records/queue', medicalQueue, SERVICE_NAME);
+
+app.get('/v1/records', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const memberId = typeof req.query.memberId === 'string' ? req.query.memberId : undefined;
+  const records = await db.list(collectionPath(householdId), memberId ? { memberId } : undefined);
+  okResponse(res, SERVICE_NAME, { householdId, records });
+});
+
+app.post('/v1/records/signed-upload', requireHouseholdAuth, (req: AuthedRequest, res: Response) => {
+  const fileName = String(req.body?.fileName || 'record.pdf').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const memberId = String(req.body?.memberId || 'unknown');
+  const storagePath = `households/${req.householdId}/members/${memberId}/${Date.now()}_${fileName}`;
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+  const payload: SignedUploadResponse = {
+    storagePath,
+    uploadUrl: process.env.GCS_BUCKET
+      ? `https://storage.googleapis.com/${process.env.GCS_BUCKET}/${storagePath}?placeholder=sign-with-gcs-sdk`
+      : `http://localhost:${PORT}/v1/records/mock-upload/${encodeURIComponent(storagePath)}`,
+    expiresAt,
+    provider: process.env.GCS_BUCKET ? 'gcs' : 'local-mock',
+  };
+
+  recordAuditEvent({
+    householdId: req.householdId!,
+    actorId: req.userId || req.householdId!,
+    service: SERVICE_NAME,
+    action: 'record.upload_url_created',
+    resourceType: 'medical_file',
+    resourceId: storagePath,
+  });
+
+  okResponse(res, SERVICE_NAME, payload);
+});
+
+app.post('/v1/records/parse', requireHouseholdAuth, idem, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const body = (req.body || {}) as Partial<RecordParseRequest>;
+  const asyncMode = String(req.query.async || '').toLowerCase() === 'true';
+
+  if (asyncMode) {
+    const reqIdemKey = req.header('idempotency-key') || req.header('x-idempotency-key') || undefined;
+    const enq = await medicalQueue.enqueue(
+      QUEUE_TOPICS.MEDICAL_RECORD_PARSE,
+      { householdId, actorId: req.userId || householdId, body },
+      { householdId, idempotencyKey: reqIdemKey, priority: 'high', maxAttempts: 5 }
+    );
+    okResponse(
+      res,
+      SERVICE_NAME,
+      {
+        jobId: enq.jobId,
+        status: enq.status,
+        deduplicated: enq.deduplicated,
+        statusUrl: `/v1/records/queue/jobs/${enq.jobId}`,
+      },
+      202
+    );
+    return;
+  }
+
+  const response = await executeRecordParse(householdId, req.userId || householdId, body);
   okResponse(res, SERVICE_NAME, response, 201);
+});
+
+app.post('/v1/records/parse-async', requireHouseholdAuth, idem, async (req: AuthedRequest, res: Response) => {
+  const householdId = req.householdId!;
+  const body = (req.body || {}) as Partial<RecordParseRequest>;
+  const reqIdemKey = req.header('idempotency-key') || req.header('x-idempotency-key') || undefined;
+  const enq = await medicalQueue.enqueue(
+    QUEUE_TOPICS.MEDICAL_RECORD_PARSE,
+    { householdId, actorId: req.userId || householdId, body },
+    { householdId, idempotencyKey: reqIdemKey, priority: 'high', maxAttempts: 5 }
+  );
+  okResponse(
+    res,
+    SERVICE_NAME,
+    {
+      jobId: enq.jobId,
+      status: enq.status,
+      deduplicated: enq.deduplicated,
+      statusUrl: `/v1/records/queue/jobs/${enq.jobId}`,
+    },
+    202
+  );
 });
 
 app.patch('/v1/records/:recordId', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
@@ -199,7 +304,7 @@ app.get('/v1/records/symptoms', requireHouseholdAuth, async (req: AuthedRequest,
   okResponse(res, SERVICE_NAME, { householdId, summary, entries });
 });
 
-app.post('/v1/records/symptoms', requireHouseholdAuth, async (req: AuthedRequest, res: Response) => {
+app.post('/v1/records/symptoms', requireHouseholdAuth, idem, async (req: AuthedRequest, res: Response) => {
   const householdId = req.householdId!;
   const entry: SymptomLogEntry = {
     id: generateId('sym'),

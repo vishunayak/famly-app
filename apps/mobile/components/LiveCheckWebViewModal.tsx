@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { APP_CONFIG } from '../services/apiClient';
 import {
   ActivityIndicator,
   Linking,
@@ -103,7 +104,7 @@ export const LiveCheckWebViewModal: React.FC<LiveCheckWebViewModalProps> = ({
   const [pauseMessage, setPauseMessage] = useState<string | null>(null);
   const [showBrowser, setShowBrowser] = useState(false);
   const [confirmedPin, setConfirmedPin] = useState<string | null>(null);
-  const [statusLine, setStatusLine] = useState('Starting FamlyNest Agent…');
+  const [statusLine, setStatusLine] = useState(`Starting ${APP_CONFIG.engines.agentName}…`);
   const [logSteps, setLogSteps] = useState<AgentLogStep[]>([]);
   const [results, setResults] = useState<LiveCheckResultItem[]>([]);
   const [pinCopied, setPinCopied] = useState(false);
@@ -360,7 +361,7 @@ export const LiveCheckWebViewModal: React.FC<LiveCheckWebViewModalProps> = ({
           </Pressable>
           <View style={{ flex: 1, alignItems: 'center' }}>
             <Text style={styles.title}>
-              {stage === 'done' ? 'Verified Results' : 'FamlyNest Live Agent'}
+              {stage === 'done' ? 'Verified Results' : `${APP_CONFIG.engines.agentName} Price Engine`}
             </Text>
             <Text style={styles.subtitle} numberOfLines={1}>
               {stage === 'done'
@@ -434,7 +435,7 @@ export const LiveCheckWebViewModal: React.FC<LiveCheckWebViewModalProps> = ({
               <View style={styles.infoNote}>
                 <Ionicons name="information-circle-outline" size={16} color="#0369A1" />
                 <Text style={styles.infoNoteText}>
-                  Amazon Now is app-only on mobile web for {pincode}, so FamlyNest checked Amazon Fresh / standard Amazon automatically instead.
+                  Amazon Now is app-only on mobile web for {pincode}, so {APP_CONFIG.appName} checked Amazon Fresh / standard Amazon automatically instead.
                 </Text>
                 <Pressable
                   onPress={() => Linking.openURL('https://www.amazon.in/alm/storefront?almBrandId=ctnow').catch(() => undefined)}
@@ -531,7 +532,7 @@ export const LiveCheckWebViewModal: React.FC<LiveCheckWebViewModalProps> = ({
                   </View>
                   <Text style={styles.webCardTitle}>Live Agent runs natively on iOS / Android</Text>
                   <Text style={styles.webCardSub}>
-                    Desktop browsers block embedded {currentTask.platformLabel} sessions. On Expo Go, FamlyNest automatically checks login, switches to PIN {pincode}, falls back from Amazon Now → Fresh if needed, and reads real prices.
+                    Desktop browsers block embedded {currentTask.platformLabel} sessions. On Expo Go, {APP_CONFIG.appName} automatically checks login, switches to PIN {pincode}, falls back from Amazon Now → Fresh if needed, and reads real prices.
                   </Text>
                   <Pressable
                     onPress={() => Linking.openURL(activeUrl || currentTask.searchUrl).catch(() => undefined)}
@@ -737,7 +738,7 @@ export const LiveCheckWebViewModal: React.FC<LiveCheckWebViewModalProps> = ({
                   <PlatformLogo platformKey={currentTask.platform} size={52} />
                   <Text style={styles.curtainTitle}>{statusLine}</Text>
                   <Text style={styles.curtainSub}>
-                    FamlyNest is checking your connected store session calmly — it will pause and show the page only if a login or address tap is needed.
+                    {APP_CONFIG.appName} is checking your connected store session calmly — it will pause and show the page only if a login or address tap is needed.
                   </Text>
 
                   <View style={styles.logCard}>

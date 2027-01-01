@@ -14,6 +14,8 @@ param(
   [string]$AdapterMode = "mock",
   [switch]$SkipInstall,
   [switch]$SkipValidation,
+  [switch]$SkipTestData,
+  [switch]$RestartEmulators,
   [switch]$EnableCronSync,
   [switch]$StartExpo,
   [switch]$OpenUI
@@ -30,6 +32,8 @@ if (-not (Test-Path $scriptPath)) {
   -AdapterMode $AdapterMode `
   -SkipInstall:$SkipInstall `
   -SkipValidation:$SkipValidation `
+  -SkipTestData:$SkipTestData `
+  -RestartEmulators:$RestartEmulators `
   -EnableCronSync:$EnableCronSync `
   -StartExpo:$StartExpo `
   -OpenUI:$OpenUI

@@ -1,5 +1,6 @@
-import type {
-  ApiResponse,
+import {
+  getBrandConfig,
+  type ApiResponse,
   CareRule,
   EmergencySummary,
   FamilyMember,
@@ -17,11 +18,18 @@ import type {
   SymptomLogEntry,
   UtilityAccount,
   VoiceParseRequest,
-} from '@famly/shared';
+} from '@app/shared';
+
+const BRAND = getBrandConfig();
 
 export const APP_CONFIG = {
-  appName: process.env.EXPO_PUBLIC_APP_NAME || 'FamlyNest',
-  appSlug: process.env.EXPO_PUBLIC_APP_SLUG || 'famlynest',
+  appName: BRAND.appName,
+  wordmarkLeading: BRAND.wordmarkLeading,
+  wordmarkAccent: BRAND.wordmarkAccent,
+  appSlug: BRAND.appSlug,
+  webOrigin: BRAND.webOrigin,
+  tagline: BRAND.tagline,
+  engines: BRAND.engines,
   apiBaseUrl: process.env.EXPO_PUBLIC_API_BASE_URL || 'http://localhost:8080',
 };
 
@@ -127,17 +135,34 @@ export interface CatalogSearchHealthResponse {
   }>;
 }
 
+function createClientIdempotencyKey(prefix: string): string {
+  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 async function request<T>(
   path: string,
   options: RequestInit & {
     householdId?: string;
     coordinatorId?: string;
     coordinatorName?: string;
+    idempotencyKey?: string;
     idToken?: string;
     timeoutMs?: number;
   } = {}
 ): Promise<T> {
-  const { householdId, coordinatorId, coordinatorName, idToken, headers, timeoutMs = 2000, ...rest } = options;
+  const {
+    householdId,
+    coordinatorId,
+    coordinatorName,
+    idempotencyKey,
+    idToken,
+    headers,
+    timeoutMs = 2500,
+    ...rest
+  } = options;
+  const method = String(rest.method || 'GET').toUpperCase();
+  const effectiveIdemKey =
+    idempotencyKey || (method === 'POST' ? createClientIdempotencyKey('req') : undefined);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
@@ -147,6 +172,7 @@ async function request<T>(
       signal: controller.signal,
       headers: {
         'content-type': 'application/json',
+        ...(effectiveIdemKey ? { 'idempotency-key': effectiveIdemKey } : {}),
         ...(householdId ? { 'x-household-id': householdId } : {}),
         ...(coordinatorId ? { 'x-coordinator-id': coordinatorId } : {}),
         ...(coordinatorName ? { 'x-coordinator-name': coordinatorName } : {}),
@@ -238,7 +264,12 @@ export const apiClient = {
   listBills: (householdId?: string) =>
     request<{ householdId: string; bills: HouseholdBill[] }>('/v1/bills', { householdId }),
   createBill: (bill: Partial<HouseholdBill>, householdId?: string) =>
-    request<HouseholdBill>('/v1/bills', { method: 'POST', body: JSON.stringify(bill), householdId }),
+    request<HouseholdBill>('/v1/bills', {
+      method: 'POST',
+      body: JSON.stringify(bill),
+      householdId,
+      idempotencyKey: bill.id ? `bill_${bill.id}` : undefined,
+    }),
   updateBill: (billId: string, patch: Partial<HouseholdBill>, householdId?: string) =>
     request<HouseholdBill>(`/v1/bills/${encodeURIComponent(billId)}`, {
       method: 'PATCH',
@@ -259,6 +290,7 @@ export const apiClient = {
       method: 'POST',
       body: JSON.stringify(account),
       householdId,
+      idempotencyKey: account.id ? `uacc_${account.id}` : undefined,
     }),
   updateUtilityAccount: (
     accountId: string,
@@ -309,6 +341,21 @@ export const apiClient = {
       body: JSON.stringify(payload),
       householdId,
     }),
+  parseRecordAsync: (payload: RecordParseRequest, householdId?: string, idempotencyKey?: string) =>
+    request<{ jobId: string; status: string; deduplicated: boolean; statusUrl: string }>(
+      '/v1/records/parse-async',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+        householdId,
+        idempotencyKey,
+      }
+    ),
+  getRecordJob: (jobId: string, householdId?: string) =>
+    request<{ job: Record<string, unknown> }>(
+      `/v1/records/queue/jobs/${encodeURIComponent(jobId)}`,
+      { householdId }
+    ),
   updateRecord: (recordId: string, patch: Partial<MedicalRecord>, householdId?: string) =>
     request<MedicalRecord>(`/v1/records/${encodeURIComponent(recordId)}`, {
       method: 'PATCH',
@@ -504,4 +551,110 @@ export const apiClient = {
       method: 'POST',
       householdId,
     }),
+
+  // Dedicated 360 Care Brain microservice (:8093 -> /v1/brain/*)
+  evaluateCartWithBrain: (
+    payload: {
+      items: Array<{
+        itemId?: string;
+        name: string;
+        category: 'Medicine' | 'Grocery' | 'medicine' | 'grocery';
+        forMemberName?: string | null;
+      }>;
+      context: Record<string, unknown>;
+    },
+    householdId?: string
+  ) =>
+    request<{
+      householdId: string;
+      evaluations: unknown[];
+      labMarkers: unknown[];
+      contextReminders: unknown[];
+      unknownItemsForFlywheel: string[];
+      disclaimer: string;
+    }>('/v1/brain/evaluate-cart', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      householdId,
+    }),
+
+  extractProductTagsWithBrain: (
+    payload: { productName: string; category?: 'medicine' | 'grocery'; rawLabelText?: string },
+    householdId?: string
+  ) =>
+    request<{
+      provider: 'gemini' | 'knowledge-graph';
+      extraction: { tags: string[]; confidence: number; reasoning: string };
+      disclaimer: string;
+    }>('/v1/brain/extract-tags', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      householdId,
+    }),
+
+  // Dedicated Cost Engine microservice (:8094 -> /v1/cost/*)
+  optimizeCartCost: (
+    payload: { items: unknown[]; minSplitSavingsThresholdInr?: number },
+    householdId?: string
+  ) =>
+    request<{
+      householdId: string;
+      plan: unknown;
+      calibratedThresholdInr: number;
+    }>('/v1/cost/optimize-cart', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      householdId,
+    }),
+
+  listExpandedGenerics: (memberId?: string, householdId?: string) =>
+    request<{
+      alternatives: Array<GenericSaltAlternative & { confirmedByDoctor?: boolean }>;
+      disclaimer: string;
+    }>(`/v1/cost/generics${memberId ? `?memberId=${encodeURIComponent(memberId)}` : ''}`, {
+      householdId,
+    }),
+
+  // Dedicated Hybrid Flywheel microservice (:8095 -> /v1/flywheel/*)
+  recordFlywheelEvent: (
+    payload: {
+      eventType: string;
+      clientEventId?: string;
+      memberId?: string | null;
+      payload?: Record<string, unknown>;
+    },
+    householdId?: string
+  ) =>
+    request<{
+      mode?: 'async_queued' | 'sync';
+      queuedCount?: number;
+      deduplicatedCount?: number;
+      processedCount?: number;
+      calibration?: Record<string, unknown>;
+    }>('/v1/flywheel/events', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      householdId,
+      idempotencyKey: payload.clientEventId ? `fw_${payload.clientEventId}` : undefined,
+    }),
+
+  getQueuesHealth: () =>
+    request<{
+      totals: { queued: number; processing: number; completed: number; dead_letter: number; dlqCount: number };
+      queues: Array<{ service: string; reachable: boolean; status: number; stats: Record<string, unknown> | null }>;
+    }>('/v1/queues/health'),
+
+  getFlywheelCalibration: (householdId?: string) =>
+    request<{
+      householdId: string;
+      calibration: Record<string, unknown>;
+      recentEventsCount: number;
+    }>('/v1/flywheel/calibration', { householdId }),
+
+  getFlywheelPromotions: () =>
+    request<{
+      pendingCandidates: unknown[];
+      activePromotedRules: unknown[];
+      calibratedStoreFees: unknown[];
+    }>('/v1/flywheel/promotions'),
 };

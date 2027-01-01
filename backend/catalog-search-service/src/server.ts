@@ -61,8 +61,12 @@ app.use(express.json({ limit: '512kb' }));
 
 app.use((req: Request, res: Response, next) => {
   res.setHeader('Access-Control-Allow-Origin', process.env.CORS_ORIGIN || '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type,Authorization,Idempotency-Key,X-Idempotency-Key,X-Request-Id'
+  );
+  res.setHeader('Access-Control-Expose-Headers', 'Idempotency-Key,Idempotency-Replayed');
   if (req.method === 'OPTIONS') {
     res.sendStatus(204);
     return;
@@ -648,27 +652,53 @@ app.get('/api/v1/orders', async (req: Request, res: Response) => {
 app.post('/api/v1/orders', async (req: Request, res: Response) => {
   const body = (req.body || {}) as Partial<PlacedOrderRecord> & { householdKey?: string };
   const householdKey = sanitizeHouseholdKey(body.householdKey || body.household_key);
+  const idemKey = String(req.header('idempotency-key') || req.header('x-idempotency-key') || '').trim();
+  const safeIdemId = idemKey
+    ? `ord_idem_${idemKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)}`
+    : '';
   const now = new Date().toISOString();
-  const order: PlacedOrderRecord = {
-    id: typeof body.id === 'string' && body.id.trim() ? body.id.trim() : `ord_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
-    household_key: householdKey,
-    title: String(body.title || 'Verified Order').slice(0, 120),
-    store_key: String(body.store_key || 'unknown'),
-    stores: Array.isArray(body.stores) ? body.stores.map(String) : [],
-    total: Number.isFinite(Number(body.total)) ? Number(body.total) : 0,
-    saved: Number.isFinite(Number(body.saved)) ? Number(body.saved) : 0,
-    item_count: Number.isFinite(Number(body.item_count)) ? Number(body.item_count) : 0,
-    external_order_id: body.external_order_id ?? null,
-    confirmed_via: body.confirmed_via ?? null,
-    pincode: body.pincode ?? null,
-    date: String(body.date || 'Today'),
-    month_key: String(body.month_key || new Date().toLocaleString('en-US', { month: 'short' })),
-    items: Array.isArray(body.items) ? body.items.slice(0, 100) : [],
-    created_at: body.created_at || now,
-  };
+  const orderId =
+    safeIdemId ||
+    (typeof body.id === 'string' && body.id.trim()
+      ? body.id.trim()
+      : `ord_${Date.now()}_${Math.floor(Math.random() * 1000)}`);
+
   try {
     const repo = new FirestoreCatalogRepository(getEmulatorFirestore());
+    if (idemKey) {
+      const existingOrders = await repo.listOrderRecords(householdKey);
+      const existing = existingOrders.find((o) => o.id === orderId);
+      if (existing) {
+        res.setHeader('Idempotency-Key', idemKey);
+        res.setHeader('Idempotency-Replayed', 'true');
+        res.status(200).json({ ok: true, data: existing, replayed: true });
+        return;
+      }
+    }
+
+    const order: PlacedOrderRecord = {
+      id: orderId,
+      household_key: householdKey,
+      title: String(body.title || 'Verified Order').slice(0, 120),
+      store_key: String(body.store_key || 'unknown'),
+      stores: Array.isArray(body.stores) ? body.stores.map(String) : [],
+      total: Number.isFinite(Number(body.total)) ? Number(body.total) : 0,
+      saved: Number.isFinite(Number(body.saved)) ? Number(body.saved) : 0,
+      item_count: Number.isFinite(Number(body.item_count)) ? Number(body.item_count) : 0,
+      external_order_id: body.external_order_id ?? null,
+      confirmed_via: body.confirmed_via ?? null,
+      pincode: body.pincode ?? null,
+      date: String(body.date || 'Today'),
+      month_key: String(body.month_key || new Date().toLocaleString('en-US', { month: 'short' })),
+      items: Array.isArray(body.items) ? body.items.slice(0, 100) : [],
+      created_at: body.created_at || now,
+    };
+
     await repo.appendOrderRecord(order);
+    if (idemKey) {
+      res.setHeader('Idempotency-Key', idemKey);
+      res.setHeader('Idempotency-Replayed', 'false');
+    }
     res.status(201).json({ ok: true, data: order });
   } catch (err) {
     res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Order write failed' });

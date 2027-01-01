@@ -13,17 +13,18 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
-import type { GenericSaltAlternative, PantryGuardrail } from '@famly/shared';
+import type { GenericSaltAlternative, PantryGuardrail } from '@app/shared';
 import { Ionicons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { MainTabParamList } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { CartBasketItem, isCartItemOwnedBy, useFamlyV1 } from '../../context/FamlyV1Context';
+import { CartBasketItem, isCartItemOwnedBy, useHousehold } from '../../context/HouseholdContext';
 import {
   catalogApi,
   CatalogHealthResult,
@@ -44,17 +45,25 @@ import { buildLiveCheckPlan, type LiveCheckTask } from '../../services/liveCheck
 import { getStoreSession, resetStoreSession } from '../../services/storeSession';
 import {
   buildCareProfileSummary,
+  buildCartContextReminders,
   evaluateItemCareFit,
+  INFORMATION_ONLY_DISCLAIMER,
   type CareBadge,
   type CareSwapSuggestion,
 } from '../../services/careIntelligence';
 import {
+  analyzePackSizeValue,
   analyzeStoreSplitFeeRisk,
   buildBatchedGenericWhatsAppDraft,
   collectBatchedGenericMatches,
+  DEFAULT_STORE_POLICIES,
   formatRelativeAge,
+  isGenericConfirmedForMember,
   isPriceFresh,
+  optimizeSplitCart,
   parseUnitPrice,
+  resolveSwapPricePreview,
+  type OptimizableCartLine,
 } from '../../services/savingsIntelligence';
 import {
   formatMonthlyCareSpendWhatsApp,
@@ -82,17 +91,6 @@ const SEARCH_PLATFORM_LABELS: Record<CatalogPlatformKey, string> = {
   firstclub: 'FirstClub',
   zepto: 'Zepto',
 };
-
-const VALIDATION_PINCODES = [
-  { code: '560066', label: '560066 · BLR East' },
-  { code: '576107', label: '576107 · Udupi' },
-] as const;
-
-const SEARCH_SAMPLE_QUERIES = [
-  '2 kg palak, dahi, normal atta, salt, biscuits, Telma 40',
-  'Dolo 650, Ecosprin 75, Shelcal 500, rolled oats, flaxseeds',
-  'Ibuprofen 400, regular salt, dahi',
-];
 
 function mapSearchPlatformToStore(platform: CatalogPlatformKey): StoreKeyLocal {
   if (platform === 'tata1mg') return 'tata_1mg';
@@ -255,32 +253,6 @@ const StoreLogo: React.FC<{ storeKey: keyof typeof STORE_META; size?: number }> 
 type StoreKeyLocal = keyof typeof STORE_META;
 type CartTab = 'active' | 'requests' | 'history';
 
-function buildMultiStoreOffers(item: CartBasketItem) {
-  const activeUnit = item.swapApplied && item.swapOptionPrice ? item.swapOptionPrice : item.price;
-  const stores: StoreKeyLocal[] =
-    item.category === 'Medicine'
-      ? ['tata_1mg', 'amazon_pharmacy']
-      : ['firstclub', 'amazon_pharmacy'];
-
-  return stores
-    .map((store) => {
-      const price =
-        store === item.store
-          ? activeUnit
-          : Math.min(item.mrp, activeUnit + (store === 'amazon_pharmacy' ? 14 : 22));
-      const eta =
-        store === 'firstclub' ? '2 hrs' : store === 'tata_1mg' ? 'Same day' : 'Next day';
-      return {
-        store,
-        storeName: STORE_META[store].name,
-        price,
-        eta,
-        isBest: store === item.store,
-      };
-    })
-    .sort((a, b) => a.price - b.price);
-}
-
 function getPredictionDetails(item: CartBasketItem) {
   const storeName = STORE_META[item.store].name;
   const hasMatchSpec = Boolean(item.matchSpec && item.matchSpec.requiredGroups.length > 0);
@@ -316,88 +288,19 @@ function getProductContents(item: CartBasketItem): {
   summary: string;
   highlights: string[];
 } {
-  const lower = (item.swapApplied && item.swapOptionName ? item.swapOptionName : item.name).toLowerCase();
-  if (lower.includes('telma')) {
-    return {
-      summary: 'Telmisartan (40mg) • Rx Antihypertensive Tablet',
-      highlights: ['Strip of 15 tablets', 'Brand: Glenmark Pharmaceuticals', 'Schedule H (prescription required)'],
-    };
-  }
-  if (lower.includes('ecosprin')) {
-    return {
-      summary: 'Aspirin (75mg) • Gastro-resistant Tablet',
-      highlights: ['Strip of 14 tablets', 'Brand: USV Pvt Ltd', 'Take after meals as advised'],
-    };
-  }
-  if (lower.includes('shelcal')) {
-    return {
-      summary: 'Elemental Calcium (500mg) + Vitamin D3 (250 IU)',
-      highlights: ['Strip of 15 tablets', 'Brand: Torrent Pharma', 'Bone & calcium supplement'],
-    };
-  }
-  if (lower.includes('accu-chek') || lower.includes('strip')) {
-    return {
-      summary: '50 Blood Glucose Test Strips • Active Series',
-      highlights: ['Box of 50 strips', 'Brand: Roche Diabetes Care', 'Compatible with Accu-Chek Active meter'],
-    };
-  }
-  if (lower.includes('almond') && (lower.includes('yogurt') || lower.includes('curd'))) {
-    return {
-      summary: 'Almond milk base, live vegan cultures, unsweetened',
-      highlights: ['Dairy-free & lactose-free', 'Zero added sugar', 'Matches your No Curd preference'],
-    };
-  }
-  if (lower.includes('curd') || lower.includes('dahi')) {
-    return {
-      summary: 'Pasteurised toned cow milk, active lactic cultures',
-      highlights: ['400 g cup', 'Contains dairy & lactose', 'Flagged by your No Curd preference'],
-    };
-  }
-  if (lower.includes('gluten-free') && lower.includes('atta')) {
-    return {
-      summary: 'Jowar, bajra, ragi & besan multigrain blend (0% wheat)',
-      highlights: ['2 kg bag', 'Naturally gluten-free', 'Higher fibre & diabetic friendly'],
-    };
-  }
-  if (lower.includes('wheat atta') || lower.includes('normal atta')) {
-    return {
-      summary: '100% whole wheat chakki flour (contains gluten)',
-      highlights: ['2 kg bag', 'Contains gluten', 'Flagged by your Gluten-Free preference'],
-    };
-  }
-  if (lower.includes('khapli') || lower.includes('low-sodium')) {
-    return {
-      summary: 'Khapli wheat flour, cold-pressed oil, low sodium (<0.2g/100g)',
-      highlights: ['200 g pack', 'No refined maida', 'BP-friendly lower sodium profile'],
-    };
-  }
-  if (lower.includes('biscuit')) {
-    return {
-      summary: 'Refined wheat flour, vegetable oil, added salt (1.2g/100g)',
-      highlights: ['200 g pack', 'High sodium warning for BP care', 'Crisp savoury snack'],
-    };
-  }
-  if (lower.includes('methi') || lower.includes('palak')) {
-    return {
-      summary: 'Fresh leafy greens • Washed & sorted daily produce',
-      highlights: [item.packLabel, 'Source: FirstClub partner farms', 'Best consumed within 2–3 days'],
-    };
-  }
-  if (lower.includes('salt lite') || lower.includes('low sodium')) {
-    return {
-      summary: 'Iodised low-sodium salt (~15% less sodium than regular)',
-      highlights: ['1 kg pack', 'Brand: Tata Consumer Products', 'Recommended for BP management'],
-    };
-  }
-  if (lower.includes('milk')) {
-    return {
-      summary: 'Double toned fresh pasteurised milk (1.5% fat)',
-      highlights: ['1 L pack', 'No added preservatives', 'Keep refrigerated'],
-    };
+  const activeName = item.swapApplied && item.swapOptionName ? item.swapOptionName : item.name;
+  const storeName = item.subStoreLabel || STORE_META[item.store].name;
+  const highlights: string[] = [
+    item.packLabel || '1 unit',
+    `Store: ${storeName}`,
+    item.priceVerified ? 'Live store price verified' : 'Check live store price before checkout',
+  ];
+  if (item.forMemberName) {
+    highlights.push(`Attributed to: ${item.forMemberName}`);
   }
   return {
-    summary: `${item.category} item • ${item.packLabel}`,
-    highlights: [item.packLabel, `Listed on ${STORE_META[item.store].name}`],
+    summary: item.whySuggested || `${activeName} · ${item.category}`,
+    highlights,
   };
 }
 
@@ -434,7 +337,7 @@ export const CartV1Screen: React.FC = () => {
     rules,
     toggleRule,
     voiceNotes,
-    simulateIncomingVoiceNote,
+    syncVoiceNotesFromBackend,
     markVoiceNoteParsed,
     claimVoiceNote,
     cartBasket,
@@ -454,8 +357,16 @@ export const CartV1Screen: React.FC = () => {
     moveCartItemsToMe,
     medicines,
     prescriptions,
+    symptoms,
+    guardrails: contextGuardrails,
+    dismissGuardrail,
+    labMarkers,
+    flywheelCalibration,
+    promotedTagRules,
+    emitFlywheelEvent,
+    toggleDoctorConfirmedGeneric,
     parentPinCode,
-  } = useFamlyV1();
+  } = useHousehold();
 
   const navigation = useNavigation<BottomTabNavigationProp<MainTabParamList, 'CartTab'>>();
   const route = useRoute<RouteProp<MainTabParamList, 'CartTab'>>();
@@ -480,7 +391,9 @@ export const CartV1Screen: React.FC = () => {
   const [cacheOverview, setCacheOverview] = useState<CatalogOverviewResult | null>(null);
   const [compareHistory, setCompareHistory] = useState<Record<string, CatalogItemHistoryResult | null>>({});
   const [activeSourceNoteId, setActiveSourceNoteId] = useState<string | null>(null);
-  const [selectedPin, setSelectedPin] = useState<string>('560066');
+  const [selectedPin, setSelectedPin] = useState<string>(
+    () => familyMembers[0]?.pinCode || parentPinCode || ''
+  );
   const [pinOverridden, setPinOverridden] = useState(false);
   const [pinPickerOpen, setPinPickerOpen] = useState(false);
   const [pinHighlight, setPinHighlight] = useState(false);
@@ -490,7 +403,65 @@ export const CartV1Screen: React.FC = () => {
   >({});
   const pinInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const pinHighlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastSearchedPinRef = useRef<string>('560066');
+  const lastSearchedPinRef = useRef<string>(selectedPin);
+
+  useEffect(() => {
+    if (selectedPin || pinOverridden) return;
+    const inferred = familyMembers[0]?.pinCode || parentPinCode || '';
+    if (inferred) {
+      setSelectedPin(inferred);
+      lastSearchedPinRef.current = inferred;
+    }
+  }, [familyMembers, parentPinCode, selectedPin, pinOverridden]);
+
+  const savedPincodeOptions = useMemo(() => {
+    const byPin = new Map<string, string[]>();
+    familyMembers.forEach((m) => {
+      if (m.pinCode && /^\d{6}$/.test(m.pinCode)) {
+        const list = byPin.get(m.pinCode) || [];
+        list.push(m.callName);
+        byPin.set(m.pinCode, list);
+      }
+    });
+    if (parentPinCode && /^\d{6}$/.test(parentPinCode) && !byPin.has(parentPinCode)) {
+      byPin.set(parentPinCode, ['Home']);
+    }
+    Object.entries(searchHealth?.supportedPincodes || {}).forEach(([pin, cluster]) => {
+      if (/^\d{6}$/.test(pin) && !byPin.has(pin)) {
+        byPin.set(pin, [cluster]);
+      }
+    });
+    return Array.from(byPin.entries()).map(([code, labels]) => ({
+      code,
+      label: `${code} · ${labels.slice(0, 2).join(' & ')}`,
+    }));
+  }, [familyMembers, parentPinCode, searchHealth?.supportedPincodes]);
+
+  const quickSearchSuggestions = useMemo(() => {
+    const fromNotes = voiceNotes
+      .map((n) => n.transcript?.trim())
+      .filter((t): t is string => Boolean(t && t.length >= 4))
+      .slice(0, 3);
+    if (fromNotes.length > 0) return fromNotes;
+    if (medicines.length > 0) {
+      return [medicines.slice(0, 3).map((m) => m.name).join(', ')];
+    }
+    return [];
+  }, [voiceNotes, medicines]);
+
+  const getPinAreaLabel = (pin: string): string => {
+    const matchingMembers = familyMembers.filter((m) => m.pinCode === pin).map((m) => m.callName);
+    if (matchingMembers.length > 0) return matchingMembers.slice(0, 2).join(' & ');
+    const backendCluster = searchHealth?.supportedPincodes?.[pin];
+    if (backendCluster) return backendCluster;
+    return pin ? `PIN ${pin}` : 'Set PIN';
+  };
+
+  const resolveClusterForPin = (pin: string): string => {
+    const backendCluster = searchHealth?.supportedPincodes?.[pin];
+    if (backendCluster) return backendCluster;
+    return pin ? `pin-${pin}` : 'default';
+  };
   const [healthModalOpen, setHealthModalOpen] = useState(false);
   const [selectedSpendMonth, setSelectedSpendMonth] = useState<string | null>(null);
   const [assignMenuNoteId, setAssignMenuNoteId] = useState<string | null>(null);
@@ -548,12 +519,13 @@ export const CartV1Screen: React.FC = () => {
   const [swapCompareItem, setSwapCompareItem] = useState<CartBasketItem | null>(null);
   const [viewingNoteId, setViewingNoteId] = useState<string | null>(null);
   const [showAllVoiceHistory, setShowAllVoiceHistory] = useState(false);
+  const [insightsSheetTab, setInsightsSheetTab] = useState<'care' | 'split' | 'generics' | null>(null);
   const [liveCheckSession, setLiveCheckSession] = useState<{
     pincode: string;
     tasks: LiveCheckTask[];
   } | null>(null);
 
-  // Feature 1: Same-Salt Generic Smart Swap (comparison-service -> Firestore)
+  // Feature 1: Same-Salt Generic Smart Swap (hydrated strictly from backend cost-engine / Firestore)
   const [genericAlts, setGenericAlts] = useState<GenericSaltAlternative[]>([]);
   const [selectedGeneric, setSelectedGeneric] = useState<GenericSaltAlternative | null>(null);
   const [healthSwapSheet, setHealthSwapSheet] = useState<{
@@ -564,14 +536,25 @@ export const CartV1Screen: React.FC = () => {
     swap: CareSwapSuggestion;
   } | null>(null);
 
-  // Feature 2: Pantry-to-Health Auto-Guardrail (recommendation-service -> Firestore)
-  const [guardrails, setGuardrails] = useState<PantryGuardrail[]>([]);
+  // Feature 2: Pantry-to-Health Auto-Guardrail (hydrated live from HouseholdContext + backend)
+  const [localGuardrails, setLocalGuardrails] = useState<PantryGuardrail[]>([]);
+  const guardrails = contextGuardrails.length > 0 ? contextGuardrails : localGuardrails;
 
   useEffect(() => {
     return () => {
       if (pinHighlightTimerRef.current) clearTimeout(pinHighlightTimerRef.current);
     };
   }, []);
+
+  const resolveTargetMemberId = (targetLabel: string): string | null => {
+    const clean = targetLabel.trim().toLowerCase();
+    const matched = familyMembers.find(
+      (m) =>
+        m.callName.toLowerCase() === clean ||
+        m.fullName.toLowerCase() === clean
+    );
+    return matched ? matched.id : null;
+  };
 
   const careCtx = useMemo(
     () => ({
@@ -581,8 +564,25 @@ export const CartV1Screen: React.FC = () => {
       rules,
       guardrails,
       genericAlts,
+      symptoms,
+      records: prescriptions,
+      labMarkers,
+      promotedTagRules,
+      calibration: flywheelCalibration,
     }),
-    [onDemandFor, familyMembers, medicines, rules, guardrails, genericAlts]
+    [
+      onDemandFor,
+      familyMembers,
+      medicines,
+      rules,
+      guardrails,
+      genericAlts,
+      symptoms,
+      prescriptions,
+      labMarkers,
+      promotedTagRules,
+      flywheelCalibration,
+    ]
   );
 
   const activeCartCareCtx = useMemo(
@@ -592,8 +592,24 @@ export const CartV1Screen: React.FC = () => {
       rules,
       guardrails,
       genericAlts,
+      symptoms,
+      records: prescriptions,
+      labMarkers,
+      promotedTagRules,
+      calibration: flywheelCalibration,
     }),
-    [familyMembers, medicines, rules, guardrails, genericAlts]
+    [
+      familyMembers,
+      medicines,
+      rules,
+      guardrails,
+      genericAlts,
+      symptoms,
+      prescriptions,
+      labMarkers,
+      promotedTagRules,
+      flywheelCalibration,
+    ]
   );
 
   const careProfileSummary = useMemo(() => buildCareProfileSummary(careCtx), [careCtx]);
@@ -644,12 +660,29 @@ export const CartV1Screen: React.FC = () => {
   const applyInPlaceSearchSwap = (groupIndex: number, swap: CareSwapSuggestion) => {
     const prevGroup = searchResult?.results[groupIndex];
     const fromName = prevGroup?.catalogItem?.canonicalName || prevGroup?.intent.canonicalQuery || '';
+    const prevPrice =
+      prevGroup?.platformResults.find((p) => p.lastSeenPrice && p.lastSeenPrice > 0)
+        ?.lastSeenPrice ?? 0;
+    const swapPricePreview = resolveSwapPricePreview({
+      originalPrice: prevPrice,
+      targetName: swap.targetName,
+    });
     if (prevGroup && fromName) {
       setSwappedOrigins((prev) => ({
         ...prev,
         [groupIndex]: prev[groupIndex] || { prevGroup, fromName },
       }));
     }
+    emitFlywheelEvent(
+      'swap_accepted',
+      {
+        ruleKey: swap.filterLabel,
+        targetName: swap.targetName,
+        fromName,
+        safetyProtected: Boolean(swap.safetyProtected),
+      },
+      resolveTargetMemberId(onDemandFor)
+    );
     const queryEncoded = encodeURIComponent(swap.searchQuery || swap.targetName);
     setSearchResult((prev) => {
       if (!prev) return prev;
@@ -706,9 +739,9 @@ export const CartV1Screen: React.FC = () => {
           ),
           platformResults: g.platformResults.map((pr) => ({
             ...pr,
-            lastSeenPrice: null,
-            mrpPrice: null,
-            priceVerified: false,
+            lastSeenPrice: swapPricePreview.targetPriceInr,
+            mrpPrice: swapPricePreview.targetMrpInr,
+            priceVerified: swapPricePreview.targetPriceVerified,
             storeUrl: null,
             packLabel: null,
             subStore: null,
@@ -723,6 +756,21 @@ export const CartV1Screen: React.FC = () => {
   const undoInPlaceSearchSwap = (groupIndex: number) => {
     const origin = swappedOrigins[groupIndex];
     if (!origin) return;
+    const currentSwappedName =
+      searchResult?.results[groupIndex]?.catalogItem?.canonicalName ||
+      searchResult?.results[groupIndex]?.intent.canonicalQuery ||
+      '';
+    if (currentSwappedName) {
+      emitFlywheelEvent(
+        'swap_undone',
+        {
+          ruleKey: 'smart_list_swap',
+          targetName: currentSwappedName,
+          safetyProtected: false,
+        },
+        resolveTargetMemberId(onDemandFor)
+      );
+    }
     setSearchResult((prev) => {
       if (!prev) return prev;
       return {
@@ -794,7 +842,7 @@ export const CartV1Screen: React.FC = () => {
     return (
       <View style={styles.editorialProfileBlock}>
         <Text style={styles.editorialProfileKicker}>
-          ACTIVE CARE PROFILE · {(target?.callName || 'FAMILY').toUpperCase()}
+          {APP_CONFIG.engines.brainName.toUpperCase()} · {(target?.callName || 'FAMILY').toUpperCase()}
         </Text>
         <View style={styles.editorialProfileChipRow}>
           {primaryMed ? (
@@ -832,12 +880,12 @@ export const CartV1Screen: React.FC = () => {
           <View style={styles.editorialGoldEyebrow}>
             <Ionicons name="sparkles" size={11} color="#B45309" />
             <Text style={styles.editorialGoldEyebrowText}>
-              EXACT-SALT · NEVER AUTO-SWAPPED
+              {APP_CONFIG.engines.pillName.toUpperCase()} · EXACT-SALT · NEVER AUTO-SWAPPED
             </Text>
           </View>
-          <Text style={styles.editorialSheetTitle}>Doctor Consideration</Text>
+          <Text style={styles.editorialSheetTitle}>Same-Salt Price Reference</Text>
           <Text style={styles.editorialSheetSub}>
-            Only switched after your family doctor approves
+            Data-backed salt comparison · Never auto-swapped without doctor approval
           </Text>
         </View>
         <Pressable onPress={() => setSelectedGeneric(null)} hitSlop={8}>
@@ -872,16 +920,53 @@ export const CartV1Screen: React.FC = () => {
         </View>
 
         <View style={styles.editorialGoldCallout}>
-          <Text style={styles.editorialGoldCalloutKicker}>POTENTIAL MONTHLY COST SAVINGS</Text>
+          <Text style={styles.editorialGoldCalloutKicker}>ESTIMATED MONTHLY COST REFERENCE</Text>
           <Text style={styles.editorialGoldCalloutVal}>Save ~₹{gen.savingsInr}/mo</Text>
           <Text style={styles.editorialGoldCalloutSub}>
-            Prescriptions are never auto-swapped. Send a ready-made check to your doctor on WhatsApp first.
+            For information only — not medical advice. Prescriptions are never auto-swapped; check with your doctor on WhatsApp first.
           </Text>
         </View>
 
+        {(() => {
+          const targetMemId = resolveTargetMemberId(onDemandFor) || familyMembers[0]?.id || 'household';
+          const alreadyConfirmed = isGenericConfirmedForMember(gen, targetMemId, flywheelCalibration);
+          return (
+            <Pressable
+              onPress={() => {
+                toggleDoctorConfirmedGeneric(targetMemId, gen, !alreadyConfirmed);
+                showToast(
+                  !alreadyConfirmed
+                    ? `Remembered doctor confirmation for ${gen.saltComposition}`
+                    : `Cleared doctor confirmation note for ${gen.saltComposition}`,
+                  'success'
+                );
+              }}
+              style={[
+                styles.editorialSecondaryBtn,
+                {
+                  marginBottom: 8,
+                  borderColor: alreadyConfirmed ? '#059669' : '#CBD5E1',
+                  backgroundColor: alreadyConfirmed ? '#ECFDF5' : '#F8FAFC',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.editorialSecondaryBtnText,
+                  { color: alreadyConfirmed ? '#047857' : '#334155' },
+                ]}
+              >
+                {alreadyConfirmed
+                  ? '✓ Recorded: Doctor Confirmed Same-Salt (Tap to undo)'
+                  : 'Mark as Doctor-Confirmed for Future Refills'}
+              </Text>
+            </Pressable>
+          );
+        })()}
+
         <Pressable
           onPress={async () => {
-            const draft = `Hi Doctor, checking via ${APP_CONFIG.appName}: Papa is currently prescribed ${gen.brandedName} (${gen.saltComposition}, ₹${gen.brandedPriceInr}). Is it safe to switch to the exact same-salt generic ${gen.genericName} (${gen.genericManufacturer}, ₹${gen.genericPriceInr})?`;
+            const draft = `Hi Doctor, checking via ${APP_CONFIG.appName} (information check): ${onDemandFor === 'Myself' ? 'We are' : `${onDemandFor} is`} currently prescribed ${gen.brandedName} (${gen.saltComposition}, ₹${gen.brandedPriceInr}). Would the exact same-salt generic ${gen.genericName} (${gen.genericManufacturer}, ~₹${gen.genericPriceInr}) be okay on the next refill?`;
             await Clipboard.setStringAsync(draft).catch(() => undefined);
             const waUrl = `https://wa.me/?text=${encodeURIComponent(draft)}`;
             Linking.openURL(waUrl).catch(() => undefined);
@@ -909,6 +994,18 @@ export const CartV1Screen: React.FC = () => {
 
   const renderHealthSwapSheetBody = (sheet: NonNullable<typeof healthSwapSheet>) => {
     const isCaution = sheet.swap.tone === 'amber';
+    const currentItemPrice =
+      sheet.source === 'cart' && sheet.cartItemId
+        ? cartBasket.find((b) => b.id === sheet.cartItemId)?.price ?? 0
+        : sheet.source === 'search' && sheet.groupIndex !== undefined
+        ? searchResult?.results[sheet.groupIndex]?.platformResults.find(
+            (p) => p.lastSeenPrice && p.lastSeenPrice > 0
+          )?.lastSeenPrice ?? 0
+        : 0;
+    const swapPriceInfo = resolveSwapPricePreview({
+      originalPrice: currentItemPrice,
+      targetName: sheet.swap.targetName,
+    });
     return (
       <View style={[styles.swapSheetCard, styles.editorialSheetCard]}>
         <View style={styles.editorialSheetHandle} />
@@ -921,7 +1018,7 @@ export const CartV1Screen: React.FC = () => {
               ]}
             >
               <Ionicons
-                name={isCaution ? 'warning' : 'shield-checkmark'}
+                name={isCaution ? 'warning' : 'information-circle'}
                 size={11}
                 color={isCaution ? '#92400E' : '#047857'}
               />
@@ -931,11 +1028,13 @@ export const CartV1Screen: React.FC = () => {
                   { color: isCaution ? '#92400E' : '#047857' },
                 ]}
               >
-                {isCaution ? 'RX & PANTRY CAUTION · GUARD ON' : 'SMART HEALTH RECOMMENDATION'}
+                {isCaution
+                  ? `${APP_CONFIG.engines.brainName.toUpperCase()} · INGREDIENT INFO`
+                  : `${APP_CONFIG.engines.brainName.toUpperCase()} · PREFERENCE OPTION`}
               </Text>
             </View>
             <Text style={styles.editorialSheetTitle}>
-              {sheet.swap.tone === 'sky' ? 'Healthier Option' : 'Doctor-Safe Swap'}
+              {sheet.swap.tone === 'sky' ? 'Preference Option (Info Only)' : 'Preference Swap (Info Only)'}
             </Text>
             <Text style={styles.editorialSheetSub}>
               {sheet.swap.filterLabel} · Undo anytime · Rest of list stays intact
@@ -968,21 +1067,30 @@ export const CartV1Screen: React.FC = () => {
                 CURRENT
               </Text>
               <Text style={styles.editorialCmpName}>{sheet.currentName}</Text>
+              {currentItemPrice > 0 ? (
+                <Text style={styles.editorialCmpPrice}>₹{currentItemPrice}</Text>
+              ) : null}
               <Text
                 style={[
                   styles.editorialCmpBullet,
                   isCaution && { color: '#92400E' },
                 ]}
               >
-                {isCaution ? 'Flagged against active health profile' : 'Keep as originally entered'}
+                {isCaution ? 'Highlighted against saved care info' : 'Keep as originally entered'}
               </Text>
             </View>
             <View style={[styles.editorialCmpCol, styles.editorialCmpColRecommended]}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
                 <Ionicons name="checkmark-circle" size={13} color="#059669" />
-                <Text style={[styles.editorialCmpKicker, { color: '#047857' }]}>RECOMMENDED</Text>
+                <Text style={[styles.editorialCmpKicker, { color: '#047857' }]}>ALTERNATIVE</Text>
               </View>
               <Text style={styles.editorialCmpName}>{sheet.swap.targetName}</Text>
+              {swapPriceInfo.targetPriceInr ? (
+                <Text style={[styles.editorialCmpPrice, { color: '#047857' }]}>
+                  ~₹{swapPriceInfo.targetPriceInr}
+                  {swapPriceInfo.deltaLabel ? ` (${swapPriceInfo.deltaLabel})` : ''}
+                </Text>
+              ) : null}
               <Text style={[styles.editorialCmpBullet, { color: '#065F46' }]}>
                 {sheet.swap.filterLabel}
               </Text>
@@ -990,10 +1098,10 @@ export const CartV1Screen: React.FC = () => {
           </View>
 
           <View style={styles.editorialReasonBox}>
-            <Text style={styles.editorialReasonKicker}>WHY WE SUGGEST THIS</Text>
+            <Text style={styles.editorialReasonKicker}>WHY THIS IS HIGHLIGHTED</Text>
             <Text style={styles.editorialReasonText}>{sheet.swap.reason}</Text>
             <Text style={styles.editorialReasonHint}>
-              Only this item changes — you can undo anytime in 1 tap. Live prices refresh when you open stores.
+              {INFORMATION_ONLY_DISCLAIMER} Live store prices refresh when you check stores.
             </Text>
           </View>
 
@@ -1007,7 +1115,14 @@ export const CartV1Screen: React.FC = () => {
                   sheet.cartItemId,
                   sheet.swap.targetName,
                   sheet.swap.searchQuery || sheet.swap.targetName,
-                  `${sheet.swap.filterLabel} · Swapped from ${sheet.currentName}`
+                  `${sheet.swap.filterLabel} · Swapped from ${sheet.currentName}`,
+                  {
+                    price: swapPriceInfo.targetPriceInr,
+                    mrp: swapPriceInfo.targetMrpInr,
+                    priceVerified: swapPriceInfo.targetPriceVerified,
+                    ruleKey: sheet.swap.filterLabel,
+                    safetyProtected: sheet.swap.safetyProtected,
+                  }
                 );
                 showToast(`Updated item to ${sheet.swap.targetName} — check live price before checkout`, 'success');
               }
@@ -1017,12 +1132,23 @@ export const CartV1Screen: React.FC = () => {
           >
             <Ionicons name="checkmark-circle" size={18} color="#FFFFFF" />
             <Text style={styles.editorialPrimaryCtaText}>
-              Apply Safe Swap: {sheet.swap.targetName}
+              Apply Preference Swap: {sheet.swap.targetName}
             </Text>
           </Pressable>
 
           <Pressable
-            onPress={() => setHealthSwapSheet(null)}
+            onPress={() => {
+              emitFlywheelEvent(
+                'swap_dismissed',
+                {
+                  ruleKey: sheet.swap.filterLabel,
+                  targetName: sheet.swap.targetName,
+                  safetyProtected: Boolean(sheet.swap.safetyProtected),
+                },
+                resolveTargetMemberId(onDemandFor)
+              );
+              setHealthSwapSheet(null);
+            }}
             style={styles.editorialSecondaryBtn}
           >
             <Text style={styles.editorialSecondaryBtnText}>Keep {sheet.currentName}</Text>
@@ -1034,14 +1160,19 @@ export const CartV1Screen: React.FC = () => {
 
   useEffect(() => {
     apiClient
-      .listGenericSwaps()
-      .then((res) => setGenericAlts(res.alternatives || []))
-      .catch(() => setGenericAlts([]));
+      .listExpandedGenerics()
+      .then((res) => setGenericAlts((res.alternatives || []) as GenericSaltAlternative[]))
+      .catch(() => {
+        apiClient
+          .listGenericSwaps()
+          .then((res) => setGenericAlts((res.alternatives || []) as GenericSaltAlternative[]))
+          .catch(() => setGenericAlts([]));
+      });
 
     apiClient
       .listPantryGuardrails()
-      .then((res) => setGuardrails(res.guardrails || []))
-      .catch(() => setGuardrails([]));
+      .then((res) => setLocalGuardrails(res.guardrails || []))
+      .catch(() => setLocalGuardrails([]));
   }, []);
 
   // Load real cache overview whenever the Catalog Sync Health modal opens
@@ -1054,7 +1185,7 @@ export const CartV1Screen: React.FC = () => {
   useEffect(() => {
     if (!route.params?.pendingTranscript) return;
     const transcript = route.params.pendingTranscript;
-    const sender = route.params.targetMember || 'Papa';
+    const sender = route.params.targetMember || familyMembers[0]?.callName || 'Everyone';
     const notePin = getPinForTarget(sender);
     setOnDemandFor(sender);
     setSelectedPin(notePin);
@@ -1389,10 +1520,181 @@ export const CartV1Screen: React.FC = () => {
     () =>
       collectBatchedGenericMatches(
         activeItems.filter((i) => i.category === 'Medicine').map((i) => i.name),
-        genericAlts
+        genericAlts,
+        undefined,
+        flywheelCalibration
       ),
-    [activeItems, genericAlts]
+    [activeItems, genericAlts, flywheelCalibration]
   );
+
+  // Priority 3: Total Landed-Cost Single Store vs Split Cart Optimizer
+  const landedCostPlan = useMemo(() => {
+    const priced = activeItems.filter((i) => i.priceVerified !== false && i.price > 0);
+    if (priced.length === 0) return null;
+    const lines: OptimizableCartLine[] = priced.map((i) => {
+      const unitPrice = i.swapApplied && i.swapOptionPrice ? i.swapOptionPrice : i.price;
+      const quotes: OptimizableCartLine['quotes'] = {
+        [i.store]: {
+          storeKey: i.store,
+          priceInr: unitPrice,
+          mrpInr: i.mrp,
+          inStock: true,
+          priceVerified: true,
+          packLabel: i.packLabel,
+        },
+      };
+      // Include cached cross-store quotes if loaded in compareHistory
+      const hist = i.canonicalId ? compareHistory[i.canonicalId] : null;
+      (hist?.verifiedOffers || []).forEach((vo) => {
+        if (vo.last_seen_price && vo.last_seen_price > 0 && vo.in_stock !== false) {
+          const sk = mapSearchPlatformToStore(vo.platform);
+          if (!quotes[sk] || vo.last_seen_price < quotes[sk]!.priceInr) {
+            quotes[sk] = {
+              storeKey: sk,
+              priceInr: vo.last_seen_price,
+              mrpInr: vo.mrp_price ?? vo.last_seen_price,
+              inStock: true,
+              priceVerified: true,
+              packLabel: vo.pack_label || i.packLabel,
+            };
+          }
+        }
+      });
+      return {
+        itemId: i.id,
+        name: i.swapApplied && i.swapOptionName ? i.swapOptionName : i.name,
+        qty: i.qty,
+        currentStore: i.store,
+        quotes,
+      };
+    });
+    return optimizeSplitCart(lines, { calibration: flywheelCalibration });
+  }, [activeItems, compareHistory, flywheelCalibration]);
+
+  // Priority 4: Symptom & Lab Context Reminders (strictly informational)
+  const cartContextReminders = useMemo(() => {
+    if (activeItems.length === 0) return [];
+    const scopedMemberIds = new Set<string>();
+    let hasHouseholdWide = false;
+    activeItems.forEach((it) => {
+      if (it.forMemberId) {
+        scopedMemberIds.add(it.forMemberId);
+      } else if (!it.forMemberName || /^everyone$/i.test(it.forMemberName)) {
+        hasHouseholdWide = true;
+      }
+    });
+    if (hasHouseholdWide) {
+      familyMembers.forEach((m) => scopedMemberIds.add(m.id));
+    }
+    return buildCartContextReminders({
+      symptoms,
+      labMarkers,
+      medicines,
+      memberIdsInScope: scopedMemberIds,
+      cartItemNames: activeItems.map((i) => i.name),
+    });
+  }, [activeItems, familyMembers, symptoms, labMarkers, medicines]);
+
+  // Unified Cart Insights Summary (powers the clean 3-pill Smart Insights rail + 3-tab Drawer)
+  const cartInsightsSummary = useMemo(() => {
+    const toneRank: Record<CareBadge['tone'], number> = {
+      rose: 0,
+      amber: 1,
+      sky: 2,
+      teal: 3,
+      emerald: 4,
+    };
+
+    const careFindings: Array<{
+      item: CartBasketItem;
+      displayName: string;
+      memberLabel: string;
+      tone: CareBadge['tone'];
+      topBadgeLabel: string;
+      badges: CareBadge[];
+      whyNote: string;
+      swapSuggestion?: CareSwapSuggestion;
+    }> = [];
+
+    const packHints: Array<{
+      item: CartBasketItem;
+      displayName: string;
+      recommendedPackLabel: string;
+      estimatedMonthlySavingsPct: number;
+    }> = [];
+
+    activeItems.forEach((item) => {
+      const isSwapped = item.status === 'swapped' && item.swapApplied;
+      const displayName = isSwapped && item.swapOptionName ? item.swapOptionName : item.name;
+      const price = isSwapped && item.swapOptionPrice ? item.swapOptionPrice : item.price;
+      const memberLabel = item.forMemberName || 'Everyone';
+      const fit = evaluateItemCareFit(displayName, item.category, {
+        ...activeCartCareCtx,
+        targetName: memberLabel,
+      });
+
+      if (fit.badges.length > 0 || fit.whyNote) {
+        const sortedBadges = [...fit.badges].sort((a, b) => (toneRank[a.tone] ?? 9) - (toneRank[b.tone] ?? 9));
+        const top = sortedBadges[0];
+        careFindings.push({
+          item,
+          displayName,
+          memberLabel,
+          tone: top?.tone || 'emerald',
+          topBadgeLabel: top?.label || 'Saved Record Note',
+          badges: sortedBadges,
+          whyNote: fit.whyNote || '',
+          swapSuggestion: fit.swapSuggestion ?? undefined,
+        });
+      }
+
+      if (item.category === 'Medicine') {
+        const hint = analyzePackSizeValue(displayName, item.packLabel, price, item.priceVerified);
+        if (hint) {
+          packHints.push({
+            item,
+            displayName,
+            recommendedPackLabel: hint.recommendedPackLabel,
+            estimatedMonthlySavingsPct: hint.estimatedMonthlySavingsPct,
+          });
+        }
+      }
+    });
+
+    careFindings.sort((a, b) => (toneRank[a.tone] ?? 9) - (toneRank[b.tone] ?? 9));
+    const cautionFindings = careFindings.filter((f) => f.tone === 'rose' || f.tone === 'amber' || f.tone === 'sky');
+    const positiveFindings = careFindings.filter((f) => f.tone === 'emerald');
+
+    const medNames = activeItems
+      .filter((i) => i.category === 'Medicine')
+      .map((i) => (i.swapApplied && i.swapOptionName ? i.swapOptionName : i.name));
+    const primaryMedMemberId =
+      activeItems.find((i) => i.category === 'Medicine' && i.forMemberId)?.forMemberId ?? null;
+    const genericMatches = collectBatchedGenericMatches(
+      medNames,
+      genericAlts,
+      primaryMedMemberId,
+      flywheelCalibration
+    );
+    const totalGenericSavingsInr = genericMatches.reduce(
+      (sum, m) => sum + Math.max(0, m.alt.savingsInr),
+      0
+    );
+
+    return {
+      careFindings,
+      cautionFindings,
+      positiveFindings,
+      totalCareCount: cautionFindings.length + positiveFindings.length + cartContextReminders.length,
+      cautionCount: cautionFindings.length,
+      contextReminderCount: cartContextReminders.length,
+      positiveCount: positiveFindings.length,
+      packHints,
+      genericMatches,
+      totalGenericSavingsInr,
+      primaryMedMemberId,
+    };
+  }, [activeItems, activeCartCareCtx, cartContextReminders.length, genericAlts, flywheelCalibration]);
 
   // Strictly compute payable/MRP/savings across LIVE VERIFIED items only (no fake ₹0 or mock totals!)
   const verifiedActiveItems = useMemo(
@@ -1471,10 +1773,14 @@ export const CartV1Screen: React.FC = () => {
   const handleQueueCartOnly = () => {
     if (!searchResult) return;
     let queued = 0;
+    const targetMemberId = resolveTargetMemberId(onDemandFor);
     searchResult.results.forEach((group) => {
       const isMed = group.intent.type === 'medicine';
       const defaultStore: StoreKeyLocal = isMed ? 'tata_1mg' : 'amazon_now';
       const matchOffer = group.platformResults.find((p) => p.priceVerified && p.lastSeenPrice !== null);
+      const refOffer =
+        matchOffer ||
+        group.platformResults.find((p) => p.lastSeenPrice !== null && p.lastSeenPrice > 0);
       addResolvedCartItem({
         canonicalId: group.catalogItem?.id,
         sourceNoteId: activeSourceNoteId || undefined,
@@ -1484,13 +1790,15 @@ export const CartV1Screen: React.FC = () => {
         store: matchOffer ? mapSearchPlatformToStore(matchOffer.platform) : defaultStore,
         subStoreLabel: matchOffer?.subStore || null,
         confirmedPin: matchOffer?.confirmedPin || selectedPin,
-        price: matchOffer?.lastSeenPrice ?? 0,
-        mrp: matchOffer?.mrpPrice ?? 0,
+        price: refOffer?.lastSeenPrice ?? 0,
+        mrp: refOffer?.mrpPrice ?? 0,
         priceVerified: Boolean(matchOffer?.priceVerified && matchOffer?.lastSeenPrice),
         qty: matchOffer?.recommendedQty || 1,
         replaceQty: true,
         url: matchOffer?.storeUrl || group.fallbackSearchUrls[isMed ? 'tata1mg' : 'amazon_now'] || 'https://www.amazon.in/',
         originalSpoken: group.intent.raw,
+        forMemberId: targetMemberId,
+        forMemberName: onDemandFor,
         whySuggested: matchOffer?.priceVerified
           ? `Saved price (${selectedPin}) · For ${onDemandFor}`
           : `Added for ${onDemandFor} · Check live price in store`,
@@ -1510,16 +1818,18 @@ export const CartV1Screen: React.FC = () => {
 
   const getPinForTarget = (target: string): string => {
     if (target === 'Myself' || target === 'Everyone') {
-      return parentPinCode && /^\d{6}$/.test(parentPinCode) ? parentPinCode : '560066';
+      return (
+        (parentPinCode && /^\d{6}$/.test(parentPinCode) ? parentPinCode : '') ||
+        familyMembers[0]?.pinCode ||
+        selectedPin ||
+        ''
+      );
     }
     const member = familyMembers.find((m) => m.callName === target);
     if (member?.pinCode && /^\d{6}$/.test(member.pinCode)) {
       return member.pinCode;
     }
-    if (target === 'Papa' || target === 'Amma' || target === 'Dad' || target === 'Mom') {
-      return '576107';
-    }
-    return '560066';
+    return parentPinCode || familyMembers[0]?.pinCode || selectedPin || '';
   };
 
   const forTargets = useMemo(
@@ -1541,7 +1851,7 @@ export const CartV1Screen: React.FC = () => {
         title="Cart"
         subtitle={
           activeItems.length > 0
-            ? `${activeStoreCount} store${activeStoreCount === 1 ? '' : 's'} ready${totalSavings > 0 ? ` · Save ₹${totalSavings}` : ''}`
+            ? 'Family refills & groceries'
             : 'Smart lists & live prices'
         }
         showCart={false}
@@ -1656,53 +1966,21 @@ export const CartV1Screen: React.FC = () => {
               }
               stats={[
                 { label: 'Items', value: activeItems.length },
-                { label: storeCount === 1 ? 'Store' : 'Stores', value: storeCount },
-                { label: 'Saved', value: `₹${cartSaved.toLocaleString('en-IN')}`, tone: cartSaved > 0 ? 'teal' : 'default' },
+                {
+                  label: storeCount === 1 ? 'Store' : 'Stores',
+                  value: storeCount,
+                  onPress: activeItems.length > 0 ? () => setInsightsSheetTab('split') : undefined,
+                },
+                {
+                  label: 'Saved',
+                  value: `₹${cartSaved.toLocaleString('en-IN')}`,
+                  tone: cartSaved > 0 ? 'teal' : 'default',
+                  onPress: activeItems.length > 0 ? () => setInsightsSheetTab('split') : undefined,
+                },
               ]}
             />
           );
         })()}
-
-        {/* Live Active Care Profile Pill Strip (Rx · Allergy · Diet rules — tappable for Saved Basics) */}
-        <Pressable
-          onPress={() => setBaseCartOpen(true)}
-          style={({ pressed }) => [styles.careRibbonWrap, pressed && { opacity: 0.82 }]}
-          hitSlop={4}
-        >
-          <View style={styles.careRibbonPills}>
-            {medicines[0] ? (
-              <View style={[styles.editorialChip, styles.editorialChipEmerald]}>
-                <Text style={[styles.editorialChipText, { color: '#065F46' }]} numberOfLines={1}>
-                  Rx: {medicines[0].shortLabel || medicines[0].name}
-                </Text>
-              </View>
-            ) : null}
-            {(() => {
-              const memberWithAllergy = familyMembers.find(
-                (m) => m.allergies && !/^none/i.test(m.allergies.trim())
-              );
-              if (!memberWithAllergy) return null;
-              return (
-                <View style={[styles.editorialChip, styles.editorialChipRose]}>
-                  <Text style={[styles.editorialChipText, { color: '#9F1239' }]} numberOfLines={1}>
-                    Allergy: {memberWithAllergy.allergies?.trim()}
-                  </Text>
-                </View>
-              );
-            })()}
-            {rules
-              .filter((r) => r.enabled)
-              .slice(0, 2)
-              .map((r) => (
-                <View key={r.key} style={[styles.editorialChip, styles.editorialChipSky]}>
-                  <Text style={[styles.editorialChipText, { color: '#075985' }]} numberOfLines={1}>
-                    {r.label}
-                  </Text>
-                </View>
-              ))}
-          </View>
-          <Text style={styles.quietStripLink}>Saved Basics ›</Text>
-        </Pressable>
 
         {/* Unified 3-Tab Segmented Switcher */}
         <SegmentedTabs
@@ -1717,7 +1995,139 @@ export const CartV1Screen: React.FC = () => {
 
         {/* TAB 1: Active Cart Grouped by Store */}
         {tab === 'active' ? (
-          <View style={{ gap: 12 }}>
+          <View style={{ gap: 14 }}>
+            {/* Calm, Plain-English "Before You Checkout" Action Card — zero KPI grids, zero jargon */}
+            {activeItems.length > 0 ? (() => {
+              const cautions = cartInsightsSummary.cautionFindings;
+              const hasRoseCaution = cautions.some((f) => f.tone === 'rose');
+              const generics = cartInsightsSummary.genericMatches;
+              const genericSavings = cartInsightsSummary.totalGenericSavingsInr;
+              const hasActions = cautions.length > 0 || genericSavings > 0;
+
+              const shortLabel = (raw: string) => {
+                const cleaned = raw.replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+                const words = cleaned.split(/\s+/);
+                return words.length > 2 ? `${words[0]} ${words[1]}` : cleaned;
+              };
+
+              const cautionPreview = cautions
+                .slice(0, 2)
+                .map((f) =>
+                  f.memberLabel && f.memberLabel !== 'Everyone'
+                    ? `${shortLabel(f.displayName)} (${f.memberLabel})`
+                    : shortLabel(f.displayName)
+                )
+                .join(' · ') + (cautions.length > 2 ? ` +${cautions.length - 2} more` : '');
+
+              const genericPreview = generics
+                .slice(0, 2)
+                .map((m) => shortLabel(m.alt.brandedName))
+                .join(' & ') + (generics.length > 2 ? ` +${generics.length - 2} more` : '');
+
+              return (
+                <>
+                  {hasActions ? (
+                    <View style={styles.actionSummaryCard}>
+                      {cautions.length > 0 ? (
+                        <Pressable
+                          onPress={() => setInsightsSheetTab('care')}
+                          style={({ pressed }) => [styles.actionSummaryRow, pressed && { opacity: 0.72 }]}
+                        >
+                          <View
+                            style={[
+                              styles.actionIconBadge,
+                              { backgroundColor: hasRoseCaution ? '#FFF1F2' : '#FEF3C7' },
+                            ]}
+                          >
+                            <Ionicons
+                              name={hasRoseCaution ? 'alert-circle' : 'shield-half-outline'}
+                              size={18}
+                              color={hasRoseCaution ? '#E11D48' : '#D97706'}
+                            />
+                          </View>
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={styles.actionSummaryTitle} numberOfLines={1}>
+                              Check {cautions.length} {cautions.length === 1 ? 'item' : 'items'} before ordering
+                            </Text>
+                            <Text style={styles.actionSummarySub} numberOfLines={1}>
+                              {cautionPreview}
+                            </Text>
+                          </View>
+                          <View style={styles.actionSummaryCta}>
+                            <Text
+                              style={[
+                                styles.actionSummaryCtaText,
+                                { color: hasRoseCaution ? '#BE123C' : '#B45309' },
+                              ]}
+                            >
+                              Review
+                            </Text>
+                            <Ionicons
+                              name="chevron-forward"
+                              size={14}
+                              color={hasRoseCaution ? '#BE123C' : '#B45309'}
+                            />
+                          </View>
+                        </Pressable>
+                      ) : null}
+
+                      {cautions.length > 0 && genericSavings > 0 ? (
+                        <View style={styles.actionDivider} />
+                      ) : null}
+
+                      {genericSavings > 0 ? (
+                        <Pressable
+                          onPress={() => setInsightsSheetTab('generics')}
+                          style={({ pressed }) => [styles.actionSummaryRow, pressed && { opacity: 0.72 }]}
+                        >
+                          <View style={[styles.actionIconBadge, { backgroundColor: '#ECFDF5' }]}>
+                            <Ionicons name="sparkles-outline" size={18} color="#059669" />
+                          </View>
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={styles.actionSummaryTitle} numberOfLines={1}>
+                              Save ₹{genericSavings.toLocaleString('en-IN')}/mo on refills
+                            </Text>
+                            <Text style={styles.actionSummarySub} numberOfLines={1}>
+                              Ask doctor about {genericPreview}
+                            </Text>
+                          </View>
+                          <View style={styles.actionSummaryCta}>
+                            <Text style={[styles.actionSummaryCtaText, { color: '#0F766E' }]}>
+                              View
+                            </Text>
+                            <Ionicons name="chevron-forward" size={14} color="#0F766E" />
+                          </View>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Pressable
+                      onPress={() => setInsightsSheetTab('care')}
+                      style={({ pressed }) => [styles.allClearBar, pressed && { opacity: 0.78 }]}
+                    >
+                      <Ionicons name="checkmark-circle" size={17} color="#059669" />
+                      <Text style={styles.allClearBarText} numberOfLines={1}>
+                        All items checked against saved family records
+                      </Text>
+                      <Ionicons name="chevron-forward" size={14} color="#0F766E" />
+                    </Pressable>
+                  )}
+
+                  <View style={styles.sectionUtilityRow}>
+                    <Text style={styles.sectionUtilityTitle}>CHECKOUT BY STORE</Text>
+                    <Pressable
+                      onPress={() => setBaseCartOpen(true)}
+                      hitSlop={8}
+                      style={({ pressed }) => [styles.sectionUtilityLink, pressed && { opacity: 0.7 }]}
+                    >
+                      <Ionicons name="options-outline" size={13} color="#0F766E" />
+                      <Text style={styles.sectionUtilityLinkText}>Saved Basics</Text>
+                    </Pressable>
+                  </View>
+                </>
+              );
+            })() : null}
+
             {activeItems.length === 0 ? (
               <Card style={styles.emptyCard}>
                 <Ionicons name="cart-outline" size={30} color="#94A3B8" />
@@ -1748,10 +2158,6 @@ export const CartV1Screen: React.FC = () => {
                   const u = i.swapApplied && i.swapOptionPrice ? i.swapOptionPrice : i.price;
                   return sum + u * i.qty;
                 }, 0);
-                const storeSaved = verifiedStoreItems.reduce((sum, i) => {
-                  const u = i.swapApplied && i.swapOptionPrice ? i.swapOptionPrice : i.price;
-                  return sum + Math.max(0, i.mrp - u) * i.qty;
-                }, 0);
                 const degradedForStore = (() => {
                   if (!searchHealth?.reachable) return [];
                   const targets: CatalogPlatformKey[] =
@@ -1766,64 +2172,69 @@ export const CartV1Screen: React.FC = () => {
                     (a) => targets.includes(a.platform) && a.state === 'degraded'
                   );
                 })();
-                const storeFeeAlert = smallBasketAlerts.find((a) => a.storeKey === storeKey);
-                const storeRailColor =
-                  storeKey === 'tata_1mg'
-                    ? COLORS.railEmerald
-                    : storeKey === 'amazon_pharmacy' || storeKey === 'amazon_now'
-                    ? COLORS.railSky
-                    : COLORS.railAmber;
+                const storeBucket = landedCostPlan?.optimalSplit.buckets.find((b) => b.storeKey === storeKey);
+                const storePolicy = DEFAULT_STORE_POLICIES[storeKey];
+                const estStoreDeliveryFee = storeBucket
+                  ? storeBucket.estimatedDeliveryFeeInr + storeBucket.estimatedHandlingFeeInr
+                  : storePolicy && storeSubtotal > 0
+                  ? storeSubtotal >= storePolicy.freeDeliveryThresholdInr
+                    ? storePolicy.handlingFeeInr
+                    : storePolicy.baseDeliveryFeeInr + storePolicy.handlingFeeInr
+                  : 0;
+                const freeDeliveryGap = storeBucket
+                  ? storeBucket.freeDeliveryGapInr
+                  : storePolicy && storeSubtotal > 0
+                  ? Math.max(0, storePolicy.freeDeliveryThresholdInr - storeSubtotal)
+                  : 0;
+
                 return (
-                  <Card
-                    key={storeKey}
-                    style={[
-                      styles.storeCard,
-                      {
-                        borderLeftWidth: 4,
-                        borderLeftColor: storeRailColor,
-                        borderColor: COLORS.cardBorder,
-                      },
-                    ]}
-                  >
-                    <View style={styles.storeHeader}>
-                      <PlatformLogo platformKey={storeKey} size={40} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.storeTitle}>
-                          {meta.name} ({items.length})
-                        </Text>
-                        <Text style={{ fontSize: 11.5, color: '#64748B' }}>
+                  <View key={storeKey} style={styles.modernStoreSheet}>
+                    <View style={styles.modernStoreHeader}>
+                      <PlatformLogo platformKey={storeKey} size={38} />
+                      <View style={{ flex: 1, gap: 1 }}>
+                        <Text style={styles.modernStoreTitle}>{meta.name}</Text>
+                        <Text style={styles.modernStoreSub} numberOfLines={1}>
                           {verifiedStoreItems.length > 0
-                            ? `₹${storeSubtotal}${storeSaved > 0 ? ` · Save ₹${storeSaved}` : ''}${storeUnverified > 0 ? ` · ${storeUnverified} unverified` : ''}`
-                            : `${storeUnverified} item${storeUnverified === 1 ? '' : 's'} need live check`}
+                            ? `₹${storeSubtotal.toLocaleString('en-IN')} · ${items.length} ${items.length === 1 ? 'item' : 'items'}${storeUnverified > 0 ? ` (${storeUnverified} pending)` : ''}`
+                            : `${items.length} ${items.length === 1 ? 'item' : 'items'} · price pending`}
                           {' · '}
-                          {meta.checkoutHint}
-                        </Text>
-                        <Text style={{ fontSize: 11, fontWeight: '700', color: meta.color, marginTop: 1 }}>
                           {meta.eta}
                         </Text>
+                        {verifiedStoreItems.length > 0 ? (
+                          <View style={styles.storeDeliveryLine}>
+                            <Ionicons
+                              name={estStoreDeliveryFee === 0 ? 'checkmark-circle' : 'bicycle-outline'}
+                              size={12}
+                              color={estStoreDeliveryFee === 0 ? '#059669' : '#B45309'}
+                            />
+                            <Text
+                              style={[
+                                styles.storeDeliveryText,
+                                { color: estStoreDeliveryFee === 0 ? '#059669' : '#B45309' },
+                              ]}
+                              numberOfLines={1}
+                            >
+                              {estStoreDeliveryFee === 0
+                                ? 'Free delivery'
+                                : freeDeliveryGap > 0
+                                ? `Est. ₹${estStoreDeliveryFee} store delivery · add ₹${freeDeliveryGap} for free`
+                                : `Est. ₹${estStoreDeliveryFee} store delivery`}
+                            </Text>
+                          </View>
+                        ) : null}
                       </View>
                       <Pressable
                         onPress={() => handleCheckoutStore(storeKey)}
-                        style={[styles.assistBtn, { backgroundColor: '#0F766E' }]}
+                        style={({ pressed }) => [styles.modernCheckoutBtn, pressed && { opacity: 0.86 }]}
                       >
-                        <Text style={[styles.assistBtnText, { color: '#FFFFFF' }]}>
-                          Checkout →
-                        </Text>
+                        <Text style={styles.modernCheckoutBtnText}>Checkout</Text>
                       </Pressable>
                     </View>
                     {degradedForStore.length > 0 ? (
-                      <View style={styles.degradedBanner}>
+                      <View style={styles.modernSoftAlert}>
                         <Ionicons name="alert-circle" size={14} color="#B45309" />
-                        <Text style={styles.degradedBannerText}>
-                          {degradedForStore.map((a) => SEARCH_PLATFORM_LABELS[a.platform] || a.platform).join(', ')} temporarily unavailable — other stores ready.
-                        </Text>
-                      </View>
-                    ) : null}
-                    {storeFeeAlert ? (
-                      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A' }}>
-                        <Ionicons name="cube-outline" size={13} color="#B45309" style={{ marginTop: 1 }} />
-                        <Text style={{ flex: 1, fontSize: 11.5, fontWeight: '600', color: '#92400E', lineHeight: 16 }}>
-                          {storeFeeAlert.message}
+                        <Text style={styles.modernSoftAlertText}>
+                          {degradedForStore.map((a) => SEARCH_PLATFORM_LABELS[a.platform] || a.platform).join(', ')} temporarily paused — other stores ready.
                         </Text>
                       </View>
                     ) : null}
@@ -1831,7 +2242,9 @@ export const CartV1Screen: React.FC = () => {
                     {storeKey === 'firstclub' && guardrails.length > 0 ? (
                       <View style={styles.guardrailCard}>
                         <View style={{ flex: 1 }}>
-                          <Text style={styles.guardrailKicker}>HEALTH GUARDRAIL • {guardrails[0].labFinding.toUpperCase()}</Text>
+                          <Text style={styles.guardrailKicker}>
+                            SAVED LAB NOTE · {guardrails[0].labFinding.toUpperCase()}
+                          </Text>
                           <Text style={styles.guardrailText}>{guardrails[0].message}</Text>
                         </View>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -1839,8 +2252,8 @@ export const CartV1Screen: React.FC = () => {
                             onPress={() => {
                               const gr = guardrails[0];
                               addCustomRequestToCart(gr.memberCallName, gr.suggestedItemName);
-                              setGuardrails((prev) => prev.filter((x) => x.id !== gr.id));
-                              apiClient.dismissPantryGuardrail(gr.id).catch(() => undefined);
+                              dismissGuardrail(gr.id);
+                              setLocalGuardrails((prev) => prev.filter((x) => x.id !== gr.id));
                               showToast(`Added ${gr.suggestedItemName} to FirstClub basket`, 'success');
                             }}
                             style={styles.guardrailAddBtn}
@@ -1850,8 +2263,8 @@ export const CartV1Screen: React.FC = () => {
                           <Pressable
                             onPress={() => {
                               const gr = guardrails[0];
-                              setGuardrails((prev) => prev.filter((x) => x.id !== gr.id));
-                              apiClient.dismissPantryGuardrail(gr.id).catch(() => undefined);
+                              dismissGuardrail(gr.id);
+                              setLocalGuardrails((prev) => prev.filter((x) => x.id !== gr.id));
                             }}
                             hitSlop={8}
                           >
@@ -1860,138 +2273,105 @@ export const CartV1Screen: React.FC = () => {
                         </View>
                       </View>
                     ) : null}
-                    {items.map((item) => {
+                    {items.map((item, itemIdx) => {
                       const isSwapped = item.status === 'swapped' && item.swapApplied;
                       const name = isSwapped && item.swapOptionName ? item.swapOptionName : item.name;
                       const price = isSwapped && item.swapOptionPrice ? item.swapOptionPrice : item.price;
-                      const saved = Math.max(0, item.mrp - price) * item.qty;
                       const sourceInfo = getSourceInfo(item, voiceNotes);
                       const isMed = item.category === 'Medicine';
-                      const itemCareFit = evaluateItemCareFit(name, item.category, activeCartCareCtx);
+                      const itemMemberTarget = item.forMemberName || 'Everyone';
+                      const itemCareFit = evaluateItemCareFit(name, item.category, {
+                        ...activeCartCareCtx,
+                        targetName: itemMemberTarget,
+                      });
+                      const packHint = isMed
+                        ? analyzePackSizeValue(name, item.packLabel, price, item.priceVerified)
+                        : null;
                       const legacyGeneric = isMed ? findGenericAlt(name) : undefined;
+                      const packDisplay =
+                        item.packLabel && !/^\d+$/.test(item.packLabel.trim())
+                          ? item.packLabel.trim()
+                          : null;
+                      const isLastItem = itemIdx === items.length - 1;
                       return (
-                        <View key={item.id} style={styles.itemCard}>
-                          {/* Top Row: Thumbnail + Title + Match % + Price */}
-                          <Pressable onPress={() => setSelectedProduct(item)} style={styles.itemTopRow}>
-                            <View
-                              style={[
-                                styles.itemThumb,
-                                { backgroundColor: isMed ? '#E6F7F4' : '#FEF3C7' },
-                              ]}
-                            >
-                              <Ionicons
-                                name={isMed ? 'medkit' : 'basket'}
-                                size={18}
-                                color={isMed ? '#0F766E' : '#D97706'}
-                              />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                <Text style={[styles.itemName, { flex: 1 }]} numberOfLines={2}>
-                                  {name}
-                                </Text>
-                              </View>
-                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3 }}>
-                                {item.priceVerified === false || price <= 0 ? (
-                                  <View style={styles.pricePendingPill}>
-                                    <Ionicons name="time-outline" size={12} color="#B45309" />
-                                    <Text style={styles.pricePendingText}>
-                                      Price pending
-                                      {item.packLabel && !/^\d+$/.test(item.packLabel.trim())
-                                        ? ` · ${item.packLabel}`
-                                        : ''}
+                        <View
+                          key={item.id}
+                          style={[styles.modernItemRow, isLastItem && { borderBottomWidth: 0, paddingBottom: 2 }]}
+                        >
+                          {/* Row 1: Crisp Item Title + Clean Price */}
+                          <Pressable onPress={() => setSelectedProduct(item)} style={styles.modernItemTop}>
+                            <Text style={[styles.modernItemName, { flex: 1, paddingRight: 12 }]} numberOfLines={2}>
+                              {name}
+                            </Text>
+                            <View style={{ alignItems: 'flex-end' }}>
+                              {item.priceVerified === false || price <= 0 ? (
+                                <Text style={styles.modernPendingPrice}>Pending</Text>
+                              ) : (
+                                <>
+                                  <Text style={styles.modernPriceText}>
+                                    ₹{(price * item.qty).toLocaleString('en-IN')}
+                                  </Text>
+                                  {item.mrp > price ? (
+                                    <Text style={styles.modernStruckPrice}>
+                                      ₹{(item.mrp * item.qty).toLocaleString('en-IN')}
                                     </Text>
-                                  </View>
-                                ) : (
-                                  <>
-                                    <Text style={{ fontSize: 14, fontWeight: '800', color: '#0B1F1E' }}>
-                                      ₹{price * item.qty}
-                                    </Text>
-                                    {item.mrp > price ? (
-                                      <Text style={styles.struck}>₹{item.mrp * item.qty}</Text>
-                                    ) : null}
-                                    {saved > 0 ? (
-                                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#059669' }}>
-                                        Save ₹{saved}
-                                      </Text>
-                                    ) : null}
-                                    {(() => {
-                                      const unitInfo = parseUnitPrice(name, item.packLabel, price, item.priceVerified);
-                                      if (!unitInfo) return null;
-                                      return (
-                                        <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748B' }}>
-                                          · {unitInfo.display}
-                                        </Text>
-                                      );
-                                    })()}
-                                  </>
-                                )}
-                              </View>
+                                  ) : null}
+                                </>
+                              )}
                             </View>
                           </Pressable>
 
-                          {/* Middle Row: Source Pill (left) + Quantity Stepper (right) */}
-                          <View style={styles.itemActionBar}>
-                            <Pressable
-                              disabled={sourceInfo.kind !== 'voice' || !sourceInfo.note}
-                              onPress={() => {
-                                if (sourceInfo.note) setViewingNoteId(sourceInfo.note.id);
-                              }}
-                              style={[
-                                styles.sourcePill,
-                                sourceInfo.kind === 'voice' && styles.sourcePillVoice,
-                              ]}
-                            >
-                              <Ionicons
-                                name={
-                                  sourceInfo.kind === 'voice'
-                                    ? sourceInfo.note?.messageType === 'text'
-                                      ? 'chatbubble-ellipses'
-                                      : 'mic'
-                                    : sourceInfo.kind === 'refill'
-                                    ? 'medkit-outline'
-                                    : 'add-circle-outline'
-                                }
-                                size={11}
-                                color={sourceInfo.kind === 'voice' ? '#0F766E' : '#475569'}
-                              />
-                              <Text
-                                style={[
-                                  styles.sourcePillText,
-                                  sourceInfo.kind === 'voice' && { color: '#0F766E' },
-                                ]}
-                              >
-                                {sourceInfo.kind === 'voice'
-                                  ? `${sourceInfo.label} · View`
-                                  : sourceInfo.label}
+                          {/* Row 2: Single Combined Member/Pack + Stepper + Trash Row */}
+                          <View style={styles.modernControlRow}>
+                            <View style={{ flex: 1, paddingRight: 8, gap: 3 }}>
+                              <Text style={styles.itemMetaLine} numberOfLines={1}>
+                                <Text style={styles.itemMemberStrong}>{itemMemberTarget}</Text>
+                                {packDisplay ? ` · ${packDisplay}` : ''}
                               </Text>
-                            </Pressable>
+                              {sourceInfo.kind === 'voice' && sourceInfo.note ? (
+                                <Pressable
+                                  onPress={() => setViewingNoteId(sourceInfo.note!.id)}
+                                  style={({ pressed }) => [styles.modernSourceLink, pressed && { opacity: 0.7 }]}
+                                  hitSlop={6}
+                                >
+                                  <Ionicons
+                                    name={sourceInfo.note.messageType === 'text' ? 'chatbubble-ellipses-outline' : 'mic-outline'}
+                                    size={11}
+                                    color="#0F766E"
+                                  />
+                                  <Text style={styles.modernSourceLinkText}>
+                                    {sourceInfo.note.sender}&apos;s note
+                                  </Text>
+                                </Pressable>
+                              ) : null}
+                            </View>
 
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                              <View style={styles.qtyBox}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                              <View style={styles.modernStepper}>
                                 <Pressable
                                   onPress={() => updateBasketQty(item.id, -1)}
                                   disabled={item.qty <= 1}
                                   style={({ pressed }) => [
-                                    styles.qtyStepBtn,
-                                    item.qty <= 1 && { opacity: 0.4 },
-                                    pressed && item.qty > 1 && { opacity: 0.7 },
+                                    styles.modernStepperBtn,
+                                    item.qty <= 1 && { opacity: 0.35 },
+                                    pressed && item.qty > 1 && { opacity: 0.6 },
                                   ]}
                                   accessibilityRole="button"
                                   accessibilityLabel="Decrease quantity"
                                 >
-                                  <Ionicons name="remove" size={16} color="#334155" />
+                                  <Ionicons name="remove" size={14} color="#0F172A" />
                                 </Pressable>
-                                <Text style={styles.qtyText}>{item.qty}</Text>
+                                <Text style={styles.modernStepperVal}>{item.qty}</Text>
                                 <Pressable
                                   onPress={() => updateBasketQty(item.id, 1)}
-                                  style={({ pressed }) => [styles.qtyStepBtn, styles.qtyStepBtnPlus, pressed && { opacity: 0.7 }]}
+                                  style={({ pressed }) => [styles.modernStepperBtn, pressed && { opacity: 0.6 }]}
                                   accessibilityRole="button"
                                   accessibilityLabel="Increase quantity"
                                 >
-                                  <Ionicons name="add" size={17} color="#FFFFFF" />
+                                  <Ionicons name="add" size={15} color="#0F766E" />
                                 </Pressable>
                               </View>
+
                               <Pressable
                                 onPress={() => {
                                   Alert.alert(
@@ -2007,28 +2387,17 @@ export const CartV1Screen: React.FC = () => {
                                     ]
                                   );
                                 }}
-                                style={({ pressed }) => [
-                                  {
-                                    width: 34,
-                                    height: 34,
-                                    borderRadius: 17,
-                                    backgroundColor: '#FFF1F2',
-                                    borderWidth: 1,
-                                    borderColor: '#FECDD3',
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                  },
-                                  pressed && { opacity: 0.75 },
-                                ]}
+                                style={({ pressed }) => [styles.modernGhostDelete, pressed && { opacity: 0.6 }]}
+                                hitSlop={8}
                                 accessibilityRole="button"
                                 accessibilityLabel={`Remove ${item.name}`}
                               >
-                                <Ionicons name="trash-outline" size={16} color="#DC2626" />
+                                <Ionicons name="trash-outline" size={15} color="#94A3B8" />
                               </Pressable>
                             </View>
                           </View>
 
-                          {/* Bottom Row: Dedicated Swap + Compare Strip (never collides with qty!) */}
+                          {/* Dedicated Swap + Compare Strip (when explicit basket swap exists) */}
                           {item.swapOptionName ? (
                             <View style={styles.swapStrip}>
                               <Pressable
@@ -2080,143 +2449,162 @@ export const CartV1Screen: React.FC = () => {
                             </View>
                           ) : null}
 
-                          {/* FamlyNest Medical-History & Care Fit Badges */}
-                          {itemCareFit.badges.length > 0 || itemCareFit.whyNote ? (
-                            <View style={styles.careFitBlock}>
-                              {itemCareFit.badges.length > 0 ? (
-                                <View style={styles.careBadgeRow}>
-                                  {itemCareFit.badges.map((b) => {
-                                    const tone = getCareBadgeStyle(b.tone);
-                                    return (
-                                      <View
-                                        key={`${item.id}-${b.label}`}
-                                        style={[styles.careBadge, { backgroundColor: tone.bg, borderColor: tone.border }]}
-                                      >
-                                        <Ionicons name={b.icon} size={11} color={tone.fg} />
-                                        <Text style={[styles.careBadgeText, { color: tone.fg }]}>{b.label}</Text>
-                                      </View>
-                                    );
-                                  })}
-                                </View>
-                              ) : null}
-                              {itemCareFit.whyNote ? (
-                                <Text style={styles.careWhyNote}>{itemCareFit.whyNote}</Text>
-                              ) : null}
-                            </View>
-                          ) : null}
+                          {/* Slim 1-Line Plain-English Whisper Pill (ONLY when actionable or lab-matched) */}
+                          {(() => {
+                            const roseBadge = itemCareFit.badges.find((b) => b.tone === 'rose');
+                            const amberBadge = itemCareFit.badges.find((b) => b.tone === 'amber');
+                            const skyBadge = itemCareFit.badges.find((b) => b.tone === 'sky');
+                            const nonGenericGoodBadge = itemCareFit.badges.find(
+                              (b) => b.tone === 'emerald' && !b.label.startsWith('Save ~₹')
+                            );
+                            const swap =
+                              itemCareFit.swapSuggestion &&
+                              !(itemCareFit.swapSuggestion.kind === 'health_swap' && item.swapOptionName)
+                                ? itemCareFit.swapSuggestion
+                                : undefined;
+                            const activeGeneric =
+                              (isMed && legacyGeneric) ||
+                              (swap?.kind === 'exact_salt_doctor' ? swap.genericAlt : undefined);
+                            const healthSwap =
+                              swap && swap.kind !== 'exact_salt_doctor' ? swap : undefined;
 
-                          {/* Video-Style Crisp Editorial Exact-Salt Doctor Strip (Never auto-swaps!) */}
-                          {isMed && legacyGeneric ? (
-                            <View style={styles.editorialDoctorStrip}>
-                              <View style={{ flex: 1, gap: 2 }}>
-                                <Text style={styles.editorialDoctorKicker}>
-                                  EXACT-SALT · NEVER AUTO-SWAPPED
-                                </Text>
-                                <Text style={styles.editorialDoctorTitle} numberOfLines={2}>
-                                  Save ~₹{legacyGeneric.savingsInr}/mo on {legacyGeneric.saltComposition}
-                                </Text>
-                              </View>
-                              <Pressable
-                                onPress={() => setSelectedGeneric(legacyGeneric)}
-                                style={({ pressed }) => [styles.askDoctorOutlineBtn, pressed && { opacity: 0.78 }]}
-                                hitSlop={6}
-                              >
-                                <Text style={styles.askDoctorOutlineText}>Ask Doctor</Text>
-                              </Pressable>
-                            </View>
-                          ) : itemCareFit.swapSuggestion &&
-                            !(itemCareFit.swapSuggestion.kind === 'health_swap' && item.swapOptionName) ? (() => {
-                            const swap = itemCareFit.swapSuggestion;
-                            if (swap.kind === 'exact_salt_doctor' && swap.genericAlt) {
-                              const g = swap.genericAlt;
-                              return (
-                                <View style={styles.editorialDoctorStrip}>
-                                  <View style={{ flex: 1, gap: 2 }}>
-                                    <Text style={styles.editorialDoctorKicker}>
-                                      EXACT-SALT · NEVER AUTO-SWAPPED
-                                    </Text>
-                                    <Text style={styles.editorialDoctorTitle} numberOfLines={2}>
-                                      Save ~₹{g.savingsInr}/mo on {g.saltComposition}
-                                    </Text>
-                                  </View>
-                                  <Pressable
-                                    onPress={() => setSelectedGeneric(g)}
-                                    style={({ pressed }) => [styles.askDoctorOutlineBtn, pressed && { opacity: 0.78 }]}
-                                    hitSlop={6}
-                                  >
-                                    <Text style={styles.askDoctorOutlineText}>Ask Doctor</Text>
-                                  </Pressable>
-                                </View>
-                              );
+                            type WhisperConfig = {
+                              bg: string;
+                              icon: keyof typeof Ionicons.glyphMap;
+                              iconColor: string;
+                              text: string;
+                              textColor: string;
+                              actionLabel: string;
+                              actionColor: string;
+                              onPress: () => void;
+                            };
+
+                            let whisper: WhisperConfig | null = null;
+
+                            if (roseBadge) {
+                              whisper = {
+                                bg: '#FFF1F2',
+                                icon: 'alert-circle',
+                                iconColor: '#E11D48',
+                                text: roseBadge.label,
+                                textColor: '#9F1239',
+                                actionLabel: healthSwap ? 'Swap' : 'Review',
+                                actionColor: '#BE123C',
+                                onPress: () =>
+                                  healthSwap
+                                    ? setHealthSwapSheet({ source: 'cart', cartItemId: item.id, currentName: name, swap: healthSwap })
+                                    : setSelectedProduct(item),
+                              };
+                            } else if (amberBadge) {
+                              whisper = {
+                                bg: '#FFFBEB',
+                                icon: 'warning',
+                                iconColor: '#D97706',
+                                text: amberBadge.label,
+                                textColor: '#92400E',
+                                actionLabel: healthSwap ? 'Swap' : 'Review',
+                                actionColor: '#B45309',
+                                onPress: () =>
+                                  healthSwap
+                                    ? setHealthSwapSheet({ source: 'cart', cartItemId: item.id, currentName: name, swap: healthSwap })
+                                    : setSelectedProduct(item),
+                              };
+                            } else if (skyBadge) {
+                              whisper = {
+                                bg: '#F0F9FF',
+                                icon: 'time',
+                                iconColor: '#0284C7',
+                                text: skyBadge.label,
+                                textColor: '#075985',
+                                actionLabel: 'Why?',
+                                actionColor: '#0369A1',
+                                onPress: () => setSelectedProduct(item),
+                              };
+                            } else if (healthSwap) {
+                              whisper = {
+                                bg: '#F0FDFA',
+                                icon: 'swap-horizontal',
+                                iconColor: '#0F766E',
+                                text: `Try ${healthSwap.targetName} instead`,
+                                textColor: '#115E59',
+                                actionLabel: 'Swap',
+                                actionColor: '#0F766E',
+                                onPress: () =>
+                                  setHealthSwapSheet({
+                                    source: 'cart',
+                                    cartItemId: item.id,
+                                    currentName: name,
+                                    swap: healthSwap,
+                                  }),
+                              };
+                            } else if (nonGenericGoodBadge) {
+                              whisper = {
+                                bg: '#ECFDF5',
+                                icon: 'leaf',
+                                iconColor: '#059669',
+                                text:
+                                  itemMemberTarget !== 'Everyone'
+                                    ? `${nonGenericGoodBadge.label} · ${itemMemberTarget}`
+                                    : nonGenericGoodBadge.label,
+                                textColor: '#065F46',
+                                actionLabel: 'Why?',
+                                actionColor: '#047857',
+                                onPress: () => setSelectedProduct(item),
+                              };
+                            } else if (activeGeneric) {
+                              whisper = {
+                                bg: '#ECFDF5',
+                                icon: 'sparkles',
+                                iconColor: '#059669',
+                                text: `Same salt saves ₹${activeGeneric.savingsInr}/mo`,
+                                textColor: '#065F46',
+                                actionLabel: 'Ask doctor',
+                                actionColor: '#047857',
+                                onPress: () => setSelectedGeneric(activeGeneric),
+                              };
+                            } else if (packHint) {
+                              whisper = {
+                                bg: '#F8FAFC',
+                                icon: 'layers-outline',
+                                iconColor: '#0F766E',
+                                text: `${packHint.recommendedPackLabel} saves ~${packHint.estimatedMonthlySavingsPct}%`,
+                                textColor: '#334155',
+                                actionLabel: 'Tip',
+                                actionColor: '#0F766E',
+                                onPress: () => setInsightsSheetTab('split'),
+                              };
                             }
-                            const isAmberClash = swap.tone === 'amber';
+
+                            if (!whisper) return null;
                             return (
-                              <View
-                                style={[
-                                  styles.inlineSwapCard,
-                                  !isAmberClash && styles.inlineSwapCardSoft,
+                              <Pressable
+                                onPress={whisper.onPress}
+                                style={({ pressed }) => [
+                                  styles.whisperPill,
+                                  { backgroundColor: whisper!.bg },
+                                  pressed && { opacity: 0.78 },
                                 ]}
                               >
-                                <View style={styles.inlineSwapTopRow}>
-                                  <View
-                                    style={[
-                                      styles.inlineSwapTag,
-                                      !isAmberClash && { backgroundColor: '#E6F9F2' },
-                                    ]}
-                                  >
-                                    <Text
-                                      style={[
-                                        styles.inlineSwapTagText,
-                                        !isAmberClash && { color: '#047857' },
-                                      ]}
-                                    >
-                                      {isAmberClash ? 'RX CLASH' : 'HEALTHY SWAP'}
-                                    </Text>
-                                  </View>
-                                  <Pressable
-                                    onPress={() =>
-                                      setHealthSwapSheet({
-                                        source: 'cart',
-                                        cartItemId: item.id,
-                                        currentName: name,
-                                        swap,
-                                      })
-                                    }
-                                    hitSlop={8}
-                                  >
-                                    <Text style={styles.inlineSwapWhyLink}>Why? ›</Text>
-                                  </Pressable>
-                                </View>
-                                <Text style={styles.inlineSwapTitle} numberOfLines={2}>
-                                  {swap.label}
-                                </Text>
-                                <Text style={styles.inlineSwapReason} numberOfLines={2}>
-                                  {swap.reason}
-                                </Text>
-                                <Pressable
-                                  onPress={() => {
-                                    applyCareSwapToCartItem(
-                                      item.id,
-                                      swap.targetName,
-                                      swap.searchQuery || swap.targetName,
-                                      `${swap.filterLabel} · Swapped from ${name}`
-                                    );
-                                    showToast(`Applied safe swap: ${swap.targetName} (Undo anytime)`, 'success');
-                                  }}
-                                  style={({ pressed }) => [styles.inlineSwapCta, pressed && { opacity: 0.88 }]}
+                                <Ionicons name={whisper.icon} size={14} color={whisper.iconColor} />
+                                <Text
+                                  style={[styles.whisperPillText, { color: whisper.textColor }]}
+                                  numberOfLines={1}
                                 >
-                                  <Ionicons name="checkmark-circle" size={14} color="#FFFFFF" />
-                                  <Text style={styles.inlineSwapCtaText} numberOfLines={1}>
-                                    Apply Doctor-Safe Swap (1 Tap)
+                                  {whisper.text}
+                                </Text>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                                  <Text style={[styles.whisperPillAction, { color: whisper.actionColor }]}>
+                                    {whisper.actionLabel}
                                   </Text>
-                                </Pressable>
-                              </View>
+                                  <Ionicons name="chevron-forward" size={12} color={whisper.actionColor} />
+                                </View>
+                              </Pressable>
                             );
-                          })() : null}
+                          })()}
                         </View>
                       );
                     })}
-                  </Card>
+                  </View>
                 );
               })
             )}
@@ -2321,13 +2709,19 @@ export const CartV1Screen: React.FC = () => {
             {__DEV__ ? (
               <Pressable
                 onPress={() => {
-                  const created = simulateIncomingVoiceNote();
-                  showToast(`New voice note received from ${created.sender}`, 'info');
+                  void syncVoiceNotesFromBackend().then((count) => {
+                    showToast(
+                      count > 0
+                        ? `Synced ${count} voice note${count === 1 ? '' : 's'} from backend`
+                        : 'No pending notes on backend',
+                      'info'
+                    );
+                  });
                 }}
                 style={styles.simulateBar}
               >
-                <Ionicons name="mic-outline" size={16} color="#0F766E" />
-                <Text style={styles.simulateBarText}>+ Test WhatsApp Voice Note</Text>
+                <Ionicons name="refresh-outline" size={16} color="#0F766E" />
+                <Text style={styles.simulateBarText}>Sync WhatsApp Notes from Backend</Text>
               </Pressable>
             ) : null}
 
@@ -2420,7 +2814,7 @@ export const CartV1Screen: React.FC = () => {
                       </View>
                       <Pressable
                         onPress={() => {
-                          // Route Voice Notes strictly through real catalog search -> FamlyNest Live Agent!
+                          // Route Voice Notes strictly through real catalog search -> Live Agent!
                           const notePin = getPinForTarget(note.sender);
                           setOnDemandFor(note.sender);
                           setSelectedPin(notePin);
@@ -2950,11 +3344,23 @@ export const CartV1Screen: React.FC = () => {
           const pred = getPredictionDetails(liveItem);
           const contents = getProductContents(liveItem);
           const isMed = liveItem.category === 'Medicine';
+          const detailCareFit = evaluateItemCareFit(displayName, liveItem.category, {
+            ...activeCartCareCtx,
+            targetName: liveItem.forMemberName || 'Everyone',
+          });
+          const detailPackHint = isMed
+            ? analyzePackSizeValue(displayName, liveItem.packLabel, displayPrice, liveItem.priceVerified)
+            : null;
+          const detailGeneric =
+            (isMed ? findGenericAlt(displayName) : undefined) ||
+            (detailCareFit.swapSuggestion?.kind === 'exact_salt_doctor'
+              ? detailCareFit.swapSuggestion.genericAlt
+              : undefined);
           return (
             <View style={styles.modalBackdrop}>
               <View style={styles.modalSheet}>
                 <View style={styles.modalHeader}>
-                  <Text style={styles.modalTitle}>Product Details</Text>
+                  <Text style={styles.modalTitle}>Item Care &amp; Details</Text>
                   <Pressable onPress={() => setSelectedProduct(null)}>
                     <Ionicons name="close-circle" size={26} color="#94A3B8" />
                   </Pressable>
@@ -2971,20 +3377,106 @@ export const CartV1Screen: React.FC = () => {
                   <View style={{ flex: 1 }}>
                     <Text style={styles.productHeroName}>{displayName}</Text>
                     <Text style={styles.itemMeta}>
-                      {liveItem.packLabel} · {meta.name}
+                      {liveItem.packLabel} · {meta.name} · For {liveItem.forMemberName || 'Everyone'}
                     </Text>
                     <Text style={{ fontSize: 11.5, fontWeight: '700', color: meta.color, marginTop: 2 }}>
                       {meta.eta}
                     </Text>
                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 }}>
                       <Text style={{ fontSize: 20, fontWeight: '800', color: COLORS.obsidian }}>₹{displayPrice}</Text>
-                      <Text style={styles.struck}>₹{liveItem.mrp}</Text>
-                      <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>
-                        Save ₹{Math.max(0, liveItem.mrp - displayPrice)}
-                      </Text>
+                      {liveItem.mrp > displayPrice ? <Text style={styles.struck}>₹{liveItem.mrp}</Text> : null}
+                      {liveItem.mrp > displayPrice ? (
+                        <Text style={{ fontSize: 12, fontWeight: '700', color: '#059669' }}>
+                          Save ₹{Math.max(0, liveItem.mrp - displayPrice)}
+                        </Text>
+                      ) : null}
                     </View>
                   </View>
                 </View>
+
+                {/* Full CareGraph 360 Detail Card inside Item Sheet */}
+                {detailCareFit.badges.length > 0 || detailCareFit.whyNote ? (
+                  <View style={[styles.confidenceBox, { borderColor: '#A7F3D0', backgroundColor: '#F0FDFA' }]}>
+                    <Text style={[styles.sectionMiniLabel, { color: '#0F766E' }]}>
+                      {APP_CONFIG.engines.brainName.toUpperCase()} · SAVED RECORD CHECK
+                    </Text>
+                    {detailCareFit.badges.length > 0 ? (
+                      <View style={styles.careBadgeRow}>
+                        {detailCareFit.badges.map((b) => {
+                          const tone = getCareBadgeStyle(b.tone);
+                          return (
+                            <View
+                              key={`det-${b.label}`}
+                              style={[styles.careBadge, { backgroundColor: '#FFFFFF', borderColor: tone.border }]}
+                            >
+                              <Ionicons name={b.icon} size={11.5} color={tone.fg} />
+                              <Text style={[styles.careBadgeText, { color: tone.fg }]}>{b.label}</Text>
+                            </View>
+                          );
+                        })}
+                      </View>
+                    ) : null}
+                    {detailCareFit.whyNote ? (
+                      <Text style={{ fontSize: 12.5, color: '#0F172A', lineHeight: 18, fontWeight: '500' }}>
+                        {detailCareFit.whyNote}
+                      </Text>
+                    ) : null}
+                    <Text style={{ fontSize: 10.5, color: '#64748B', lineHeight: 14 }}>
+                      {INFORMATION_ONLY_DISCLAIMER}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {detailPackHint ? (
+                  <View style={[styles.confidenceBox, { backgroundColor: '#F8FAFC' }]}>
+                    <Text style={[styles.sectionMiniLabel, { color: '#0F766E' }]}>
+                      {APP_CONFIG.engines.costName.toUpperCase()} · PACK VALUE TIP
+                    </Text>
+                    <Text style={{ fontSize: 12.5, color: '#0F172A', fontWeight: '600', lineHeight: 18 }}>
+                      Switching to {detailPackHint.recommendedPackLabel} typically saves ~{detailPackHint.estimatedMonthlySavingsPct}% per tablet on regular refills.
+                    </Text>
+                  </View>
+                ) : null}
+
+                {detailGeneric ? (
+                  <Pressable
+                    onPress={() => {
+                      setSelectedProduct(null);
+                      setTimeout(() => setSelectedGeneric(detailGeneric), 260);
+                    }}
+                    style={[styles.editorialDoctorStrip, { marginBottom: 10 }]}
+                  >
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <Text style={styles.editorialDoctorKicker}>
+                        {APP_CONFIG.engines.pillName.toUpperCase()} · EXACT-SALT REFERENCE
+                      </Text>
+                      <Text style={styles.editorialDoctorTitle}>
+                        Save ~₹{detailGeneric.savingsInr}/mo on {detailGeneric.saltComposition}
+                      </Text>
+                    </View>
+                    <View style={styles.askDoctorOutlineBtn}>
+                      <Text style={styles.askDoctorOutlineText}>Ask Doctor</Text>
+                    </View>
+                  </Pressable>
+                ) : null}
+
+                {detailCareFit.swapSuggestion && detailCareFit.swapSuggestion.kind !== 'exact_salt_doctor' ? (
+                  <Pressable
+                    onPress={() => {
+                      const sw = detailCareFit.swapSuggestion!;
+                      setSelectedProduct(null);
+                      setTimeout(
+                        () => setHealthSwapSheet({ source: 'cart', cartItemId: liveItem.id, currentName: displayName, swap: sw }),
+                        260
+                      );
+                    }}
+                    style={[styles.primaryCta, { marginBottom: 10 }]}
+                  >
+                    <Text style={styles.primaryCtaText}>
+                      Review Preference Swap → {detailCareFit.swapSuggestion.targetName}
+                    </Text>
+                  </Pressable>
+                ) : null}
 
                 <View style={{ flexDirection: 'row', gap: 8, marginBottom: 10 }}>
                   <View style={styles.detailChip}>
@@ -3049,6 +3541,360 @@ export const CartV1Screen: React.FC = () => {
             </View>
           );
         })() : null}
+      </Modal>
+
+      {/* Unified Consumer "Cart Check & Savings" Drawer (Health Notes · Store Split · Same-Salt Rx) */}
+      <Modal
+        visible={insightsSheetTab !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setInsightsSheetTab(null)}
+      >
+        <View style={styles.modalBackdrop}>
+          <Pressable style={{ flex: 0.14 }} onPress={() => setInsightsSheetTab(null)} />
+          <View style={[styles.modalSheet, { maxHeight: '86%' }]}>
+            <View style={styles.sheetDragHandle} />
+            <View style={styles.modalHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={styles.sheetHeaderOrb}>
+                  <Ionicons
+                    name={
+                      insightsSheetTab === 'split'
+                        ? 'git-branch-outline'
+                        : insightsSheetTab === 'generics'
+                        ? 'sparkles-outline'
+                        : 'shield-checkmark-outline'
+                    }
+                    size={19}
+                    color="#0F766E"
+                  />
+                </View>
+                <View>
+                  <Text style={styles.modalTitle}>Cart Check &amp; Savings</Text>
+                  <Text style={{ fontSize: 12, color: '#64748B', marginTop: 1 }}>
+                    {insightsSheetTab === 'split'
+                      ? 'Total cost across stores including delivery'
+                      : insightsSheetTab === 'generics'
+                      ? 'Same-salt monthly refill savings (ask doctor)'
+                      : 'Checks from your saved family records'}
+                  </Text>
+                </View>
+              </View>
+              <Pressable onPress={() => setInsightsSheetTab(null)} hitSlop={8}>
+                <Ionicons name="close-circle" size={26} color="#94A3B8" />
+              </Pressable>
+            </View>
+
+            <View style={{ marginBottom: 12 }}>
+              <SegmentedTabs
+                value={insightsSheetTab || 'care'}
+                onChange={(k) => setInsightsSheetTab(k as 'care' | 'split' | 'generics')}
+                options={[
+                  {
+                    key: 'care',
+                    label: 'Health Notes',
+                    count: cartInsightsSummary.cautionCount + cartInsightsSummary.positiveCount,
+                  },
+                  {
+                    key: 'split',
+                    label: 'Store Split',
+                  },
+                  {
+                    key: 'generics',
+                    label: 'Same-Salt Rx',
+                    count: cartInsightsSummary.genericMatches.length,
+                  },
+                ]}
+              />
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10, paddingBottom: 18 }}>
+              {/* TAB A: CareGraph 360 */}
+              {insightsSheetTab === 'care' ? (
+                <>
+                  {cartContextReminders.length > 0 ? (
+                    <View style={styles.sheetSectionBoxAmber}>
+                      <Text style={[styles.sectionMiniLabel, { color: '#92400E' }]}>
+                        HOUSEHOLD LAB &amp; SYMPTOM CONTEXT ({cartContextReminders.length})
+                      </Text>
+                      {cartContextReminders.map((rem) => (
+                        <View key={rem.id} style={{ gap: 2, paddingTop: 4 }}>
+                          <Text style={{ fontSize: 13, fontWeight: '800', color: '#78350F' }}>
+                            {rem.title}
+                          </Text>
+                          <Text style={{ fontSize: 12, color: '#92400E', lineHeight: 17 }}>
+                            {rem.detail}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  {cartInsightsSummary.careFindings.length === 0 ? (
+                    <View style={styles.sheetSectionBoxEmerald}>
+                      <Text style={{ fontSize: 13, fontWeight: '800', color: '#065F46' }}>
+                        All items clear against saved household records
+                      </Text>
+                      <Text style={{ fontSize: 12, color: '#047857', lineHeight: 17 }}>
+                        No allergy, Rx timing, or dietary notes triggered for this cart.
+                      </Text>
+                    </View>
+                  ) : (
+                    cartInsightsSummary.careFindings.map((f) => {
+                      const tone = getCareBadgeStyle(f.tone);
+                      const accent =
+                        f.tone === 'rose'
+                          ? '#E11D48'
+                          : f.tone === 'amber'
+                          ? '#D97706'
+                          : f.tone === 'sky'
+                          ? '#0284C7'
+                          : '#059669';
+                      return (
+                        <Pressable
+                          key={`ins-care-${f.item.id}`}
+                          onPress={() => {
+                            setInsightsSheetTab(null);
+                            if (f.swapSuggestion && f.swapSuggestion.kind !== 'exact_salt_doctor') {
+                              setTimeout(
+                                () =>
+                                  setHealthSwapSheet({
+                                    source: 'cart',
+                                    cartItemId: f.item.id,
+                                    currentName: f.displayName,
+                                    swap: f.swapSuggestion!,
+                                  }),
+                                260
+                              );
+                            } else {
+                              setTimeout(() => setSelectedProduct(f.item), 260);
+                            }
+                          }}
+                          style={[
+                            styles.sheetFindingCard,
+                            {
+                              backgroundColor: f.tone === 'emerald' ? '#ECFDF5' : tone.bg,
+                              borderColor: f.tone === 'emerald' ? '#6EE7B7' : tone.border,
+                              borderLeftColor: accent,
+                            },
+                          ]}
+                        >
+                          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                            <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A', flex: 1 }} numberOfLines={1}>
+                              {f.displayName}
+                            </Text>
+                            <View style={{ paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: '#FFFFFF' }}>
+                              <Text style={{ fontSize: 10.5, fontWeight: '800', color: tone.fg }}>
+                                For {f.memberLabel}
+                              </Text>
+                            </View>
+                          </View>
+                          <View style={styles.careBadgeRow}>
+                            {f.badges.map((b) => {
+                              const bt = getCareBadgeStyle(b.tone);
+                              return (
+                                <View
+                                  key={`sh-${f.item.id}-${b.label}`}
+                                  style={[styles.careBadge, { backgroundColor: '#FFFFFF', borderColor: bt.border }]}
+                                >
+                                  <Ionicons name={b.icon} size={11} color={bt.fg} />
+                                  <Text style={[styles.careBadgeText, { color: bt.fg }]}>{b.label}</Text>
+                                </View>
+                              );
+                            })}
+                          </View>
+                          {f.whyNote ? (
+                            <Text style={{ fontSize: 12, color: '#334155', lineHeight: 17, fontWeight: '500' }}>
+                              {f.whyNote}
+                            </Text>
+                          ) : null}
+                        </Pressable>
+                      );
+                    })
+                  )}
+
+                  <Text style={{ fontSize: 11, color: '#64748B', textAlign: 'center', lineHeight: 15, marginTop: 4 }}>
+                    {INFORMATION_ONLY_DISCLAIMER}
+                  </Text>
+                </>
+              ) : null}
+
+              {/* TAB B: Store Split Breakdown */}
+              {insightsSheetTab === 'split' ? (
+                <>
+                  {landedCostPlan ? (
+                    <LinearGradient
+                      colors={['#F0FDFA', '#FFFFFF']}
+                      start={{ x: 0, y: 0 }}
+                      end={{ x: 1, y: 1 }}
+                      style={styles.splitLightHero}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                          <Ionicons name="git-branch-outline" size={15} color="#0F766E" />
+                          <Text style={{ fontSize: 11, fontWeight: '800', color: '#0F766E', letterSpacing: 0.4 }}>
+                            STORE SPLIT BREAKDOWN
+                          </Text>
+                        </View>
+                        <Text style={{ fontSize: 11, fontWeight: '700', color: '#0D9488' }}>
+                          ₹0 app fee
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 16, fontWeight: '800', color: '#0F172A', letterSpacing: -0.2 }}>
+                        {landedCostPlan.headline}
+                      </Text>
+                      <Text style={{ fontSize: 12.5, color: '#475569', lineHeight: 18 }}>
+                        {landedCostPlan.reason}
+                      </Text>
+
+                      <View style={{ flexDirection: 'row', gap: 8, marginTop: 4 }}>
+                        <View style={styles.splitLightTile}>
+                          <Text style={styles.splitCompareKicker}>SPLIT CART TOTAL</Text>
+                          <Text style={styles.splitComparePrice}>
+                            ₹{landedCostPlan.optimalSplit.landedTotalInr.toLocaleString('en-IN')}
+                          </Text>
+                          <Text style={styles.splitCompareSub}>
+                            Items ₹{landedCostPlan.optimalSplit.itemsSubtotalInr} + Est. store delivery ₹{landedCostPlan.optimalSplit.totalDeliveryFeesInr}
+                          </Text>
+                        </View>
+                        {landedCostPlan.bestSingleStore ? (
+                          <View style={styles.splitLightTile}>
+                            <Text style={styles.splitCompareKicker}>BUYING AT 1 STORE</Text>
+                            <Text style={styles.splitComparePrice}>
+                              ₹{landedCostPlan.bestSingleStore.landedTotalInr.toLocaleString('en-IN')}
+                            </Text>
+                            <Text style={styles.splitCompareSub}>
+                              {landedCostPlan.bestSingleStore.storeLabel} (est. deliv. ₹{landedCostPlan.bestSingleStore.estimatedDeliveryFeeInr + landedCostPlan.bestSingleStore.estimatedHandlingFeeInr})
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                    </LinearGradient>
+                  ) : null}
+
+                  {smallBasketAlerts.length > 0 ? (
+                    <View style={styles.sheetSectionBoxAmber}>
+                      <Text style={[styles.sectionMiniLabel, { color: '#92400E' }]}>
+                        DELIVERY FEE WATCH
+                      </Text>
+                      {smallBasketAlerts.map((a) => (
+                        <Text key={a.storeKey} style={{ fontSize: 12, color: '#78350F', lineHeight: 17 }}>
+                          • {a.message}
+                        </Text>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  {cartInsightsSummary.packHints.length > 0 ? (
+                    <View style={styles.sheetSectionBoxNeutral}>
+                      <Text style={[styles.sectionMiniLabel, { color: '#0F766E' }]}>
+                        PACK-SIZE VALUE TIPS ({cartInsightsSummary.packHints.length})
+                      </Text>
+                      {cartInsightsSummary.packHints.map((ph) => (
+                        <View key={`ph-${ph.item.id}`} style={{ paddingVertical: 4 }}>
+                          <Text style={{ fontSize: 13, fontWeight: '800', color: '#0F172A' }}>
+                            {ph.displayName}
+                          </Text>
+                          <Text style={{ fontSize: 12, color: '#475569', lineHeight: 17 }}>
+                            {ph.recommendedPackLabel} typically saves ~{ph.estimatedMonthlySavingsPct}% per tablet on recurring refills.
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+                </>
+              ) : null}
+
+              {/* TAB C: Same-Salt Monthly Rx Savings */}
+              {insightsSheetTab === 'generics' ? (
+                <>
+                  <View style={styles.sheetSectionBoxEmerald}>
+                    <Text style={[styles.sectionMiniLabel, { color: '#047857' }]}>
+                      SAME-SALT REFILL OPTIONS (NEVER AUTO-SWAPPED)
+                    </Text>
+                    <Text style={{ fontSize: 15, fontWeight: '900', color: '#065F46' }}>
+                      Potential savings: ~₹{cartInsightsSummary.totalGenericSavingsInr}/mo
+                    </Text>
+                    <Text style={{ fontSize: 12, color: '#047857', lineHeight: 17 }}>
+                      Exact-salt generic price references for medicines in your cart. Always check with your doctor before switching.
+                    </Text>
+                  </View>
+
+                  {cartInsightsSummary.genericMatches.length === 0 ? (
+                    <Text style={{ fontSize: 12.5, color: '#64748B', textAlign: 'center', paddingVertical: 14 }}>
+                      No chronic generic price references matched for medicines currently in your cart.
+                    </Text>
+                  ) : (
+                    <>
+                      {cartInsightsSummary.genericMatches.map((m) => {
+                        const confirmed = Boolean(m.isDoctorConfirmed);
+                        return (
+                          <View key={`gen-sh-${m.alt.id}`} style={styles.sheetSectionBoxNeutral}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                              <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 13.5, fontWeight: '800', color: '#0F172A' }}>
+                                  {m.alt.brandedName} → {m.alt.genericName}
+                                </Text>
+                                <Text style={{ fontSize: 11.5, color: '#475569', marginTop: 2 }}>
+                                  {m.alt.saltComposition} · ₹{m.alt.brandedPriceInr} → ₹{m.alt.genericPriceInr} (Save ₹{m.alt.savingsInr})
+                                </Text>
+                              </View>
+                              <Pressable
+                                onPress={() => {
+                                  setInsightsSheetTab(null);
+                                  setTimeout(() => setSelectedGeneric(m.alt), 260);
+                                }}
+                                style={styles.askDoctorOutlineBtn}
+                              >
+                                <Text style={styles.askDoctorOutlineText}>Details</Text>
+                              </Pressable>
+                            </View>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: '#E2E8F0' }}>
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: confirmed ? '#047857' : '#64748B' }}>
+                                {confirmed ? 'Doctor confirmed for future orders' : 'Mark doctor confirmed'}
+                              </Text>
+                              <Switch
+                                value={confirmed}
+                                onValueChange={(v: boolean) =>
+                                  toggleDoctorConfirmedGeneric(cartInsightsSummary.primaryMedMemberId, m.alt, v)
+                                }
+                                trackColor={{ false: '#CBD5E1', true: '#10B981' }}
+                                thumbColor="#FFFFFF"
+                              />
+                            </View>
+                          </View>
+                        );
+                      })}
+
+                      <Pressable
+                        onPress={() => {
+                          const targetName =
+                            activeItems.find((i) => i.category === 'Medicine' && i.forMemberName)?.forMemberName ||
+                            familyMembers[0]?.callName ||
+                            'Family';
+                          const draft = buildBatchedGenericWhatsAppDraft(
+                            APP_CONFIG.appName,
+                            targetName,
+                            cartInsightsSummary.genericMatches
+                          );
+                          Linking.openURL(`https://wa.me/?text=${encodeURIComponent(draft)}`).catch(() => {
+                            showToast('Draft copied — share with your doctor on WhatsApp', 'info');
+                          });
+                        }}
+                        style={styles.editorialPrimaryCta}
+                      >
+                        <Ionicons name="logo-whatsapp" size={16} color="#FFFFFF" />
+                        <Text style={styles.editorialPrimaryCtaText}>
+                          Ask Doctor All on WhatsApp ({cartInsightsSummary.genericMatches.length})
+                        </Text>
+                      </Pressable>
+                    </>
+                  )}
+                </>
+              ) : null}
+            </ScrollView>
+          </View>
+        </View>
       </Modal>
 
       {/* Feature 1: Same-Salt Smart Swap Confirmation Sheet (standalone only when Create Cart is closed to avoid iOS double-Modal issues) */}
@@ -3199,13 +4045,13 @@ export const CartV1Screen: React.FC = () => {
         })()}
       </Modal>
 
-      {/* Compare Value & Care Fit Modal (Real Verified Prices + FamlyNest Moat) */}
+      {/* Compare Value & Care Fit Modal (Real Verified Prices + Care Brain) */}
       <Modal visible={compareOpen} transparent animationType="slide" onRequestClose={() => setCompareOpen(false)}>
         <View style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1, paddingRight: 8 }}>
-                <Text style={styles.modalTitle}>Compare Value &amp; Care Fit</Text>
+                <Text style={styles.modalTitle}>Compare Store Prices</Text>
                 <Text style={{ fontSize: 11.5, color: '#64748B', fontWeight: '600', marginTop: 1 }}>
                   Verified store prices paired with your family&apos;s health checks
                 </Text>
@@ -3280,7 +4126,10 @@ export const CartV1Screen: React.FC = () => {
                   const hist = compareHistory[item.id];
                   const realOffers = hist?.verifiedOffers || [];
                   const displayName = item.swapApplied && item.swapOptionName ? item.swapOptionName : item.name;
-                  const careFit = evaluateItemCareFit(displayName, item.category, activeCartCareCtx);
+                  const careFit = evaluateItemCareFit(displayName, item.category, {
+                    ...activeCartCareCtx,
+                    targetName: item.forMemberName || 'Everyone',
+                  });
                   return (
                     <View key={item.id} style={styles.compareBlock}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
@@ -3371,7 +4220,9 @@ export const CartV1Screen: React.FC = () => {
                       <View style={styles.compareCareBox}>
                         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
                           <Ionicons name="shield-checkmark-outline" size={13} color="#0F766E" />
-                          <Text style={styles.compareCareKicker}>CARE FIT</Text>
+                          <Text style={styles.compareCareKicker}>
+                            {APP_CONFIG.engines.brainName.toUpperCase()} FIT
+                          </Text>
                         </View>
                         {careFit.badges.length > 0 ? (
                           <View style={[styles.careBadgeRow, { marginTop: 4 }]}>
@@ -3629,11 +4480,7 @@ export const CartV1Screen: React.FC = () => {
                           style={[styles.pinInlineInput, pinHighlight && { color: '#0F766E' }]}
                         />
                         <Text style={styles.pinAreaText} numberOfLines={1}>
-                          {selectedPin === '560066'
-                            ? 'BLR East'
-                            : selectedPin === '576106' || selectedPin === '576107'
-                            ? 'Udupi'
-                            : 'Custom'}
+                          {getPinAreaLabel(selectedPin)}
                         </Text>
                         {pinHighlight ? (
                           <View style={styles.pinUpdatedBadge}>
@@ -3644,26 +4491,28 @@ export const CartV1Screen: React.FC = () => {
                           <Text style={styles.pinChangeLink}>Done</Text>
                         </Pressable>
                       </View>
-                      <View style={{ flexDirection: 'row', gap: 6 }}>
-                        {VALIDATION_PINCODES.map((p) => {
-                          const active = selectedPin === p.code;
-                          return (
-                            <Pressable
-                              key={p.code}
-                              onPress={() => {
-                                pinInputRef.current?.blur();
-                                setSelectedPin(p.code);
-                                setPinOverridden(p.code !== getPinForTarget(onDemandFor));
-                                setPinPickerOpen(false);
-                                triggerPinHighlight(p.code, true);
-                              }}
-                              style={[styles.forPill, active && { backgroundColor: '#0F766E' }]}
-                            >
-                              <Text style={[styles.forPillText, active && { color: '#FFFFFF' }]}>{p.label}</Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
+                      {savedPincodeOptions.length > 0 ? (
+                        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                          {savedPincodeOptions.map((p) => {
+                            const active = selectedPin === p.code;
+                            return (
+                              <Pressable
+                                key={p.code}
+                                onPress={() => {
+                                  pinInputRef.current?.blur();
+                                  setSelectedPin(p.code);
+                                  setPinOverridden(p.code !== getPinForTarget(onDemandFor));
+                                  setPinPickerOpen(false);
+                                  triggerPinHighlight(p.code, true);
+                                }}
+                                style={[styles.forPill, active && { backgroundColor: '#0F766E' }]}
+                              >
+                                <Text style={[styles.forPillText, active && { color: '#FFFFFF' }]}>{p.label}</Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      ) : null}
                     </View>
                   ) : null}
 
@@ -3877,42 +4726,81 @@ export const CartV1Screen: React.FC = () => {
                               ) : null}
 
                               {(() => {
-                                const alertBadge = fit.badges.find(
-                                  (b) =>
-                                    b.tone === 'amber' ||
-                                    b.tone === 'rose' ||
-                                    (b.tone === 'sky' && /hrs?\b|apart/i.test(b.label))
-                                );
-                                if (!fit.whyNote || !alertBadge) return null;
-                                const calloutTone = getCareBadgeStyle(alertBadge.tone);
+                                const highlightBadge =
+                                  fit.badges.find((b) => b.tone === 'rose') ||
+                                  fit.badges.find((b) => b.tone === 'amber') ||
+                                  fit.badges.find((b) => b.tone === 'sky' && /hrs?\b|apart/i.test(b.label)) ||
+                                  fit.badges.find((b) => b.tone === 'emerald');
+                                if (!fit.whyNote || !highlightBadge) return null;
+                                const calloutTone = getCareBadgeStyle(highlightBadge.tone);
+                                const isGood = highlightBadge.tone === 'emerald';
+                                const leftAccent =
+                                  highlightBadge.tone === 'rose'
+                                    ? '#E11D48'
+                                    : highlightBadge.tone === 'amber'
+                                    ? '#D97706'
+                                    : highlightBadge.tone === 'sky'
+                                    ? '#0284C7'
+                                    : '#059669';
+                                const kickerText =
+                                  highlightBadge.tone === 'rose'
+                                    ? `${APP_CONFIG.engines.brainName.toUpperCase()} · ALLERGY NOTE`
+                                    : highlightBadge.tone === 'amber'
+                                    ? `${APP_CONFIG.engines.brainName.toUpperCase()} · LABEL × RX NOTE`
+                                    : highlightBadge.tone === 'sky'
+                                    ? `${APP_CONFIG.engines.brainName.toUpperCase()} · TIMING NOTE`
+                                    : `${APP_CONFIG.engines.brainName.toUpperCase()} · SAVED LAB & CARE FIT`;
                                 return (
                                   <View
                                     style={{
-                                      flexDirection: 'row',
-                                      alignItems: 'flex-start',
-                                      gap: 7,
-                                      marginTop: 6,
-                                      paddingHorizontal: 10,
-                                      paddingVertical: 8,
-                                      borderRadius: 10,
-                                      backgroundColor: calloutTone.bg,
+                                      marginTop: 7,
+                                      paddingHorizontal: 11,
+                                      paddingVertical: 9,
+                                      borderRadius: 12,
+                                      backgroundColor: isGood ? '#ECFDF5' : calloutTone.bg,
                                       borderWidth: 1,
-                                      borderColor: calloutTone.border,
+                                      borderColor: isGood ? '#6EE7B7' : calloutTone.border,
+                                      borderLeftWidth: 3.5,
+                                      borderLeftColor: leftAccent,
+                                      gap: 4,
                                     }}
                                   >
-                                    <Ionicons
-                                      name={alertBadge.tone === 'sky' ? 'time-outline' : 'information-circle'}
-                                      size={14}
-                                      color={calloutTone.fg}
-                                      style={{ marginTop: 1 }}
-                                    />
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                      <Ionicons
+                                        name={
+                                          highlightBadge.tone === 'sky'
+                                            ? 'time'
+                                            : isGood
+                                            ? 'sparkles'
+                                            : 'information-circle'
+                                        }
+                                        size={13}
+                                        color={calloutTone.fg}
+                                      />
+                                      <Text
+                                        style={{
+                                          fontSize: 9.5,
+                                          fontWeight: '800',
+                                          letterSpacing: 0.45,
+                                          color: calloutTone.fg,
+                                        }}
+                                      >
+                                        {kickerText}
+                                      </Text>
+                                    </View>
                                     <Text
                                       style={{
-                                        flex: 1,
                                         fontSize: 12,
                                         lineHeight: 17,
-                                        fontWeight: '500',
-                                        color: alertBadge.tone === 'rose' ? '#881337' : alertBadge.tone === 'sky' ? '#0C4A6E' : '#78350F',
+                                        fontWeight: '600',
+                                        color:
+                                          highlightBadge.tone === 'rose'
+                                            ? '#881337'
+                                            : highlightBadge.tone === 'sky'
+                                            ? '#0C4A6E'
+                                            : isGood
+                                            ? '#065F46'
+                                            : '#78350F',
                                       }}
                                     >
                                       {fit.whyNote}
@@ -4181,11 +5069,7 @@ export const CartV1Screen: React.FC = () => {
                       style={[styles.pinInlineInput, pinHighlight && { color: '#0F766E' }]}
                     />
                     <Text style={styles.pinAreaText} numberOfLines={1}>
-                      {selectedPin === '560066'
-                        ? 'BLR East'
-                        : selectedPin === '576106' || selectedPin === '576107'
-                        ? 'Udupi'
-                        : 'Custom'}
+                      {getPinAreaLabel(selectedPin)}
                       {pinOverridden ? ' · edited' : ` · ${onDemandFor}`}
                     </Text>
                     {pinHighlight ? (
@@ -4206,9 +5090,9 @@ export const CartV1Screen: React.FC = () => {
                     </Pressable>
                   </View>
 
-                  {pinPickerOpen ? (
-                    <View style={{ flexDirection: 'row', gap: 6, marginBottom: 10 }}>
-                      {VALIDATION_PINCODES.map((p) => {
+                  {pinPickerOpen && savedPincodeOptions.length > 0 ? (
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 }}>
+                      {savedPincodeOptions.map((p) => {
                         const active = selectedPin === p.code;
                         return (
                           <Pressable
@@ -4266,7 +5150,7 @@ export const CartV1Screen: React.FC = () => {
                       returnKeyType="done"
                       blurOnSubmit
                       onSubmitEditing={() => Keyboard.dismiss()}
-                      placeholder="e.g. 2 kg palak, dahi, normal atta aur Telma 40"
+                      placeholder="Type medicines or groceries separated by commas..."
                       placeholderTextColor="#94A3B8"
                       style={styles.composerTextArea}
                     />
@@ -4277,25 +5161,27 @@ export const CartV1Screen: React.FC = () => {
                     ) : null}
                   </View>
 
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    keyboardShouldPersistTaps="handled"
-                    contentContainerStyle={{ gap: 6, marginTop: 10 }}
-                  >
-                    {SEARCH_SAMPLE_QUERIES.map((sample) => (
-                      <Pressable
-                        key={sample}
-                        onPress={() => void handleRunPlatformSearch(sample)}
-                        style={styles.sampleQueryPill}
-                      >
-                        <Ionicons name="sparkles-outline" size={12} color="#0F766E" />
-                        <Text style={styles.sampleQueryText} numberOfLines={1}>
-                          {sample}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
+                  {quickSearchSuggestions.length > 0 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      keyboardShouldPersistTaps="handled"
+                      contentContainerStyle={{ gap: 6, marginTop: 10 }}
+                    >
+                      {quickSearchSuggestions.map((sample) => (
+                        <Pressable
+                          key={sample}
+                          onPress={() => void handleRunPlatformSearch(sample)}
+                          style={styles.sampleQueryPill}
+                        >
+                          <Ionicons name="sparkles-outline" size={12} color="#0F766E" />
+                          <Text style={styles.sampleQueryText} numberOfLines={1}>
+                            {sample}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  ) : null}
 
                   {searchError ? (
                     <View style={styles.searchErrorBox}>
@@ -4441,17 +5327,21 @@ export const CartV1Screen: React.FC = () => {
                   ))}
                 </View>
               ) : null}
-              <Text style={[styles.sectionMiniLabel, { marginBottom: 6 }]}>LAST CHECKED BY AREA</Text>
-              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 12 }}>
-                {VALIDATION_PINCODES.map((p) => (
-                  <View key={p.code} style={styles.detailChip}>
-                    <Text style={styles.detailChipLabel}>{p.label}</Text>
-                    <Text style={styles.detailChipVal}>
-                      {formatSyncTime(searchHealth?.lastSyncedByPincode?.[p.code])}
-                    </Text>
+              {savedPincodeOptions.length > 0 ? (
+                <>
+                  <Text style={[styles.sectionMiniLabel, { marginBottom: 6 }]}>LAST CHECKED BY AREA</Text>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+                    {savedPincodeOptions.map((p) => (
+                      <View key={p.code} style={styles.detailChip}>
+                        <Text style={styles.detailChipLabel}>{p.label}</Text>
+                        <Text style={styles.detailChipVal}>
+                          {formatSyncTime(searchHealth?.lastSyncedByPincode?.[p.code])}
+                        </Text>
+                      </View>
+                    ))}
                   </View>
-                ))}
-              </View>
+                </>
+              ) : null}
               <Text style={[styles.sectionMiniLabel, { marginBottom: 6 }]}>CONNECTED STORES ({searchHealth?.adapters.length || 7})</Text>
               <View style={{ gap: 6 }}>
                 {(searchHealth?.adapters || []).length === 0 ? (
@@ -4557,12 +5447,7 @@ export const CartV1Screen: React.FC = () => {
           tasks={liveCheckSession.tasks}
           onSnapshotCaptured={(item: LiveCheckResultItem) => {
             const pin = liveCheckSession.pincode;
-            const cluster =
-              pin === '560066'
-                ? 'blr-east'
-                : pin === '576106' || pin === '576107'
-                ? 'udupi-cluster'
-                : `pin-${pin}`;
+            const cluster = resolveClusterForPin(pin);
             // Never auto-poison Firestore serviceability from a mobile-web guest/fallback screen.
             if (item.status === 'not_serviceable') return;
             const stableCanonicalId =
@@ -4599,6 +5484,11 @@ export const CartV1Screen: React.FC = () => {
                 maxOrderQty: item.maxOrderQty,
                 sourceUrl: item.sourceUrl,
               });
+              emitFlywheelEvent('stock_outcome', {
+                storeKey: mapSearchPlatformToStore(item.task.platform),
+                inStock: item.inStock !== false,
+                itemName: item.task.itemName,
+              });
             } else if (item.status === 'out_of_stock') {
               catalogApi.submitSnapshot({
                 canonicalId: stableCanonicalId,
@@ -4614,10 +5504,16 @@ export const CartV1Screen: React.FC = () => {
                 availableQty: 0,
                 inStock: false,
               });
+              emitFlywheelEvent('stock_outcome', {
+                storeKey: mapSearchPlatformToStore(item.task.platform),
+                inStock: false,
+                itemName: item.task.itemName,
+              });
             }
           }}
           onComplete={(results, addToCart) => {
             const pin = liveCheckSession.pincode;
+            const targetMemberId = resolveTargetMemberId(onDemandFor);
             setLiveCheckSession(null);
             if (addToCart) {
               let added = 0;
@@ -4642,6 +5538,8 @@ export const CartV1Screen: React.FC = () => {
                     replaceQty: true,
                     url: r.sourceUrl,
                     originalSpoken: r.task.itemName,
+                    forMemberId: targetMemberId,
+                    forMemberName: onDemandFor,
                     whySuggested: `Verified live on ${viaStore} (${pinNote})${
                       r.quantityNote && addQty > 1 ? ` · ${r.quantityNote}` : ''
                     }`,
@@ -4715,12 +5613,7 @@ export const CartV1Screen: React.FC = () => {
                   const plat = inAppBrowser.platform!;
                   const pin = inAppBrowser.pincode!;
                   const canonicalId = inAppBrowser.canonicalId!;
-                  const cluster =
-                    pin === '560066'
-                      ? 'blr-east'
-                      : pin === '576106' || pin === '576107'
-                      ? 'udupi-cluster'
-                      : `pin-${pin}`;
+                  const cluster = resolveClusterForPin(pin);
                   catalogApi.submitSnapshot({
                     canonicalId,
                     platform: plat,
@@ -4845,12 +5738,7 @@ export const CartV1Screen: React.FC = () => {
                     inAppBrowser.canonicalId &&
                     /^https:\/\//i.test(signal.sourceUrl)
                   ) {
-                    const cluster =
-                      pin === '560066'
-                        ? 'blr-east'
-                        : pin === '576106' || pin === '576107'
-                        ? 'udupi-cluster'
-                        : `pin-${pin}`;
+                    const cluster = resolveClusterForPin(pin);
                     catalogApi.submitSnapshot({
                       canonicalId: inAppBrowser.canonicalId,
                       platform: plat,
@@ -5464,9 +6352,485 @@ const styles = StyleSheet.create({
   carePreSearchStrip: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 12, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 11, backgroundColor: '#F0FDFA', borderWidth: 1, borderColor: '#CCFBF1' },
   carePreSearchText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#115E59', lineHeight: 17 },
   careFitBlock: { gap: 4, marginTop: 2 },
+  actionSummaryCard: {
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.07)',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 14,
+    elevation: 2,
+    overflow: 'hidden',
+  },
+  actionSummaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+  },
+  actionIconBadge: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  actionSummaryTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+    letterSpacing: -0.2,
+  },
+  actionSummarySub: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: '#64748B',
+  },
+  actionSummaryCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingLeft: 4,
+  },
+  actionSummaryCtaText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  actionDivider: {
+    height: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.06)',
+    marginLeft: 61,
+  },
+  allClearBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderRadius: 14,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+  },
+  allClearBarText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#115E59',
+  },
+  sectionUtilityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    marginTop: 2,
+    marginBottom: -4,
+  },
+  sectionUtilityTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.7,
+  },
+  sectionUtilityLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  sectionUtilityLinkText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#0F766E',
+  },
+  sheetHeaderOrb: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: '#E6F7F4',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  splitLightHero: {
+    borderRadius: 18,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+    gap: 7,
+  },
+  splitLightTile: {
+    flex: 1,
+    borderRadius: 13,
+    padding: 11,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 2,
+  },
+  modernStoreSheet: {
+    borderRadius: 24,
+    paddingHorizontal: 16,
+    paddingTop: 15,
+    paddingBottom: 14,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: 'rgba(15, 23, 42, 0.06)',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.055,
+    shadowRadius: 18,
+    elevation: 2,
+    gap: 4,
+  },
+  modernStoreHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(15, 23, 42, 0.06)',
+  },
+  modernStoreTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.3,
+  },
+  modernStoreSub: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  storeDeliveryLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginTop: 2,
+  },
+  storeDeliveryText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    flex: 1,
+  },
+  modernCheckoutBtn: {
+    paddingHorizontal: 15,
+    paddingVertical: 9,
+    borderRadius: 999,
+    backgroundColor: '#0F766E',
+  },
+  modernCheckoutBtnText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+    letterSpacing: -0.1,
+  },
+  modernSoftAlert: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginTop: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderRadius: 12,
+    backgroundColor: '#FFF9EB',
+  },
+  modernSoftAlertText: {
+    flex: 1,
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#92400E',
+    lineHeight: 16,
+  },
+  modernItemRow: {
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: 'rgba(15, 23, 42, 0.06)',
+    gap: 8,
+  },
+  modernItemTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  modernItemName: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: '#0F172A',
+    letterSpacing: -0.2,
+    lineHeight: 20,
+  },
+  itemMetaLine: {
+    fontSize: 12,
+    color: '#64748B',
+    fontWeight: '500',
+  },
+  itemMemberStrong: {
+    fontWeight: '700',
+    color: '#334155',
+  },
+  modernPriceText: {
+    fontSize: 15.5,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.2,
+  },
+  modernStruckPrice: {
+    fontSize: 11.5,
+    color: '#94A3B8',
+    textDecorationLine: 'line-through',
+    marginTop: 1,
+  },
+  modernPendingPrice: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#B45309',
+    backgroundColor: '#FFFBEB',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    overflow: 'hidden',
+  },
+  modernControlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modernSourceLink: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  modernSourceLinkText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#0F766E',
+  },
+  modernStepper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    borderRadius: 999,
+    height: 30,
+    paddingHorizontal: 3,
+  },
+  modernStepperBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modernStepperVal: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: '#0F172A',
+    minWidth: 22,
+    textAlign: 'center',
+  },
+  modernGhostDelete: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  whisperPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 7.5,
+    borderRadius: 11,
+  },
+  whisperPillText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '600',
+    letterSpacing: -0.1,
+  },
+  whisperPillAction: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  insightsRail: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  insightPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  insightPillAmber: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  insightPillEmerald: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#A7F3D0',
+  },
+  insightPillTeal: {
+    backgroundColor: '#F0FDFA',
+    borderColor: '#99F6E4',
+  },
+  insightPillNeutral: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
+  },
+  insightPillText: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  unifiedInsightStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderLeftWidth: 3.5,
+  },
+  unifiedInsightTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  unifiedInsightSub: {
+    fontSize: 11,
+    fontWeight: '500',
+    opacity: 0.85,
+  },
+  unifiedInsightCta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  unifiedInsightCtaText: {
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  extraInsightCountPill: {
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 999,
+    backgroundColor: 'rgba(15, 23, 42, 0.08)',
+  },
+  extraInsightCountText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#334155',
+  },
+  sheetSectionBoxAmber: {
+    borderRadius: 14,
+    padding: 12,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    gap: 5,
+  },
+  sheetSectionBoxTeal: {
+    borderRadius: 14,
+    padding: 13,
+    backgroundColor: '#F0FDFA',
+    borderWidth: 1,
+    borderColor: '#99F6E4',
+    gap: 6,
+  },
+  sheetSectionBoxEmerald: {
+    borderRadius: 14,
+    padding: 13,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    gap: 4,
+  },
+  sheetSectionBoxNeutral: {
+    borderRadius: 14,
+    padding: 12,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    gap: 4,
+  },
+  sheetFindingCard: {
+    borderRadius: 16,
+    padding: 13,
+    borderWidth: 1,
+    gap: 6,
+  },
+  splitCompareTile: {
+    flex: 1,
+    borderRadius: 11,
+    padding: 10,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CCFBF1',
+    gap: 2,
+  },
+  splitCompareKicker: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#0F766E',
+    letterSpacing: 0.4,
+  },
+  splitComparePrice: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#0B1F1E',
+  },
+  splitCompareSub: {
+    fontSize: 10.5,
+    color: '#475569',
+    fontWeight: '600',
+  },
+  careFitCalloutCard: {
+    marginTop: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    borderRadius: 13,
+    borderWidth: 1,
+    borderLeftWidth: 3.5,
+    gap: 6,
+  },
+  careFitCalloutHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  careFitCalloutIconWrap: {
+    width: 21,
+    height: 21,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  careFitCalloutKicker: {
+    flex: 1,
+    fontSize: 9.5,
+    fontWeight: '800',
+    letterSpacing: 0.45,
+  },
+  careFitCalloutBody: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: '600',
+  },
   careBadgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5 },
-  careBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, borderWidth: 1 },
-  careBadgeText: { fontSize: 10.5, fontWeight: '700' },
+  careBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8.5, paddingVertical: 3.5, borderRadius: 999, borderWidth: 1 },
+  careBadgeText: { fontSize: 10.5, fontWeight: '800' },
   careWhyNote: { fontSize: 11, color: '#475569', lineHeight: 15, fontWeight: '500' },
   healthSwapPill: { backgroundColor: '#FFFBEB', borderColor: '#FCD34D' },
   swapSubReason: { fontSize: 10, color: '#64748B', fontWeight: '500', marginTop: 1 },
